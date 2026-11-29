@@ -81,6 +81,7 @@ import com.hifn.pixelcake.core.edit.preset.Presets
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.ui.components.GlassCard
 import com.hifn.pixelcake.ui.components.amberChipColors
+import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -378,6 +379,7 @@ fun CameraPanel(
                                     }
                                     if (settings.tetherAutoExport) {
                                         val expUri = Exporter.export(context, bmp, ExportFormat.JPEG, 92)
+                                        if (expUri != null) exportedHandles += photo.handle
                                         log(photo.info.filename + if (expUri != null) " · 已导出 ✓" else " · 导出失败")
                                     } else {
                                         log(photo.info.filename + " · 已下载（自动导出已关闭，留在缓存待手动导出）")
