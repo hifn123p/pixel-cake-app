@@ -498,7 +498,9 @@ fun CameraPanel(
         if (scanned) {
             if (devices.isEmpty()) {
                 Text(
-                    "未检测到 USB 设备（请确认相机已连接；机身「USB 连接」若设为「仅充电」则不会出现在总线上）。",
+                    "未检测到 USB 设备。请依次检查：① 机身「USB 连接」设为 MTP（仅充电不上总线）；" +
+                        "② 数据线（纯充电线不传数据）；③ 一加/ColorOS 机型的设置里「OTG 连接」开关" +
+                        "（部分机型闲置 10 分钟会自动关闭）。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = Spacing.m)

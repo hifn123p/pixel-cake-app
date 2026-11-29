@@ -55,6 +55,7 @@ import com.hifn.pixelcake.ui.theme.HeroCardMid
 import com.hifn.pixelcake.ui.theme.HeroCardTop
 import com.hifn.pixelcake.ui.theme.HeroCardWarm
 import com.hifn.pixelcake.camera.UsbCameraScanner
+import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.session.SessionStore
 import com.hifn.pixelcake.ui.settings.AppSettings
 import com.hifn.pixelcake.ui.theme.Radius
@@ -123,14 +124,24 @@ fun HomeScreen(
     // （设置刚打开 / 冷启动），所以除了接收器还当场探测一次。
     if (settings.cameraAutoOpen) {
         DisposableEffect(Unit) {
+            // v0.9.4 真机连接诊断：USB 广播与到场探测全上日志 —— 用户报「连不上」时
+            // 导出的调试日志必须能区分「系统没发广播 / 广播发了但总线上没有设备」。
+            fun probeAndMaybeOpen(reason: String) {
+                val count = UsbCameraScanner.scan(context).size
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "usb probe",
+                    mapOf("reason" to reason, "count" to count.toString())
+                )
+                if (count > 0) showCamera = true
+            }
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
-                    if (UsbCameraScanner.scan(context).isNotEmpty()) showCamera = true
+                    probeAndMaybeOpen("usb_state:" + (i?.action ?: ""))
                 }
             }
             val filter = IntentFilter("android.hardware.usb.action.USB_STATE")
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            if (UsbCameraScanner.scan(context).isNotEmpty()) showCamera = true
+            probeAndMaybeOpen("arrival")
             onDispose { context.unregisterReceiver(receiver) }
         }
     }
@@ -189,7 +200,10 @@ fun HomeScreen(
                 loading = loading,
                 onPickPhoto = onImportPhoto,
                 onPickArw = onImportArw,
-                onConnectCamera = { showCamera = true },
+                onConnectCamera = {
+                    DebugLog.i(DebugLog.TAG_CAMERA, "camera sheet open requested")
+                    showCamera = true
+                },
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = Spacing.page, vertical = Spacing.m)
