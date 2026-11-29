@@ -132,6 +132,21 @@ fun CameraPanel(
     var session by remember { mutableStateOf<CameraSession?>(null) }
     var photoList by remember { mutableStateOf<CameraPhotoList?>(null) }
     var selected by remember { mutableStateOf(emptySet<Int>()) }
+    // —— v0.9.5 图库化（对标正版图库页标记体系）：星标挑选 + 状态徽章 ——
+    // 星标 = 挑图（culling）口径；已拉取/已导出 = 本会话内的状态追踪。
+    // 会话切换即清空（句柄是存储卡口径，跨会话不保证稳定）。
+    var starredHandles by remember { mutableStateOf(emptySet<Int>()) }
+    var pulledHandles by remember { mutableStateOf(emptySet<Int>()) }
+    var exportedHandles by remember { mutableStateOf(emptySet<Int>()) }
+    var galleryFilter by remember { mutableStateOf("all") }
+    LaunchedEffect(session) {
+        if (session == null) {
+            starredHandles = emptySet()
+            pulledHandles = emptySet()
+            exportedHandles = emptySet()
+            galleryFilter = "all"
+        }
+    }
     var presetId by remember { mutableStateOf("none") }
     var progress by remember { mutableStateOf<CameraBatch.Progress?>(null) }
     var batchLines by remember { mutableStateOf(emptyList<String>()) }
@@ -303,6 +318,7 @@ fun CameraPanel(
                             tether.releaseForRetry(photo.handle)
                             continue
                         }
+                        pulledHandles += photo.handle
                         // v0.7.3（审计 P2-4）：自动导出闸门**前置** —— 关闭时不再白跑
                         // 全分辨率解码 + 渲染（数秒 + ~100MB churn），文件留缓存待手动批量导出。
                         if (!settings.tetherAutoExport) {
@@ -329,6 +345,7 @@ fun CameraPanel(
                                 // 用户在批量链路里手动导出；下载本身是系留的固有语义，不受此开关影响。
                                 if (settings.tetherAutoExport) {
                                     val expUri = Exporter.export(context, rawBmp, ExportFormat.JPEG, 92)
+                                    if (expUri != null) exportedHandles += photo.handle
                                     log(photo.info.filename + if (expUri != null) " · 已导出 ✓" else " · 导出失败")
                                 } else {
                                     log(photo.info.filename + " · 已下载（自动导出已关闭，留在缓存待手动导出）")
@@ -847,8 +864,32 @@ fun CameraPanel(
                         }
                     }
 
-                    // 照片行：勾选 + 单张导入
-                    for (photo in list.photos) {
+                    // v0.9.5 图库化：筛选 chips（全部 / ★ 星标）—— 正版图库页的
+                    // 标记/筛选体系在连机会话里的最小移植（旗标/色标列后续）。
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = galleryFilter == "all",
+                            onClick = { galleryFilter = "all" },
+                            label = { Text("全部 ${list.photos.size}") },
+                            colors = amberChipColors()
+                        )
+                        FilterChip(
+                            selected = galleryFilter == "starred",
+                            onClick = { galleryFilter = "starred" },
+                            label = { Text("★ ${starredHandles.size}") },
+                            colors = amberChipColors()
+                        )
+                    }
+                    val visiblePhotos = if (galleryFilter == "starred") {
+                        list.photos.filter { it.handle in starredHandles }
+                    } else {
+                        list.photos
+                    }
+                    // 照片行：勾选 + 星标 + 状态徽章 + 单张导入
+                    for (photo in visiblePhotos) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -861,12 +902,39 @@ fun CameraPanel(
                                 },
                                 enabled = !busy
                             )
-                            Text(
-                                photo.label(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    photo.label(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (photo.isRaw) GalleryBadge("RAW")
+                                    if (photo.handle in pulledHandles) GalleryBadge("已拉取")
+                                    if (photo.handle in exportedHandles) GalleryBadge("已导出")
+                                    if (photo.handle in starredHandles) GalleryBadge("★")
+                                }
+                            }
+                            TextButton(
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                onClick = {
+                                    starredHandles = if (photo.handle in starredHandles) {
+                                        starredHandles - photo.handle
+                                    } else {
+                                        starredHandles + photo.handle
+                                    }
+                                },
+                                enabled = !busy
+                            ) {
+                                Text(
+                                    if (photo.handle in starredHandles) "★" else "☆",
+                                    color = if (photo.handle in starredHandles) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                             TextButton(modifier = Modifier.heightIn(min = 44.dp), 
                                 onClick = {
                                     busy = true
@@ -889,6 +957,7 @@ fun CameraPanel(
                                             }
                                             progress = null
                                             if (outcome.ok) {
+                                                pulledHandles += photo.handle
                                                 lines = lines +
                                                     "已拉取 ${photo.filename}（${outcome.bytes / 1024 / 1024}MB）→ 打开编辑器"
                                                 DebugLog.i(
@@ -1104,4 +1173,17 @@ fun CameraPanel(
             }
         }
     }
+}
+
+/** v0.9.5 图库徽章：状态标识（RAW / 已拉取 / 已导出 / ★），描边小 pill。 */
+@Composable
+private fun GalleryBadge(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), Radius.pill)
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+    )
 }

@@ -35,10 +35,10 @@ android {
         // v0.7.1：Q5 手动旋转 —— 会话级旋转（pristine 重推导，零累积损失）+ 导出烘焙
         // （sRGB 解码预旋转；RAW renderLinearFile 输出后旋转 + RotatedMask 装饰器映射蒙版
         // + 液化锚点逆映射）+ 顶栏旋转按钮（Material rotate-right）。
-        // v0.9.4：真机连接诊断批 —— USB 广播/到场探测/入口点击全上日志，
-        // 启动快照带 USB 设备计数，未检测到提示补一加 OTG 开关项。
-        versionCode = 32
-        versionName = "0.9.4"
+        // v0.9.5：连机会话图库化（对标正版图库页标记体系）—— 星标挑选 +
+        // 筛选 chips + RAW/已拉取/已导出状态徽章。
+        versionCode = 33
+        versionName = "0.9.5"
 
         // 刻意**不声明** testInstrumentationRunner（审计 M8）：本项目没有 androidTest 源集、
         // 也没有 androidx.test 依赖，裸声明是死配置 —— 一旦有人加仪器测试会因缺依赖直接红；
