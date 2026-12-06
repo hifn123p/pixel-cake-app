@@ -17,10 +17,10 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > `docs/archive/README.md`）、`UI2.0.html` 备选稿、两份外部审计报告（整改结论已沉淀进
 > `ENGINEERING_NOTES.md` §13）。
 > v3.1 相对 v3.0 的关键变更：
-> 1. **进度更新到 v0.9.5**：UI 3.0「Aperture」全量改版（v0.6.2）→ 外部审计整改（v0.6.3~v0.6.4）
+> 1. **进度更新到 v0.9.6**：UI 3.0「Aperture」全量改版（v0.6.2）→ 外部审计整改（v0.6.3~v0.6.4）
 >    → 审计剩余项清账（v0.6.5）→ 用户预设库（v0.6.6）→ 导航层 / 模型中心 / 预设分享（v0.7.0）
 >    → Q5 手动旋转（v0.7.1）→ 自由裁剪（v0.8.0）→ 3D cube LUT 电影感调色（v0.9.0）
->    → 连机会话图库化（v0.9.5）。逐版本明细见根 `README.md` 的版本历史表；
+>    → 连机会话图库化（v0.9.5）→ UI 3.1 全量落地（v0.9.6）。逐版本明细见根 `README.md` 的版本历史表；
 >    工程台账见 `ENGINEERING_NOTES.md` §13~§30。
 > 2. **§5.2 代码架构树改为当前真实模块**（v3.0 的「规划未建」占位已全部兑付或删除）。
 > 3. **§9 文档索引只列现行文档**；历史文档的溯源方式集中在 `docs/archive/README.md`。
@@ -34,11 +34,12 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度（2026-12-06 核对 · 代码基线 HEAD `0352079` @ 2026-11-29）
 
-> **代码已到 `v0.9.5`**（`app/build.gradle.kts`：`versionCode = 33` / `versionName = "0.9.5"`；
-> `v0.1.0` → `v0.9.5` tag 齐全，5 个 CI job 含 `Publish GitHub Release`）。
-> 按 `ENGINEERING_NOTES.md` §5.2「发版四者必须同时改」，本轮 `build.gradle.kts`（33 / 0.9.5）、
-> git tag（`v0.9.5` @ `0352079`）、`AboutSheet`（读 `BuildConfig`，无硬编码版本）三者已对齐；
-> `docs/Github_CI.md` 仍是 v0.7.0 发版快照（历史记录，待下一次全绿后覆盖重写）。
+> **代码已到 `v0.9.6`**（`app/build.gradle.kts`：`versionCode = 34` / `versionName = "0.9.6"`；
+> `v0.1.0` → `v0.9.6` tag 齐全，5 个 CI job 含 `Publish GitHub Release`）。
+> 按 `ENGINEERING_NOTES.md` §5.2「发版四者必须同时改」，本轮 `build.gradle.kts`（34 / 0.9.6）、
+> git tag（`v0.9.6` @ `ba7f901`）、`AboutSheet`（读 `BuildConfig`，无硬编码版本）、
+> `docs/Github_CI.md`（已覆盖重写为 v0.9.6 两轮全绿报告）**四者已对齐**。
+> main 轮 `47626866890` 与 tag 轮 `47627586520` 均全绿，零红轮，383 单测通过。
 > 逐版本明细见根 `README.md` 的版本历史表；v0.9.4 / v0.9.5 的工程台账见 `ENGINEERING_NOTES.md` §29 / §30。
 >
 > | 阶段 | 状态 | 说明 |
@@ -394,15 +395,15 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | [`TONING_DESIGN.md`](TONING_DESIGN.md) | 调色参数体系：参数全表 / 管线顺序 / 批次 1~4 落地记录 | 改 tonal 参数或管线顺序时 |
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
-| [`Github_CI.md`](Github_CI.md) | **v0.7.0 发版 CI 报告（历史快照）** + v0.7.1 可见失败 run 记录；全绿后覆盖重写 | 想知道上一次 CI 红/绿与原因 |
+| [`Github_CI.md`](Github_CI.md) | **v0.9.6 发版 CI 报告**（两轮全绿、383 单测、产物明细）+ 历史回归表 | 想知道上一次 CI 红/绿与原因 |
 | `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 | 追历史决策或审计证据链时（取回命令见其 README） |
 
 ## 10. 当前版本与待验收
 
-- **当前版本**：`v0.9.5`（`versionCode = 33`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **当前版本**：`v0.9.6`（`versionCode = 34`）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。
-  当前 `build.gradle.kts`（33 / 0.9.5）与 git tag（`v0.9.5` @ `0352079`）已对齐；
-  CI 报告 `docs/Github_CI.md` 仍停在 v0.7.0 快照（历史记录），待下一次全绿后覆盖重写。
+  当前 `build.gradle.kts`（34 / 0.9.6）、git tag（`v0.9.6` @ `ba7f901`）、
+  `AboutSheet` 与 CI 报告 `docs/Github_CI.md` **四者已对齐**。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
   A7C2 直连（P2）/ 批次 3 预览↔导出一致性 / 批次 4 锐化必须晚于磨皮 /

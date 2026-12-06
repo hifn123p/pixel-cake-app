@@ -9,7 +9,7 @@
 [![targetSdk](https://img.shields.io/badge/targetSdk-36-blue)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3%204285F4?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-v0.9.5-success)](https://github.com/hifn123p/pixel-cake-app/releases)
+[![Version](https://img.shields.io/badge/version-v0.9.6-success)](https://github.com/hifn123p/pixel-cake-app/releases)
 [![Build](https://img.shields.io/badge/Build-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
 [![License](https://img.shields.io/badge/License-TBD-lightgrey)](#许可)
 
@@ -182,6 +182,7 @@ com.hifn.pixelcake
 
 | 版本 | 内容 |
 |---|---|
+| `v0.9.6` | **UI 3.1 全量落地**：首页 / 编辑器 / 相机 / 设置逐屏按新版布局与层级修订稿重做；`ParamSlider` / `GlassCard` 重做，连机会话图库化补齐；`MainActivity` 导入/恢复/缩略图重推导链路整理；修剪直方图与人脸后处理冗余逻辑。新增 `docs/UI3.1.html` 设计稿；383 单测全过，两轮 CI 零红 |
 | `v0.9.5` | **对标正版 UI：连机会话图库化**（`ENGINEERING_NOTES.md` §30）：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
 | `v0.9.4` | **真机连接诊断批**（`ENGINEERING_NOTES.md` §29）：HomeScreen USB 广播/到场探测全上日志（`usb probe {reason, count}`）+ 相机直连入口点击上日志 + 启动快照带 USB 设备计数 + 未检测到提示补一加 OTG 开关项；versionCode 归位（32） |
 | `v0.9.3` | **云端走查加固 + 裁剪覆盖层修复**：P1 裁剪覆盖层被误插进 `if(pickActive)` 块（拾取模式外永不渲染）；走查脚本崩溃加固（bounds None 竞态 / dump 文本当树传 `find_contains`）+ 走查输出落盘进证据 + 导入环节整体重试 ×3 + 重试循环逃逸强化。⚠️ 本版发版漏抬 versionCode（见 v0.9.4） |
@@ -213,8 +214,8 @@ com.hifn.pixelcake
 | `v0.4.4` | UI Redesign v2.0 |
 | `v0.4.0` / `v0.4.1` | 调色批次 1~4（81 项）/ 批次 5 对象作用域 |
 
-（`v0.1.0` → `v0.9.5` tag 齐全，Release 页可下载签名 APK；
-当前 `app/build.gradle.kts` 为 `versionCode = 33` / `versionName = "0.9.5"`，与 `v0.9.5` tag（`0352079`）一致。）
+（`v0.1.0` → `v0.9.6` tag 齐全，Release 页可下载签名 APK；
+当前 `app/build.gradle.kts` 为 `versionCode = 34` / `versionName = "0.9.6"`，与 `v0.9.6` tag（`ba7f901`）一致。）
 
 ---
 
