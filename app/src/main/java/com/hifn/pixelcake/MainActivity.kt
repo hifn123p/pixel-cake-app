@@ -118,10 +118,12 @@ private const val MAX_BRUSH_STROKES = 3000
 /**
  * 预设缩略图边长（像素）。
  *
- * 取 192 = 64dp @3x（面板里的显示尺寸是 64dp）。10 张合计约 1.5MB —— 与全幅 `IntArray`
- * 的 131MB 量级完全不是一回事，且**上界固定**（预设套数），所以不做回收，交给 GC。
+ * UI 3.1 把预设网格从 2 列改成 3 列后，单格约 104dp，高密度屏（2.75x）上需要 ≈286px 才
+ * 不会放大发虚；192px 会被放大约 1.5 倍。取 256 = 略低于 1:1 的折中：54 套内置
+ * （外加用户自定义预设）合计约 14MB（原 192px 约 8MB），上界固定（预设套数）所以
+ * 不做回收，交给 GC。
  */
-private const val PRESET_THUMB_PX = 192
+private const val PRESET_THUMB_PX = 256
 
 class MainActivity : ComponentActivity() {
 
@@ -375,7 +377,7 @@ private fun AppRoot(settings: AppSettings) {
 
     // 预设缩略图：**从原图渲染**，与当前编辑无关 —— 缩略图回答的是「这个预设会把照片变成什么样」，
     // 不是「在现有编辑上叠加会怎样」。否则用户一调参全部缩略图跟着变，就失去了参照意义。
-    // 放在 IO/Default 线程：10 张 192×192 的渲染约几十毫秒，放主线程会卡一次首帧。
+    // 放在 IO/Default 线程：54 套 256×256 的渲染约几百毫秒，放主线程会卡一次首帧。
     LaunchedEffect(imported, customPresets) {
         val src = imported ?: return@LaunchedEffect
         // A6 修复：**不再持 `renderMutex`**。旧写法让首帧预览在锁外排队等 10 张缩略图
@@ -643,7 +645,11 @@ private fun AppRoot(settings: AppSettings) {
                     // （编辑器预览绘制），没有任何后台协程读写它 —— 没有第二个线程就没有竞态可防。
                     // `rendered` 不同：它有后台写者，所以它的回收必须进锁（见 `onBack`）。
                     baselinePending = false
-                    compareBase?.recycle()
+                    // ⚠️ 这里**当前必然是 null**（导入路径在置 `baselinePending` 之前刚把
+                    // `compareBase` 摘掉），所以这是一条死分支 —— 但它是给未来留的入口，
+                    // 一旦有人从这里补基线，裸 `recycle()` 就是一次 use-after-recycle。
+                    // 加 `isRecycled` 守卫把这条陷阱堵掉。
+                    compareBase?.let { if (!it.isRecycled) it.recycle() }
                     compareBase = target.copy(Bitmap.Config.ARGB_8888, false)
                 }
                 renderStamp++
@@ -916,6 +922,63 @@ private fun AppRoot(settings: AppSettings) {
     // bitmap + linear 一次性完成（零累积损失），替换 imported ⇒ 渲染协程 / ML 探测 /
     // 缩略图 / compareBase 全部经 `LaunchedEffect(imported)` 自动重启，全链路一致。
     // epoch 护栏沿用旋转的口径：发起时同步改状态，只有最新代次允许写回。
+    // ———— 零编辑对比基线（「按住看原图」与分割对比的「之前」那一侧）————
+    //
+    // 为什么必须**单独渲染**一份，而不是抓「下一帧」：
+    // 导入路径抓首帧可行（那一刻 params 刚重置成 `EditParams()`），但旋转 / 裁剪 / 会话恢复
+    // 之后 params 已经是**已编辑**的，抓下一帧会让「之前」变成「编辑后」，对比看似坏了
+    // （v0.7.5 J4-P2 在恢复路径上刻意避开的正是这件事）。
+    // 而只把 `compareBase` 置 null 又不够：`EditorScreen` 会退回 `original`（= 解码预览图），
+    // RAW 的预览走 linear 管线，拿解码图当原图是导入路径注释里点名的缺陷。
+    // ⇒ 统一走这里：按预览的**同一条分支**渲染一次零编辑帧，代价是每次离散动作多一次
+    // 后台预览级渲染（几百毫秒）。
+    // 「这份基线是哪份源图渲出来的」—— 用于去重：撤销/重做跨旋转·裁剪边界时会连发多趟
+    // `rederiveSession`，每趟都重跑一次预览级渲染（≈11MB + 几百毫秒）纯属浪费。
+    // 用 `AtomicReference` 而不是快照状态：它只是控制位，不需要驱动重组。
+    val baselineToken = remember { java.util.concurrent.atomic.AtomicReference<Bitmap?>(null) }
+    val launchZeroEditBaseline: (DecodedImage) -> Unit = { dec ->
+        if (baselineToken.get() === dec.bitmap && compareBase != null) return@launchZeroEditBaseline
+        baselineToken.set(dec.bitmap)
+        val rotEpoch = rotationEpoch.get()
+        val imgEpoch = imageEpoch.get()
+        scope.launch {
+            val base = withContext(Dispatchers.Default) {
+                // ⚠️ 目标尺寸必须与预览渲染**同口径**（`src.linear?.width ?: src.bitmap.width`）：
+                // RAW 的 `linear` 是独立算的线性代理尺寸，与 `bitmap`（内嵌 JPEG 占位）不同。
+                // 用 `bitmap` 的尺寸去接 `renderIntoLinear` 会被 `EditEngine` 首行的尺寸校验
+                // 直接判 false ⇒ 基线恒为 null ⇒ RAW 静默退回解码占位图（正是要修的缺陷）。
+                val w = dec.linear?.width ?: dec.bitmap.width
+                val h = dec.linear?.height ?: dec.bitmap.height
+                val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val cancelled = { rotationEpoch.get() != rotEpoch || imageEpoch.get() != imgEpoch }
+                val ok = if (dec.linear != null) {
+                    EditEngine.renderIntoLinear(target, dec.linear, EditParams(), isCancelled = cancelled)
+                } else {
+                    EditEngine.renderIntoSrgb(target, dec.bitmap, EditParams(), isCancelled = cancelled)
+                }
+                if (ok) target else { target.recycle(); null }
+            }
+            // 换图 / 再转一次 / 退出编辑器都会让这份基线过期：身份校验比代次更严，
+            // 它同时覆盖「`imported` 已被别处换掉」这条路径。
+            if (base == null || imported?.bitmap !== dec.bitmap) {
+                base?.recycle()
+                return@launch
+            }
+            val stale = compareBase
+            compareBase = base
+            if (stale != null) {
+                // 回收纪律与导入路径一致：先等当前帧结束（`asImageBitmap` 包装可能还留在
+                // 最后一次组合里），再进 `renderMutex` 与所有像素写者串行化。
+                //
+                // ⚠️ `withFrameNanos` 是**真实挂起点**：挂起期间别的路径（`rederiveSession`
+                // 的置空回收 / `onBack` 的 `planRetirement`）可能已经把同一块位图收走了。
+                // 这里必须再问一次 `isRecycled`，否则就是一次 double-recycle 崩溃。
+                withFrameNanos { }
+                renderMutex.withLock { if (!stale.isRecycled) stale.recycle() }
+            }
+        }
+    }
+
     val rederiveSession: (Int, CropRect?) -> Unit = { q, rect ->
         val pristine = pristineDecoded
         val target = ((q % 4) + 4) % 4
@@ -979,7 +1042,7 @@ private fun AppRoot(settings: AppSettings) {
                         renderMutex.withLock { staleBase.recycle() }
                     }
                 }
-                imported = DecodedImage(
+                val next = DecodedImage(
                     bitmap = cropped,
                     mime = pristine.mime,
                     width = cropped.width,
@@ -988,44 +1051,9 @@ private fun AppRoot(settings: AppSettings) {
                     linear = lin,
                     rawCachePath = pristine.rawCachePath
                 )
+                imported = next
                 status = EditorStatus()
-
-                // 零编辑基线必须**重渲染**一份：只把 `compareBase` 置 null 的话，`EditorScreen`
-                // 会退回 `original`（= 解码预览图）—— 而 RAW 的预览走 linear 管线，拿解码图当
-                // 「原图」正是导入路径注释里点名的那个缺陷（「静默退化成拿解码预览图对比」）。
-                // 这里按预览的**同一条分支**渲染一次零编辑帧：旋转/裁剪是离散动作，多一次
-                // 预览级渲染（几百毫秒、后台）换「按住看原图 / 分割对比」是真的原图，值得。
-                val baseSrc = cropped
-                val baseLin = lin
-                scope.launch {
-                    val base = withContext(Dispatchers.Default) {
-                        val target = Bitmap.createBitmap(
-                            baseSrc.width, baseSrc.height, Bitmap.Config.ARGB_8888
-                        )
-                        val ok = if (baseLin != null) {
-                            EditEngine.renderIntoLinear(target, baseLin, EditParams()) {
-                                rotationEpoch.get() != myEpoch
-                            }
-                        } else {
-                            EditEngine.renderIntoSrgb(target, baseSrc, EditParams()) {
-                                rotationEpoch.get() != myEpoch
-                            }
-                        }
-                        if (ok) target else { target.recycle(); null }
-                    }
-                    // 换图 / 再转一次 / 退出编辑器都会让这份基线过期：身份校验比代次更严，
-                    // 它同时覆盖「`imported` 已被别处换掉」这条路径。
-                    if (base == null || imported?.bitmap !== baseSrc) {
-                        base?.recycle()
-                        return@launch
-                    }
-                    val stale = compareBase
-                    compareBase = base
-                    if (stale != null) {
-                        withFrameNanos { }
-                        renderMutex.withLock { stale.recycle() }
-                    }
-                }
+                launchZeroEditBaseline(next)
             }
         }
     }
@@ -1107,9 +1135,12 @@ private fun AppRoot(settings: AppSettings) {
             pristineDecoded = dec
             rotationQuarterTurns = 0
             cropRect = null
-            // v0.7.5（流程审计 J4-P2）：恢复路径**不**抓对比基线 —— 首帧渲染用的是已编辑
-            // 参数，抓下来「按住看原图」会变成编辑后 vs 编辑后（对比看似坏了）。
-            // 不置位时 compare 自然回退到解码预览基准。
+            // v0.7.5（流程审计 J4-P2）曾在这里刻意**不**抓对比基线 —— 那时的抓法是「留一份
+            // 下一帧」，而恢复后的首帧用的是已编辑参数 ⇒「按住看原图」变成编辑后 vs 编辑后。
+            // 现在改走 `launchZeroEditBaseline`：它**单独渲染**一份零编辑帧，与 params 无关。
+            // ⚠️ 但**不能在这里无条件起**：下面若走 `applySessionRotation`（有旋转/裁剪），
+            // 它会自增 `rotationEpoch` 把这份基线判死（白跑一次渲染），并且自己会起一份新的。
+            // ⇒ 只在「不重推导」时由这里起。
             history.reset()
             // v0.7.3（审计 P2-1）：per-step rotation 从每步文档恢复（旧版把最终旋转
             // 盖到每一步上 ⇒ 「撤销回旋转之前」在恢复后失效）。
@@ -1138,7 +1169,11 @@ private fun AppRoot(settings: AppSettings) {
             val restoreRot = history.current.rotationQuarterTurns
             // v0.8.0：裁剪先置状态再重推导（applySessionRotation 复合当前裁剪）
             cropRect = history.current.crop
-            if (restoreRot != 0 || cropRect != null) applySessionRotation(restoreRot)
+            if (restoreRot != 0 || cropRect != null) {
+                applySessionRotation(restoreRot)   // 重推导路径自己会起零编辑基线
+            } else {
+                launchZeroEditBaseline(dec)
+            }
             loading = false
             status = EditorStatus(StatusKind.Info, "已恢复上次的编辑会话")
             // 恢复成功即清档（一次性凭据）。走 IO：SharedPreferences 写不该压在主线程上。

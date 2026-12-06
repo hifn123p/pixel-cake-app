@@ -2600,18 +2600,27 @@ private fun ReadoutBand(
     chromeAlpha: Float,
     lightChrome: Boolean
 ) {
-    // 右侧只放一个胶囊：status（常驻）> 提示（停留期）> 拾取引导。
+    // 右侧只放一个胶囊。优先级：**拾取引导 > 一次性提示 > status**。
+    //
+    // ⚠️ status 不能排在最前：`StatusKind.Info` 是**常驻**的（「RAW 已按 16-bit 线性管线载入」
+    // 整个会话都在、「已恢复上次的编辑会话」「已自动增强」也都不自动清除），而提示只有
+    // 3.2s 停留期 —— status 在前会把自动蒙版 / 液化 / 拾取三类提示永久遮死。
+    // Success / Error 仍优先于提示：它们是需要用户看见的结果。
     val rightText: String? = when {
-        status.visible -> status.text
-        notesShown && noteText.isNotEmpty() -> noteText
+        status.visible && status.kind != StatusKind.Info -> status.text
         pickActive -> "点一下要调整的对象"
+        notesShown && noteText.isNotEmpty() -> noteText
+        status.visible -> status.text
         else -> null
     }
-    val rightDot: Color? = if (!status.visible) null else when (status.kind) {
-        // 导出面板在**深色工作台**里，成功色必须用工作台那组 `WsOk`（#4CC38A，对比 8.46:1）
-        StatusKind.Success -> WsOk
-        StatusKind.Error -> MaterialTheme.colorScheme.error
-        StatusKind.Info -> null
+    // 圆点只跟「实际显示的是不是 status」走：成功/失败用语义色，其余一律不画。
+    // （导出面板在深色工作台里，成功色必须用 `WsOk` #4CC38A，对比 8.46:1。）
+    val showingStatus = rightText != null && status.visible && status.text == rightText
+    val rightDot: Color? = when {
+        !showingStatus -> null
+        status.kind == StatusKind.Success -> WsOk
+        status.kind == StatusKind.Error -> MaterialTheme.colorScheme.error
+        else -> null
     }
 
     // 与顶栏同组材质 / 同组亮档（§H：照片偏亮时 chrome 切纸色）。

@@ -100,10 +100,8 @@ fun ParamSlider(
     enabled: Boolean = true
 ) {
     var dragging by remember { mutableStateOf(false) }
-    // 拖动起点值：松手时与当前值等值就不推空步（历史噪音，UI3.1 §06 / 任务 B-10）。
-    // ⚠️ 用 rememberUpdatedState 而不是直接读 `value` 形参：Slider 的 onValueChangeFinished
-    // 是被手势协程调用的，闭包捕获的形参可能是上一帧的值 —— 读活值才是安全的。
-    var dragStartValue by remember { mutableStateOf(value) }
+    // ⚠️ 读活值而不是直接读 `value` 形参：Slider 的回调是被手势协程调用的，
+    // 闭包捕获的形参可能是上一帧的值。
     val valueNow = rememberUpdatedState(value)
     val reportHud = LocalHudReporter.current
     val haptic = LocalHapticFeedback.current
@@ -219,7 +217,6 @@ fun ParamSlider(
                 onValueChange = { raw ->
                     if (!dragging) {
                         dragging = true
-                        dragStartValue = valueNow.value
                         onDraggingChange(true)
                     }
                     val out = quantize(raw)
@@ -231,8 +228,10 @@ fun ParamSlider(
                     dragging = false
                     onDraggingChange(false)
                     reportHud(null)
-                    // 快照等值时不 push：松手但值没变 ⇒ 不推空步（历史噪音）。
-                    if (valueNow.value != dragStartValue) onValueChangeFinished()
+                    // **无条件提交**。空步由 `EditHistory.push` 的快照等值去重吞掉，不需要在这一层挡。
+                    // （曾试过「松手值没变就不提交」，但 `onValueChange` 里已经发生的状态变化
+                    //  —— 例如预设高亮被清 —— 会因此没有任何提交点去承接，状态与历史脱节。）
+                    onValueChangeFinished()
                 },
                 interactionSource = interaction,
                 colors = SliderDefaults.colors(
