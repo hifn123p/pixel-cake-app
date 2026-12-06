@@ -376,7 +376,20 @@ class EditHistory(initial: EditSnapshot = EditSnapshot()) {
     var current: EditSnapshot = initial
         private set
 
+    /**
+     * 推入一个新状态。
+     *
+     * ⚠️ **与当前快照等值时整步跳过**（v0.9.x「历史空步」修）：拖完滑块又拖回原值、
+     * 或者连点两次同一个预设，`push` 会在栈里留下一格与当前**完全相同**的状态 ——
+     * 用户点撤销，画面纹丝不动，只能再点一次才真的回退，而且撤销栈被这种空步撑长、
+     * 历史丝带的步数与实际编辑次数对不上。等值时既不入栈、也不清 redo 栈
+     * （空步没有改变任何东西，不该让「撤销 → 重做」的可能性凭空消失）。
+     *
+     * 判据用 `EditSnapshot` 的**结构相等**（data class 的 `==`），不是引用相等：
+     * 快照里的 params/retouch/layers 全是 data class，结构相等正是「画面完全一样」的口径。
+     */
     fun push(next: EditSnapshot) {
+        if (next == current) return
         undoStack.add(current)
         current = next
         redoStack.clear()

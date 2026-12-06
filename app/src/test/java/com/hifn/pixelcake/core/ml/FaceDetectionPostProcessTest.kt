@@ -1,7 +1,6 @@
 package com.hifn.pixelcake.core.ml
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -113,15 +112,6 @@ class FaceDetectionPostProcessTest {
         // 输出按分数降序
         assertEquals(0.9f, out[0].score, 1e-6f)
         assertEquals(0.8f, out[1].score, 1e-6f)
-    }
-
-    @Test
-    fun largestPicksBiggestFace() {
-        val small = faceOf(0f, 0f, 0.2f, 0.2f, 0.9f, kpBase = 0.1f)
-        val big = faceOf(0.1f, 0.1f, 0.9f, 0.9f, 0.7f, kpBase = 0.5f)
-        val picked = FaceDetectionPostProcess.largest(listOf(small, big))
-        assertEquals(big, picked)
-        assertNull(FaceDetectionPostProcess.largest(emptyList()))
     }
 
     @Test

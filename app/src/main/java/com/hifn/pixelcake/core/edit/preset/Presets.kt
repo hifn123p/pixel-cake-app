@@ -201,9 +201,7 @@ object Presets {
                     ),
                     switches = RetouchSwitches(
                         enableFaceSkin = true,
-                        enableEyes = true,
-                        enableLips = true,
-                        enableBodySkin = true
+                        enableEyes = true
                     )
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.6f)
@@ -239,7 +237,7 @@ object Presets {
                         eyeEnlarge = 0.35f,
                         eyeDarkCircle = 0.3f
                     ),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true, enableLips = true)
+                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
                 ),
                 colorTransfer = ColorTransferParams(refId = "jp", intensity = 0.55f)
             )
@@ -269,9 +267,7 @@ object Presets {
                     ),
                     switches = RetouchSwitches(
                         enableFaceSkin = true,
-                        enableEyes = true,
-                        enableLips = true,
-                        enableHands = true
+                        enableEyes = true
                     )
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.5f)
@@ -300,7 +296,7 @@ object Presets {
                     eyeEnlarge = 0.25f,
                     skinSmoothingStrength = 0.4f,
                     bodyParts = BodyPartBeautyParams(faceSkin = 0.4f, eyeEnlarge = 0.25f, bodySkin = 0.3f),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true, enableBodySkin = true)
+                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
                 ),
                 colorTransfer = ColorTransferParams(refId = "retro", intensity = 0.5f)
             )
@@ -328,10 +324,7 @@ object Presets {
                     ),
                     switches = RetouchSwitches(
                         enableFaceSkin = true,
-                        enableEyes = true,
-                        enableBodySkin = true,
-                        enableLegs = true,
-                        enableHands = true
+                        enableEyes = true
                     )
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.5f)
@@ -461,7 +454,4 @@ object Presets {
 
     /** 按 id 查预设；找不到返回 null（UI 用 "none" 兜底）。 */
     fun byId(id: String): Preset? = ALL.firstOrNull { it.id == id }
-
-    /** 按分类过滤。 */
-    fun byCategory(cat: PresetCategory): List<Preset> = ALL.filter { it.category == cat }
 }

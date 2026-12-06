@@ -194,7 +194,11 @@ object DetailPass {
         // 支撑半径 = rFine + rCoarse。少留 rFine 行会让接缝两侧各一行拿到「被 clamp 掉的邻居」
         // 而不是真数据 —— 画面看起来完全正常，只是接缝处对比度差一两级（真机发现不了，
         // 由 `DetailPassTest.everySizeMatchesNaiveReference` 钉死）。
-        val halo = rFine + rMax
+        //
+        // ⚠️ 这里**必须调 [haloRows]**，不能内联重算 `rFine + rMax`：口径只有一处声明时，
+        // 生产副本一旦漂移，单测 `haloRowsFollowsRadius` 照样全绿 —— 那是假护栏。
+        // （`haloRows` 在中性时返回 0，而本函数入口已按 `isNeutral` 提前返回，二者口径一致。）
+        val halo = haloRows(w, h, p)
         // 带高必须 >= halo：下一带的顶部 halo 要从「本带核心的末尾 halo 行」里留，
         // 核心行数不足 halo 时那条 halo 根本凑不出来。这是分带实现唯一的硬约束。
         val band = maxOf(BAND_ROWS, halo)

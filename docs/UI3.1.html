@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixelCake · UI 3.1 布局与层级修订稿</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+:root{
+  /* —— 暗房中性阶（沿用 UI 3.0）—— */
+  --canvas:#121211; --surface:#191917; --deck:#20201E; --raised:#2A2A27;
+  --line:rgba(240,238,233,.09); --line-strong:rgba(240,238,233,.18);
+  --ink:#F0EEE9; --ink-2:#A5A29A; --ink-3:#6B6963;
+  --amber:#FFB454; --amber-deep:#F09A28; --amber-soft:rgba(255,180,84,.14); --amber-line:rgba(255,180,84,.45);
+  --ok:#4CC38A; --warn:#E8B34B; --err:#E5645C; --info:#6FB3FF;
+  /* —— 暖纸（浅色页）—— */
+  --p-page:#F1F0EB; --p-card:#FCFBF8; --p-ink:#26241F; --p-ink2:#7A766C; --p-ink3:#A09C92;
+  --p-line:rgba(0,0,0,.08); --p-amber:#8A5A0B; --p-amber-soft:rgba(138,90,11,.12);
+}
+html{ scroll-behavior:smooth; }
+body{ background:#0C0C0B; color:var(--ink);
+  font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  -webkit-font-smoothing:antialiased; line-height:1.6; }
+.mono{ font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-variant-numeric:tabular-nums; }
+.wrap{ max-width:1320px; margin:0 auto; padding:0 32px 120px; }
+section{ margin-top:88px; }
+.sec-head{ display:flex; align-items:baseline; gap:14px; margin-bottom:8px; }
+.sec-no{ font-size:13px; color:var(--amber); letter-spacing:.14em; font-weight:700; }
+.sec-head h2{ font-size:24px; font-weight:600; }
+.sec-sub{ color:var(--ink-2); font-size:14px; max-width:900px; margin-bottom:28px; }
+.hero{ padding:88px 0 8px; }
+.hero .kicker{ color:var(--amber); font-size:13px; letter-spacing:.3em; font-weight:700; }
+.hero h1{ font-size:46px; font-weight:700; margin:12px 0 6px; letter-spacing:-.01em; }
+.hero h1 em{ font-style:normal; color:var(--amber); }
+.hero .lede{ color:var(--ink-2); font-size:16px; max-width:860px; }
+.principles{ display:flex; gap:14px; margin-top:32px; flex-wrap:wrap; }
+.p-card{ flex:1 1 260px; background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:20px 22px; }
+.p-card b{ display:block; font-size:14.5px; margin-bottom:6px; }
+.p-card b i{ font-style:normal; color:var(--amber); margin-right:8px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
+.p-card span{ color:var(--ink-2); font-size:13px; display:block; }
+
+table{ width:100%; border-collapse:collapse; font-size:13.5px; }
+th{ text-align:left; color:var(--ink-3); font-weight:500; font-size:12px; letter-spacing:.06em;
+    padding:10px 14px; border-bottom:1px solid var(--line-strong); }
+td{ padding:12px 14px; border-bottom:1px solid var(--line); color:var(--ink-2); vertical-align:top; }
+td b{ color:var(--ink); font-weight:600; }
+td code{ font-family:ui-monospace,Consolas,monospace; font-size:12px; color:var(--amber); }
+tr:hover td{ background:rgba(255,255,255,.02); }
+.tag{ display:inline-block; font-size:10.5px; padding:1px 9px; border-radius:99px; vertical-align:1px; margin-left:6px; white-space:nowrap; }
+.tag.p0{ background:rgba(229,100,92,.14); color:var(--err); }
+.tag.p1{ background:var(--amber-soft); color:var(--amber); }
+.tag.p2{ background:rgba(111,179,255,.14); color:var(--info); }
+
+/* ============ 手机样机 ============ */
+.gallery{ display:flex; flex-wrap:wrap; gap:40px 32px; align-items:flex-start; }
+.shot{ width:375px; }
+.shot .cap{ margin-top:14px; padding:0 4px; }
+.shot .cap b{ font-size:14px; }
+.shot .cap b i{ font-style:normal; color:var(--amber); font-family:ui-monospace,Consolas,monospace; margin-right:8px; font-size:12px; }
+.shot .cap p{ font-size:12.5px; color:var(--ink-2); margin-top:3px; }
+.shot .cap ul{ margin:6px 0 0 16px; }
+.shot .cap li{ font-size:12.5px; color:var(--ink-2); margin-bottom:2px; }
+.phone{ position:relative; width:375px; height:812px; border-radius:54px; border:10px solid #16161A;
+  background:var(--canvas); overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.05); }
+.phone.paper{ background:var(--p-page); }
+.scr{ position:absolute; inset:0; }
+.sb{ display:flex; justify-content:space-between; align-items:center; padding:16px 26px 0; font-size:12.5px; font-weight:600;
+     color:#fff; position:relative; z-index:5; }
+.phone.paper .sb{ color:var(--p-ink); }
+.hi{ position:absolute; bottom:7px; left:50%; transform:translateX(-50%); width:120px; height:4px; border-radius:2px;
+     background:rgba(255,255,255,.32); z-index:9; }
+.phone.paper .hi{ background:rgba(0,0,0,.22); }
+.ic{ width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.ph{ position:absolute; inset:0; }
+.ph::after{ content:""; position:absolute; inset:0;
+  background:radial-gradient(120% 100% at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,.4) 100%); }
+.ph-portrait{ background:
+  radial-gradient(120% 85% at 72% 16%, rgba(246,205,158,.95) 0%, rgba(246,205,158,0) 42%),
+  radial-gradient(85% 62% at 30% 26%, rgba(199,128,95,.85) 0%, rgba(199,128,95,0) 55%),
+  radial-gradient(150% 110% at 50% 92%, rgba(24,16,26,.9) 0%, rgba(24,16,26,0) 62%),
+  linear-gradient(158deg,#6B4A41 0%,#8F5F4B 32%,#B07A58 58%,#3A2A2C 100%); }
+.ph-golden{ background:
+  radial-gradient(60% 34% at 62% 62%, rgba(255,214,150,.95) 0%, rgba(255,190,120,0) 70%),
+  linear-gradient(180deg,#241833 0%,#5C3450 34%,#B96A4C 62%,#E9A25C 84%,#F2C078 100%); }
+.ph-flat{ background:linear-gradient(160deg,#5B7FC7 0%,#7E9BD6 45%,#4E7A45 45%,#4E7A45 100%); }
+.hue1{ filter:hue-rotate(-28deg) saturate(.92); }
+.hue2{ filter:hue-rotate(24deg) brightness(.92); }
+.hue5{ filter:grayscale(1) contrast(1.08); }
+
+/* ============ 首页 ============ */
+.hm-top{ position:absolute; top:52px; left:24px; right:24px; height:44px; display:flex; align-items:center; justify-content:space-between; }
+.hm-top .wm{ font-size:15px; font-weight:600; color:var(--p-ink); }
+.iconbtn{ width:44px; height:44px; border-radius:99px; display:flex; align-items:center; justify-content:center; }
+.phone.paper .iconbtn{ background:rgba(252,251,248,.7); border:1px solid var(--p-line); color:var(--p-ink); }
+.hero-card{ position:absolute; left:24px; right:24px; border-radius:24px; overflow:hidden;
+  box-shadow:0 22px 50px rgba(60,40,20,.22); border:1px solid rgba(255,255,255,.5); }
+.hero-card .scrim{ position:absolute; inset:0; z-index:1;
+  background:linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.5) 100%); }
+.hc-glyph{ position:absolute; top:14px; right:14px; width:30px; height:30px; z-index:3; opacity:.85; }
+.hc-frame{ position:absolute; z-index:2; left:50%; top:44%; transform:translate(-50%,-50%); width:112px; height:112px; }
+.hc-frame i{ position:absolute; width:18px; height:18px; border:1.5px solid rgba(255,255,255,.55); }
+.hc-frame i:nth-child(1){ left:0; top:0; border-right:none; border-bottom:none; border-radius:6px 0 0 0; }
+.hc-frame i:nth-child(2){ right:0; top:0; border-left:none; border-bottom:none; border-radius:0 6px 0 0; }
+.hc-frame i:nth-child(3){ left:0; bottom:0; border-right:none; border-top:none; border-radius:0 0 0 6px; }
+.hc-frame i:nth-child(4){ right:0; bottom:0; border-left:none; border-top:none; border-radius:0 0 6px 0; }
+.hc-inner{ position:absolute; inset:0; z-index:2; padding:20px; display:flex; flex-direction:column; justify-content:flex-end; }
+.hc-title{ font-size:20px; font-weight:600; color:#fff; text-shadow:0 2px 12px rgba(0,0,0,.45); }
+.hc-sub{ font-size:11px; color:rgba(255,255,255,.9); margin-top:4px; text-shadow:0 1px 8px rgba(0,0,0,.5); }
+.hc-actions{ display:flex; gap:8px; margin-top:14px; }
+.hc-act{ flex:1; height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  border-radius:12px; background:rgba(16,14,17,.45); border:1px solid rgba(255,255,255,.24); color:#fff; font-size:11px; }
+.hc-act .ic{ width:19px; height:19px; }
+.hc-act.sm{ height:48px; flex-direction:row; gap:6px; font-size:12px; }
+.hc-cta{ height:48px; border-radius:12px; background:var(--amber); color:#3A2A05; font-weight:600; font-size:15px;
+  display:flex; align-items:center; justify-content:center; margin-top:12px; }
+.hc-note{ font-size:11px; color:rgba(255,255,255,.78); margin-top:10px; }
+/* 继续上次编辑 · 列表行 */
+.sess{ position:absolute; left:24px; right:24px; height:72px; border-radius:20px; background:var(--p-card);
+  border:1px solid var(--p-line); display:flex; align-items:center; gap:12px; padding:0 14px; }
+.sess .th{ width:48px; height:48px; border-radius:12px; overflow:hidden; position:relative; flex:none; }
+.sess .tx{ flex:1; min-width:0; }
+.sess .tx b{ display:block; font-size:15px; font-weight:600; color:var(--p-ink); }
+.sess .tx span{ font-size:11px; color:var(--p-ink2); }
+.sess .arr{ color:var(--p-ink3); }
+/* 底部 TabBar */
+.tabs{ position:absolute; left:10px; right:10px; bottom:22px; height:64px; display:flex; gap:2px;
+  background:rgba(252,251,248,.86); border:1px solid var(--p-line); border-radius:99px; padding:7px;
+  box-shadow:0 12px 32px rgba(60,40,20,.14); }
+.tabs.narrow{ left:50%; right:auto; transform:translateX(-50%); width:196px; }
+.tab{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  border-radius:99px; font-size:11px; color:var(--p-ink3); }
+.tab.on{ color:var(--p-amber); background:var(--p-amber-soft); }
+.tab .ic{ width:19px; height:19px; }
+
+/* ============ 编辑器 ============ */
+.tb{ position:absolute; top:52px; left:10px; right:10px; height:48px; z-index:6; display:flex; align-items:center; gap:2px;
+  background:rgba(25,25,23,.82); border:1px solid rgba(240,238,233,.14); border-radius:99px; padding:0 8px;
+  box-shadow:0 12px 36px rgba(0,0,0,.4); color:var(--ink-2); }
+.tbi{ width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; }
+.tbi.dis{ opacity:.35; }
+.esp{ flex:1; }
+.expill{ height:36px; padding:0 16px; border-radius:99px; display:flex; align-items:center;
+  background:var(--amber-soft); border:1px solid var(--amber-line); color:var(--amber); font-size:13px; font-weight:600; }
+/* 读数带（改后新增） */
+.readband{ position:absolute; left:10px; right:10px; height:40px; z-index:6; display:flex; align-items:center; gap:8px; }
+.histcard{ width:132px; height:40px; border-radius:99px; background:rgba(25,25,23,.82); border:1px solid rgba(240,238,233,.14);
+  display:flex; align-items:center; padding:0 12px; }
+.histcard.wide{ flex:1; border-radius:12px; }
+.note{ height:32px; padding:0 12px; border-radius:99px; display:flex; align-items:center; gap:6px; font-size:11px;
+  background:rgba(25,25,23,.82); border:1px solid rgba(240,238,233,.14); color:var(--ink-2); white-space:nowrap; }
+.note .dot{ width:6px; height:6px; border-radius:99px; background:var(--ok); }
+.readband .sp{ flex:1; }
+/* 现状：浮在照片上的直方图 / 状态胶囊 */
+.float-hist{ position:absolute; left:50%; transform:translateX(-50%); width:176px; height:44px; border-radius:99px;
+  background:rgba(25,25,23,.86); border:1px solid rgba(240,238,233,.14); z-index:6; display:flex; align-items:center; padding:0 14px; }
+.float-note{ position:absolute; left:50%; transform:translateX(-50%); height:32px; padding:0 14px; border-radius:99px;
+  background:rgba(25,25,23,.86); border:1px solid rgba(240,238,233,.14); z-index:6; display:flex; align-items:center;
+  font-size:11px; color:var(--ink); white-space:nowrap; }
+.photo{ position:absolute; left:0; right:0; border-radius:12px; overflow:hidden; }
+.deckbox{ position:absolute; left:10px; right:10px; border-radius:20px; background:var(--deck);
+  border:1px solid var(--line-strong); box-shadow:0 18px 50px rgba(0,0,0,.5); overflow:hidden; }
+.deck-top{ display:flex; align-items:center; gap:8px; padding:10px 14px 8px; }
+.grp{ display:flex; gap:6px; flex:1; overflow:hidden; }
+.g{ padding:6px 13px; border-radius:99px; font-size:12px; color:var(--ink-2); white-space:nowrap;
+    border:1px solid var(--line-strong); }
+.g.on{ background:var(--amber-soft); color:var(--amber); border-color:transparent; }
+.target{ width:44px; height:44px; border-radius:99px; border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:center; color:var(--ink-2); flex:none; }
+.deck-body{ padding:0 14px 14px; }
+.deck-fade{ position:absolute; left:0; right:0; bottom:0; height:28px; z-index:3;
+  background:linear-gradient(180deg, rgba(32,32,30,0), rgba(32,32,30,.96)); }
+.hintln{ font-size:11px; color:var(--ink-3); margin-top:8px; line-height:1.5; }
+.hintln.cut{ white-space:nowrap; overflow:hidden; }
+/* 滑块（现状：松散） */
+.sl{ margin-bottom:14px; }
+.sl-top{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+.sl-name{ font-size:13px; color:var(--ink); }
+.sl-val{ font-size:13px; color:var(--ink); }
+.sl-row{ display:flex; align-items:center; gap:10px; }
+.step{ width:34px; height:34px; border-radius:99px; display:flex; align-items:center; justify-content:center;
+  color:var(--ink-2); font-size:16px; flex:none; }
+.track{ position:relative; flex:1; height:24px; }
+.track::before{ content:""; position:absolute; left:0; right:0; top:10.5px; height:3px; border-radius:2px; background:rgba(240,238,233,.13); }
+.track .zero{ position:absolute; top:7px; width:1.5px; height:10px; background:rgba(240,238,233,.26); }
+.track .fill{ position:absolute; top:10.5px; height:3px; border-radius:2px; background:var(--amber); }
+.track .thumb{ position:absolute; top:3px; width:18px; height:18px; border-radius:99px; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.55); }
+.track .thumb.off{ background:#8E8C86; }
+/* 滑块（改后：紧凑 + 步进钮贴轨） */
+.sl2{ margin-bottom:10px; }
+.sl2-top{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:2px; }
+.sl2-row{ display:flex; align-items:center; gap:4px; }
+.step2{ width:28px; height:28px; border-radius:99px; display:flex; align-items:center; justify-content:center;
+  color:var(--ink-2); font-size:15px; flex:none; background:rgba(240,238,233,.06); }
+/* 预设网格 */
+.pgrid{ display:grid; gap:8px; }
+.pgrid.c2{ grid-template-columns:1fr 1fr; }
+.pgrid.c3{ grid-template-columns:repeat(3,1fr); }
+.pcard{ position:relative; border-radius:12px; overflow:hidden; aspect-ratio:1/.8; border:1px solid var(--line); }
+.pcard.sel{ border:2px solid var(--amber); }
+.pcard .pn{ position:absolute; left:5px; bottom:5px; font-size:10px; color:#fff; background:rgba(0,0,0,.68); padding:2px 7px; border-radius:99px; }
+.pcard .ck{ position:absolute; top:5px; right:5px; width:18px; height:18px; border-radius:99px; background:var(--amber);
+  color:#3A2A05; display:flex; align-items:center; justify-content:center; }
+.pcard .ck .ic{ width:11px; height:11px; stroke-width:2.8; }
+.pgrid.c2 .pcard .pn{ font-size:11px; padding:2px 9px; background:rgba(0,0,0,.55); }
+.sec-label{ font-size:13px; color:var(--ink-2); margin:2px 0 8px; }
+/* Rail */
+.rail{ position:absolute; left:10px; right:10px; bottom:22px; height:58px; z-index:6; display:flex; gap:2px;
+  background:var(--deck); border:1px solid var(--line-strong); border-radius:99px; padding:7px 8px;
+  box-shadow:0 14px 40px rgba(0,0,0,.5); }
+.rk{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  border-radius:99px; font-size:11px; }
+.rk.dim{ color:var(--ink-3); }
+.rk.on{ color:var(--amber); background:var(--amber-soft); }
+.rk .ic{ width:21px; height:21px; }
+.handle{ position:absolute; left:50%; transform:translateX(-50%); width:40px; height:4px; border-radius:2px; background:rgba(240,238,233,.22); }
+
+/* ============ 设置（浅色） ============ */
+.st-title{ position:absolute; top:56px; left:24px; right:24px; }
+.st-title h3{ font-size:28px; font-weight:700; color:var(--p-ink); line-height:1.25; }
+.st-title p{ font-size:15px; color:var(--p-ink2); margin-top:4px; line-height:1.5; }
+.st-back{ position:absolute; top:52px; left:16px; width:44px; height:44px; display:flex; align-items:center; justify-content:center; color:var(--p-ink); }
+.st-body{ position:absolute; left:24px; right:24px; }
+.st-group{ background:var(--p-card); border:1px solid var(--p-line); border-radius:20px; padding:14px 16px; margin-bottom:12px; }
+.st-group .gh{ font-size:11px; letter-spacing:.1em; color:var(--p-ink3); margin-bottom:8px; }
+.st-row{ display:flex; align-items:center; gap:12px; min-height:48px; padding:6px 0; }
+.st-row + .st-row{ border-top:1px solid var(--p-line); }
+.st-row .tx{ flex:1; min-width:0; }
+.st-row .tx b{ display:block; font-size:15px; font-weight:500; color:var(--p-ink); }
+.st-row .tx span{ font-size:11px; color:var(--p-ink2); display:block; margin-top:1px; }
+.st-row .val{ font-size:13px; color:var(--p-ink2); white-space:nowrap; }
+.chips{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 4px; }
+.chip{ height:36px; padding:0 14px; border-radius:12px; display:flex; align-items:center; font-size:13px;
+  background:#fff; border:1px solid var(--p-line); color:var(--p-ink); }
+.chip.on{ background:var(--p-amber-soft); border-color:rgba(138,90,11,.35); color:var(--p-amber); font-weight:600; }
+.tog{ width:48px; height:28px; border-radius:99px; background:#D9D6CE; position:relative; flex:none; }
+.tog::after{ content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:99px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+.tog.on{ background:var(--p-amber); }
+.tog.on::after{ left:auto; right:3px; }
+.footnote{ font-size:11px; color:var(--p-ink3); line-height:1.5; margin-top:6px; }
+
+/* ============ Sheet ============ */
+.sheet{ position:absolute; left:0; right:0; bottom:0; border-radius:28px 28px 0 0; background:var(--deck);
+  border-top:1px solid var(--line-strong); padding:10px 24px 28px; box-shadow:0 -20px 60px rgba(0,0,0,.6); }
+.sheet .dh{ width:36px; height:4px; border-radius:2px; background:rgba(240,238,233,.2); margin:0 auto 14px; }
+.sheet h4{ font-size:20px; font-weight:600; color:var(--ink); }
+.sheet .sub{ font-size:11px; color:var(--ink-3); margin-top:2px; }
+.seg{ display:flex; gap:8px; margin-top:12px; }
+.seg .chip{ background:var(--raised); border-color:var(--line-strong); color:var(--ink); }
+.seg .chip.on{ background:var(--amber-soft); border-color:var(--amber-line); color:var(--amber); }
+.btn{ height:48px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:15px; margin-top:14px; }
+.btn.pri{ background:var(--amber); color:#3A2A05; font-weight:600; }
+.btn.sec{ border:1px solid var(--line-strong); color:var(--ink); }
+.mrow{ display:flex; justify-content:space-between; align-items:center; font-size:13px; padding:8px 0; border-top:1px solid var(--line); }
+.mrow:first-of-type{ border-top:none; }
+.mrow .k{ color:var(--ink-2); } .mrow .v{ color:var(--ink); }
+.mcard{ background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:12px 14px; margin-top:10px; }
+.mcard b{ font-size:13px; display:block; }
+.mcard .ms{ font-size:11px; color:var(--ink-3); }
+.warnbar{ display:flex; gap:8px; align-items:flex-start; background:rgba(232,179,75,.1); border:1px solid rgba(232,179,75,.3);
+  border-radius:12px; padding:8px 12px; font-size:11px; color:#E8B34B; line-height:1.5; margin-bottom:10px; }
+.crow{ display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); font-size:13px; }
+.crow .th{ width:40px; height:40px; border-radius:8px; overflow:hidden; position:relative; flex:none; }
+.crow .nm{ flex:1; color:var(--ink); }
+.crow .meta{ font-size:11px; color:var(--ink-3); }
+
+footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); color:var(--ink-3); font-size:12px;
+  display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="a-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="a-undo" viewBox="0 0 24 24"><path d="M8 6l-4 4 4 4"/><path d="M4 10h9.5a5.5 5.5 0 1 1 0 11H10"/></symbol>
+  <symbol id="a-redo" viewBox="0 0 24 24"><path d="M16 6l4 4-4 4"/><path d="M20 10h-9.5a5.5 5.5 0 0 0 0 11H14"/></symbol>
+  <symbol id="a-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 3.5V8H8"/><path d="M12 8v4.5l3 1.8"/></symbol>
+  <symbol id="a-split" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M12 4.5v15"/><path d="M7.5 12h2M14.5 12h2" stroke-dasharray="1 2.4"/></symbol>
+  <symbol id="a-wand" viewBox="0 0 24 24"><path d="M4 20L14.5 9.5"/><path d="M17 3l.9 2.1L20 6l-2.1.9L17 9l-.9-2.1L14 6l2.1-.9Z"/></symbol>
+  <symbol id="a-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.6-3.6 4.2-5.2 7.5-5.2s5.9 1.6 7.5 5.2"/></symbol>
+  <symbol id="a-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="a-drop" viewBox="0 0 24 24"><path d="M12 3.5s6 6.6 6 10.6a6 6 0 1 1-12 0C6 10.1 12 3.5 12 3.5Z"/></symbol>
+  <symbol id="a-curve" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M6.5 17.5c5.5 0 6.5-11 11-11"/></symbol>
+  <symbol id="a-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></symbol>
+  <symbol id="a-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+  <symbol id="a-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3 3 3.5-3.5 4 4"/></symbol>
+  <symbol id="a-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1"/><circle cx="16" cy="7" r="2.2"/><path d="M4 17h3M13 17h7"/><circle cx="10" cy="17" r="2.2"/></symbol>
+  <symbol id="a-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.4l2 2.4h7.6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="a-camera" viewBox="0 0 24 24"><path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5Z"/><circle cx="12" cy="13.5" r="3.4"/></symbol>
+  <symbol id="a-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="a-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="a-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></symbol>
+  <symbol id="a-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M14.31 8l5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16l-5.74-9.94M14.31 16H2.83M16.62 12l-5.74 9.94"/></symbol>
+  <symbol id="a-warn" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17Z"/><path d="M12 10v4M12 16.6v.2"/></symbol>
+</svg>
+
+<div class="wrap">
+
+<!-- ================= HERO ================= -->
+<div class="hero">
+  <div class="kicker">PIXELCAKE · UI 3.1 · 布局与层级修订</div>
+  <h1>同一种语言，<em>把空场和重叠</em>收掉</h1>
+  <p class="lede">这一稿<strong>不改设计语言</strong>：暖石墨 + 琥珀 + 暖纸、五级字阶、间距标尺、圆角梯级、玻璃只做浮层，全部沿用。
+  改的是三件事：<strong>每屏的主信息是谁</strong>、<strong>空场去了哪里</strong>、<strong>浮层压不压内容</strong>。
+  下面每屏都是「现状（据真机截图重绘）→ 改后」对照，末尾附文件级改动清单。</p>
+  <div class="principles">
+    <div class="p-card"><b><i>01</i>一块屏只有一个主信息</b><span>首页主信息是「开始一次修图」，会话是它的附属；编辑器主信息是照片，读数与状态都让路。</span></div>
+    <div class="p-card"><b><i>02</i>空场要么有语义，要么收掉</b><span>没有内容的渐变卡降到 37% 屏高；保留区里放读数，不放空气。</span></div>
+    <div class="p-card"><b><i>03</i>浮层永不压内容</b><span>直方图、状态胶囊、提示条一律进「读数带」，不再盖在照片上；Deck 内容不再被底缘裁切。</span></div>
+  </div>
+</div>
+
+<!-- ================= 01 问题总览 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">01</span><h2>问题总览</h2></div>
+  <p class="sec-sub">按「用户能不能一眼看懂 / 一指点到」排序。根因一栏写的是代码层面的真实原因，改法一栏对应后文样机。</p>
+  <table>
+    <thead><tr><th style="width:86px">屏</th><th style="width:230px">现象</th><th>根因</th><th style="width:270px">改法</th></tr></thead>
+    <tbody>
+      <tr><td><b>首页</b></td><td>成片卡占约 72% 屏高，上半是纯渐变空场<span class="tag p0">P0</span></td>
+        <td><code>HeroCard</code> 的 <code>heightIn(max = 344.dp)</code> 写在 <code>weight(1f)</code> 之后 —— 父级给的是<strong>确定高度</strong>约束，<code>heightIn</code> 被 <code>coerceIn</code> 回原值，<strong>整条失效</strong>。</td>
+        <td>改用固定高度（≈300dp），不再 <code>weight</code> 撑满；卡内上半用取景框给「作品位」一个语义。</td></tr>
+      <tr><td><b>首页</b></td><td>底部 TabBar 只有 2 项却各占半屏，且与顶栏设置钮<strong>入口重复</strong><span class="tag p1">P1</span></td>
+        <td><code>AppShell</code> 的 TabBar 固定两格等宽；<code>HomeTopBar</code> 已有设置钮。</td>
+        <td>TabBar 收成 196dp 居中胶囊（不再各占半屏），并<strong>删掉顶栏设置钮</strong> —— 设置只留一个入口。</td></tr>
+      <tr><td><b>首页</b></td><td>「继续上次编辑」是全宽琥珀胶囊，视觉权重与主入口同级<span class="tag p2">P2</span></td>
+        <td>它是一条<strong>记录</strong>，却用了主 CTA 的材质。</td>
+        <td>并入作品卡：有会话时卡面换成原图缩略 + 标题「继续上次编辑」+ 一个琥珀主按钮「继续」，三入口降为 48dp 次级胶囊。</td></tr>
+      <tr><td><b>编辑器</b></td><td>直方图浮卡压在照片上，位置还随 Deck 高度变化<span class="tag p0">P0</span></td>
+        <td>直方图是 <code>TopCenter</code> 叠加层，<code>padding(top = photoTopPx + 8dp)</code>，而照片保留区从顶栏底开始 —— 两者必然重叠。</td>
+        <td>新增固定 40dp「读数带」：直方图小卡靠左、状态胶囊靠右，照片保留区从读数带底开始，<strong>永不重叠</strong>。</td></tr>
+      <tr><td><b>编辑器</b></td><td>「自动蒙版已启用（CPU）」压在照片底边<span class="tag p1">P1</span></td>
+        <td><code>CapsuleNote</code> 走 <code>BottomCenter</code> 叠加层。</td>
+        <td>并入读数带右侧；仅在状态变化时出现，不占照片。</td></tr>
+      <tr><td><b>编辑器</b></td><td>Deck 内容被底缘裁一半（提示行 / 第三个滑块 / 预设第二排）<span class="tag p0">P0</span></td>
+        <td>S 档 <code>176dp</code> 是固定值，内容实高 ≈232dp；内容区虽可滚，但没有任何「还有内容」的视觉提示。</td>
+        <td>底部 28dp 渐隐遮罩 + 内容区下边距加大；Deck 高度按内容自适应（≤330dp），不再用固定档位制造裁切。</td></tr>
+      <tr><td><b>编辑器</b></td><td>预设只排 2 列，一屏只能看到 4 个<span class="tag p1">P1</span></td>
+        <td><code>PresetThumbRow</code> 用两列网格。</td>
+        <td>改 3 列（<code>GridCells.Fixed(3)</code>），一屏 6 个；名称胶囊黑底 55% → 68%。</td></tr>
+      <tr><td><b>编辑器</b></td><td>步进钮 34dp、离轨道两端很远，读起来像孤儿<span class="tag p1">P1</span></td>
+        <td>步进钮与轨道之间是 <code>Spacer</code> 撑开的空白。</td>
+        <td>视觉 28dp 圆点 + 48dp 热区，贴轨道两端 4dp。</td></tr>
+      <tr><td><b>编辑器</b></td><td>Rail 未选中标签 2.97:1，六个工具里五个读不清<span class="tag p2">已过期</span></td>
+        <td>旧审计说未选中色取 <code>colorScheme.outline</code>（#6B6963）；<strong>复核后 <code>Rail.kt:201-202</code> 已是 <code>onSurfaceVariant</code></strong>（#A5A29A，6.4:1），此条不成立。</td>
+        <td>无需改动 —— 记在这里只为避免下一轮重复排查。</td></tr>
+      <tr><td><b>设置</b></td><td>每组「标题 + 副标题」两层说明，正文里还夹一段「注：Android 没有系统级…」<span class="tag p1">P1</span></td>
+        <td>组标题与行副标题都在解释同一件事，注脚是实现细节。</td>
+        <td>组标题只留名词；行副标题压到 ≤16 字；实现注脚直接删除（落地时未移进关于页）。</td></tr>
+      <tr><td><b>设置</b></td><td>预设 chip 组不换行也不横滚，选项一多就溢出<span class="tag p2">已过期</span></td>
+        <td>旧审计（<code>UI_AUDIT_REPORT.md</code> P1-7）说 <code>ChipSelector</code> 用裸 <code>Row</code>；<strong>复核后已是 <code>FlowRow</code></strong>，此条不成立。</td>
+        <td>无需改动 —— 记在这里只为避免下一轮重复排查。</td></tr>
+      <tr><td><b>浮层</b></td><td>相机直连面板内容不可滚动，照片一多就够不到批量按钮<span class="tag p0">P0</span></td>
+        <td><code>CameraPanel</code> 逐行渲染全部照片。</td>
+        <td>照片列表改 <code>LazyColumn</code>；顶部提示收成一行警示条。</td></tr>
+      <tr><td><b>浮层</b></td><td>导出 Sheet 两组 chip 各带一段说明，主按钮随内容上下漂<span class="tag p2">P2</span></td>
+        <td>说明文案与 chip 交替排列，按钮在流末尾。</td>
+        <td>格式 / 尺寸合并为一个分段区，只留当前选中项一行说明；主按钮吸底。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ================= 02 首页 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">02</span><h2>首页 · 调色台</h2></div>
+  <p class="sec-sub">现状的成片卡吞掉了整屏却没内容，底部 TabBar 又和顶栏设置钮重复。改后：卡片高度改用<strong>真正生效</strong>的封顶写法，
+  卡内内容分三段（作品位 / 标题 / 入口），有会话时卡面直接换成原图；顶栏去掉设置钮，TabBar 收窄成唯一入口。
+  A / B 是同一套结构的两个状态，不是两个方案。</p>
+  <div class="gallery">
+
+    <!-- 现状 -->
+    <div class="shot">
+      <div class="phone paper"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="hm-top"><span class="wm">调色台</span>
+          <span class="iconbtn"><svg class="ic"><use href="#a-sliders"/></svg></span></div>
+        <div class="hero-card" style="top:104px; height:520px;">
+          <div class="ph ph-golden"></div><div class="scrim"></div>
+          <svg class="hc-glyph" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"><use href="#a-aperture"/></svg>
+          <div class="hc-inner">
+            <div class="hc-title">开始一次修图</div>
+            <div class="hc-sub">全程本机处理 · 预览 2048 / 导出全分辨率 · RAW 16-bit</div>
+            <div class="hc-actions">
+              <div class="hc-act"><svg class="ic"><use href="#a-image"/></svg>相册</div>
+              <div class="hc-act"><svg class="ic"><use href="#a-folder"/></svg>文件 ARW</div>
+              <div class="hc-act"><svg class="ic"><use href="#a-camera"/></svg>相机直连</div>
+            </div>
+          </div>
+        </div>
+        <div class="tabs">
+          <div class="tab on"><svg class="ic"><use href="#a-image"/></svg>调色台</div>
+          <div class="tab"><svg class="ic"><use href="#a-sliders"/></svg>设置</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>现状</i>首页</b>
+        <ul><li>成片卡 ≈72% 屏高，上半无任何信息</li><li>TabBar 两项各占半屏，且与顶栏设置钮重复</li><li>整屏只有「一个渐变 + 三个入口」</li></ul></div>
+    </div>
+
+    <!-- 改后 A -->
+    <div class="shot">
+      <div class="phone paper"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="hm-top"><span class="wm">调色台</span></div>
+        <div class="hero-card" style="top:104px; height:496px;">
+          <div class="ph ph-golden"></div><div class="scrim"></div>
+          <svg class="hc-glyph" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"><use href="#a-aperture"/></svg>
+          <div class="hc-frame"><i></i><i></i><i></i><i></i></div>
+          <div class="hc-inner">
+            <div class="hc-title">开始一次修图</div>
+            <div class="hc-sub">全程本机处理 · RAW 16-bit</div>
+            <div class="hc-actions">
+              <div class="hc-act"><svg class="ic"><use href="#a-image"/></svg>相册</div>
+              <div class="hc-act"><svg class="ic"><use href="#a-folder"/></svg>文件 ARW</div>
+              <div class="hc-act"><svg class="ic"><use href="#a-camera"/></svg>相机直连</div>
+            </div>
+            <div class="hc-note">还没有作品。导入一张照片，成片会出现在这里。</div>
+          </div>
+        </div>
+        <div class="tabs narrow">
+          <div class="tab on"><svg class="ic"><use href="#a-image"/></svg>调色台</div>
+          <div class="tab"><svg class="ic"><use href="#a-sliders"/></svg>设置</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>A</i>改后 · 无会话（推荐方案）</b>
+        <ul><li>卡片<strong>高度 = 剩余空间</strong>（用 <code>weight</code> + 内部 <code>heightIn</code> 之外的正确写法，见 §06），不再「想封顶却失效」</li>
+        <li>大卡有了理由：内容分三段 —— 上部取景框（作品位）、中部标题、下部三入口</li>
+        <li>空态补一句引导，不再是「一大块渐变 + 三个按钮」</li>
+        <li>顶栏<strong>去掉设置钮</strong>：设置只留 TabBar 一个入口，消除重复</li>
+        <li>TabBar 收成 196dp 居中胶囊，不再各占半屏</li></ul></div>
+    </div>
+
+    <!-- 改后 B -->
+    <div class="shot">
+      <div class="phone paper"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="hm-top"><span class="wm">调色台</span></div>
+        <div class="hero-card" style="top:104px; height:496px;">
+          <div class="ph ph-portrait"></div><div class="scrim"></div>
+          <svg class="hc-glyph" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"><use href="#a-aperture"/></svg>
+          <div class="hc-inner">
+            <div class="hc-title">继续上次编辑</div>
+            <div class="hc-sub">3 张调整 · 昨天 21:14</div>
+            <div class="hc-cta">继续</div>
+            <div class="hc-actions">
+              <div class="hc-act sm"><svg class="ic"><use href="#a-image"/></svg>相册</div>
+              <div class="hc-act sm"><svg class="ic"><use href="#a-folder"/></svg>文件 ARW</div>
+              <div class="hc-act sm"><svg class="ic"><use href="#a-camera"/></svg>相机直连</div>
+            </div>
+          </div>
+        </div>
+        <div class="tabs narrow">
+          <div class="tab on"><svg class="ic"><use href="#a-image"/></svg>调色台</div>
+          <div class="tab"><svg class="ic"><use href="#a-sliders"/></svg>设置</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>B</i>改后 · 有会话（同一套结构）</b>
+        <ul><li>卡片换成<strong>会话原图缩略</strong>，大卡终于有内容 —— 这是「作品位」本来的语义</li>
+        <li>标题 / 副标题 / 主按钮 / 三入口四段式；主按钮「继续」是唯一琥珀实心</li>
+        <li>三入口降为 48dp 次级胶囊，不再和主动作抢</li>
+        <li>「继续上次编辑」不再是一条全宽琥珀胶囊（现状它和主 CTA 同材质，容易误判层级）</li></ul></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ================= 03 编辑器 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">03</span><h2>编辑器 · 工作台</h2></div>
+  <p class="sec-sub">照片是唯一彩色主体，也是唯一主信息。改后的核心是新增一条<strong>读数带</strong>：直方图与状态都停在这里，
+  照片保留区从读数带底开始 —— 浮层与内容不再争同一块像素。Deck 侧：内容自适应高度 + 底部渐隐 + 3 列预设 + 步进钮贴轨。</p>
+  <div class="gallery">
+
+    <!-- 现状 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="tb">
+          <div class="tbi"><svg class="ic"><use href="#a-back"/></svg></div><span class="esp"></span>
+          <div class="tbi dis"><svg class="ic"><use href="#a-undo"/></svg></div>
+          <div class="tbi dis"><svg class="ic"><use href="#a-redo"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-history"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-split"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-wand"/></svg></div>
+          <div class="expill">导出</div>
+        </div>
+        <div class="photo" style="top:184px; height:250px;"><div class="ph ph-flat"></div></div>
+        <div class="float-hist" style="top:150px;">
+          <svg viewBox="0 0 120 30" width="100%" height="22" preserveAspectRatio="none">
+            <path d="M2 30 L2 26 C12 24 18 19 26 18 C36 16 42 22 52 20 C64 17 70 9 84 10 C96 11 110 19 118 23 L118 30 Z" fill="#FF6B6B" fill-opacity=".45"/>
+            <path d="M2 30 L2 24 C10 22 20 13 32 12 C44 11 50 20 60 18 C72 16 82 6 96 7 C106 8 114 16 118 20 L118 30 Z" fill="#58C98B" fill-opacity=".45"/>
+            <path d="M2 30 L2 27 C14 25 24 22 34 21 C46 20 54 24 64 22 C76 19 86 13 98 14 C108 15 114 20 118 23 L118 30 Z" fill="#6FA8FF" fill-opacity=".45"/>
+          </svg>
+        </div>
+        <div class="float-note" style="top:408px;">自动蒙版已启用（CPU）</div>
+        <div class="handle" style="top:510px;"></div>
+        <div class="deckbox" style="top:534px; height:176px;">
+          <div class="deck-top"><div class="grp"><span class="g on">整图</span><span class="g">人物</span><span class="g">皮肤</span><span class="g">面部</span></div>
+            <span class="target"><svg class="ic"><use href="#a-target"/></svg></span></div>
+          <div class="deck-body">
+            <div class="sl"><div class="sl-top"><span class="sl-name">曝光</span><span class="sl-val mono">+0.00 EV</span></div>
+              <div class="sl-row"><span class="step">−</span><div class="track"><div class="zero" style="left:50%"></div><div class="thumb" style="left:calc(50% - 9px)"></div></div><span class="step">+</span></div></div>
+            <div class="sl"><div class="sl-top"><span class="sl-name">对比度</span><span class="sl-val mono">+0%</span></div>
+              <div class="sl-row"><span class="step">−</span><div class="track"><div class="zero" style="left:50%"></div><div class="thumb" style="left:calc(50% - 9px)"></div></div><span class="step">+</span></div></div>
+          </div>
+        </div>
+        <div class="rail">
+          <div class="rk dim"><svg class="ic"><use href="#a-user"/></svg>人像</div>
+          <div class="rk on"><svg class="ic"><use href="#a-sun"/></svg>明暗</div>
+          <div class="rk dim"><svg class="ic"><use href="#a-drop"/></svg>颜色</div>
+          <div class="rk dim"><svg class="ic"><use href="#a-curve"/></svg>曲线</div>
+          <div class="rk dim"><svg class="ic"><use href="#a-spark"/></svg>细节</div>
+          <div class="rk dim"><svg class="ic"><use href="#a-grid"/></svg>预设</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>现状</i>编辑器 · 默认态</b>
+        <ul><li>直方图浮卡压在照片上沿，状态胶囊压在照片下沿</li><li>照片上下留白随机（保留区随 Deck 档位变化）</li><li>Deck 固定 176dp，第三个滑块 / 提示行被底缘裁掉</li><li>Rail 未选中标签发暗，几乎读不出</li></ul></div>
+    </div>
+
+    <!-- 改后 默认 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="tb">
+          <div class="tbi"><svg class="ic"><use href="#a-back"/></svg></div><span class="esp"></span>
+          <div class="tbi dis"><svg class="ic"><use href="#a-undo"/></svg></div>
+          <div class="tbi dis"><svg class="ic"><use href="#a-redo"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-history"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-split"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-wand"/></svg></div>
+          <div class="expill">导出</div>
+        </div>
+        <div class="readband" style="top:108px;">
+          <div class="histcard">
+            <svg viewBox="0 0 120 30" width="100%" height="20" preserveAspectRatio="none">
+              <path d="M2 30 L2 26 C12 24 18 19 26 18 C36 16 42 22 52 20 C64 17 70 9 84 10 C96 11 110 19 118 23 L118 30 Z" fill="#FF6B6B" fill-opacity=".45"/>
+              <path d="M2 30 L2 24 C10 22 20 13 32 12 C44 11 50 20 60 18 C72 16 82 6 96 7 C106 8 114 16 118 20 L118 30 Z" fill="#58C98B" fill-opacity=".45"/>
+              <path d="M2 30 L2 27 C14 25 24 22 34 21 C46 20 54 24 64 22 C76 19 86 13 98 14 C108 15 114 20 118 23 L118 30 Z" fill="#6FA8FF" fill-opacity=".45"/>
+            </svg>
+          </div>
+          <span class="sp"></span>
+          <div class="note"><span class="dot"></span>自动蒙版 · CPU</div>
+        </div>
+        <div class="photo" style="top:187px; height:280px;"><div class="ph ph-flat"></div></div>
+        <div class="handle" style="top:482px;"></div>
+        <div class="deckbox" style="top:506px; height:196px;">
+          <div class="deck-top"><div class="grp"><span class="g on">整图</span><span class="g">人物</span><span class="g">皮肤</span><span class="g">面部</span></div>
+            <span class="target"><svg class="ic"><use href="#a-target"/></svg></span></div>
+          <div class="deck-body">
+            <div class="sl2"><div class="sl2-top"><span class="sl-name">曝光</span><span class="sl-val mono">+0.00 EV</span></div>
+              <div class="sl2-row"><span class="step2">−</span><div class="track"><div class="zero" style="left:50%"></div><div class="thumb" style="left:calc(50% - 9px)"></div></div><span class="step2">+</span></div></div>
+            <div class="sl2" style="margin-bottom:0;"><div class="sl2-top"><span class="sl-name">对比度</span><span class="sl-val mono">+0%</span></div>
+              <div class="sl2-row"><span class="step2">−</span><div class="track"><div class="zero" style="left:50%"></div><div class="thumb" style="left:calc(50% - 9px)"></div></div><span class="step2">+</span></div></div>
+          </div>
+        </div>
+        <div class="rail">
+          <div class="rk"><svg class="ic"><use href="#a-user"/></svg>人像</div>
+          <div class="rk on"><svg class="ic"><use href="#a-sun"/></svg>明暗</div>
+          <div class="rk"><svg class="ic"><use href="#a-drop"/></svg>颜色</div>
+          <div class="rk"><svg class="ic"><use href="#a-curve"/></svg>曲线</div>
+          <div class="rk"><svg class="ic"><use href="#a-spark"/></svg>细节</div>
+          <div class="rk"><svg class="ic"><use href="#a-grid"/></svg>预设</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>编辑器 · 默认态</b>
+        <ul><li>新增 40dp 读数带：直方图小卡靠左、状态胶囊靠右，<strong>都在照片上方</strong></li><li>照片保留区 = 读数带底 → Deck 上沿，居中，不再被任何浮层压</li><li>Deck 高度按内容自适应（此屏 196dp），底部 28dp 渐隐提示「还有内容」</li><li>步进钮视觉 28dp / 热区 48dp，贴轨道两端</li><li>Rail 未选中标签改 <code>onSurfaceVariant</code>，六项都读得清</li></ul></div>
+    </div>
+
+    <!-- 改后 预设 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="tb">
+          <div class="tbi"><svg class="ic"><use href="#a-back"/></svg></div><span class="esp"></span>
+          <div class="tbi"><svg class="ic"><use href="#a-undo"/></svg></div>
+          <div class="tbi dis"><svg class="ic"><use href="#a-redo"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-history"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-split"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-wand"/></svg></div>
+          <div class="expill">导出</div>
+        </div>
+        <div class="readband" style="top:108px;">
+          <div class="histcard">
+            <svg viewBox="0 0 120 30" width="100%" height="20" preserveAspectRatio="none">
+              <path d="M2 30 L2 26 C12 24 18 19 26 18 C36 16 42 22 52 20 C64 17 70 9 84 10 C96 11 110 19 118 23 L118 30 Z" fill="#FF6B6B" fill-opacity=".45"/>
+              <path d="M2 30 L2 24 C10 22 20 13 32 12 C44 11 50 20 60 18 C72 16 82 6 96 7 C106 8 114 16 118 20 L118 30 Z" fill="#58C98B" fill-opacity=".45"/>
+              <path d="M2 30 L2 27 C14 25 24 22 34 21 C46 20 54 24 64 22 C76 19 86 13 98 14 C108 15 114 20 118 23 L118 30 Z" fill="#6FA8FF" fill-opacity=".45"/>
+            </svg>
+          </div>
+          <span class="sp"></span>
+          <div class="note"><span class="dot"></span>自动蒙版 · CPU</div>
+        </div>
+        <div class="photo" style="top:182px; height:170px;"><div class="ph ph-flat"></div></div>
+        <div class="handle" style="top:362px;"></div>
+        <div class="deckbox" style="top:386px; height:316px;">
+          <div class="deck-top"><div class="grp"><span class="g on">风格</span><span class="g">滤镜</span><span class="g">我的</span></div></div>
+          <div class="deck-body">
+            <div class="sec-label">风格预设</div>
+            <div class="pgrid c3">
+              <div class="pcard sel"><div class="ph ph-flat"></div><span class="ck"><svg class="ic"><use href="#a-check"/></svg></span><span class="pn">原图</span></div>
+              <div class="pcard"><div class="ph ph-flat hue1"></div><span class="pn">日系</span></div>
+              <div class="pcard"><div class="ph ph-flat hue2"></div><span class="pn">胶片</span></div>
+              <div class="pcard"><div class="ph ph-flat hue5"></div><span class="pn">黑白</span></div>
+              <div class="pcard"><div class="ph ph-flat hue1"></div><span class="pn">复古</span></div>
+              <div class="pcard"><div class="ph ph-flat hue2"></div><span class="pn">暖调</span></div>
+              <div class="pcard"><div class="ph ph-flat"></div><span class="pn">清透</span></div>
+              <div class="pcard"><div class="ph ph-flat hue5"></div><span class="pn">冷调</span></div>
+              <div class="pcard"><div class="ph ph-flat hue1"></div><span class="pn">港风</span></div>
+            </div>
+          </div>
+          <div class="deck-fade"></div>
+        </div>
+        <div class="rail">
+          <div class="rk"><svg class="ic"><use href="#a-user"/></svg>人像</div>
+          <div class="rk"><svg class="ic"><use href="#a-sun"/></svg>明暗</div>
+          <div class="rk"><svg class="ic"><use href="#a-drop"/></svg>颜色</div>
+          <div class="rk"><svg class="ic"><use href="#a-curve"/></svg>曲线</div>
+          <div class="rk"><svg class="ic"><use href="#a-spark"/></svg>细节</div>
+          <div class="rk on"><svg class="ic"><use href="#a-grid"/></svg>预设</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>预设 · L 档</b>
+        <ul><li>3 列网格：一屏 6 个完整可见（现状 2 列只有 4 个）</li><li>底部渐隐说明「还能往下滚」，不再出现被裁半的缩略图</li><li>名称胶囊黑底 68%，亮图上白字达标</li><li>选中对勾用 <code>onPrimary</code>（深棕压琥珀），不再白字压琥珀</li></ul></div>
+    </div>
+
+    <!-- 改后 人像 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="tb">
+          <div class="tbi"><svg class="ic"><use href="#a-back"/></svg></div><span class="esp"></span>
+          <div class="tbi"><svg class="ic"><use href="#a-undo"/></svg></div>
+          <div class="tbi dis"><svg class="ic"><use href="#a-redo"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-history"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-split"/></svg></div>
+          <div class="tbi"><svg class="ic"><use href="#a-wand"/></svg></div>
+          <div class="expill">导出</div>
+        </div>
+        <div class="readband" style="top:108px;">
+          <div class="histcard">
+            <svg viewBox="0 0 120 30" width="100%" height="20" preserveAspectRatio="none">
+              <path d="M2 30 L2 26 C12 24 18 19 26 18 C36 16 42 22 52 20 C64 17 70 9 84 10 C96 11 110 19 118 23 L118 30 Z" fill="#FF6B6B" fill-opacity=".45"/>
+              <path d="M2 30 L2 24 C10 22 20 13 32 12 C44 11 50 20 60 18 C72 16 82 6 96 7 C106 8 114 16 118 20 L118 30 Z" fill="#58C98B" fill-opacity=".45"/>
+              <path d="M2 30 L2 27 C14 25 24 22 34 21 C46 20 54 24 64 22 C76 19 86 13 98 14 C108 15 114 20 118 23 L118 30 Z" fill="#6FA8FF" fill-opacity=".45"/>
+            </svg>
+          </div>
+          <span class="sp"></span>
+          <div class="note"><span class="dot"></span>自动蒙版 · CPU</div>
+        </div>
+        <div class="photo" style="top:182px; height:170px;"><div class="ph ph-portrait"></div></div>
+        <div class="handle" style="top:362px;"></div>
+        <div class="deckbox" style="top:386px; height:316px;">
+          <div class="deck-top"><div class="grp"><span class="g on">磨皮</span><span class="g">美型</span><span class="g">工具</span></div></div>
+          <div class="deck-body">
+            <div class="st-row" style="min-height:56px; border:none; padding:0 0 6px;">
+              <div class="tx"><b style="color:var(--ink)">自动蒙版</b><span style="color:var(--ink-3)">只作用于识别到的皮肤区</span></div>
+              <span class="tog on"></span>
+            </div>
+            <div class="sl2"><div class="sl2-top"><span class="sl-name">磨皮强度</span><span class="sl-val mono">0.00</span></div>
+              <div class="sl2-row"><span class="step2">−</span><div class="track"><div class="thumb" style="left:0"></div></div><span class="step2">+</span></div></div>
+            <div class="sl2"><div class="sl2-top"><span class="sl-name">磨皮阈值</span><span class="sl-val mono">24</span></div>
+              <div class="sl2-row"><span class="step2">−</span><div class="track"><div class="fill" style="left:0;width:38%"></div><div class="thumb" style="left:calc(38% - 9px)"></div></div><span class="step2">+</span></div></div>
+            <div class="sl2"><div class="sl2-top"><span class="sl-name">磨皮半径</span><span class="sl-val mono">0.010</span></div>
+              <div class="sl2-row"><span class="step2">−</span><div class="track"><div class="fill" style="left:0;width:22%"></div><div class="thumb" style="left:calc(22% - 9px)"></div></div><span class="step2">+</span></div></div>
+            <div class="hintln">磨皮强度 0% = 整段跳过；阈值 / 半径暂不参与。</div>
+          </div>
+          <div class="deck-fade"></div>
+        </div>
+        <div class="rail">
+          <div class="rk on"><svg class="ic"><use href="#a-user"/></svg>人像</div>
+          <div class="rk"><svg class="ic"><use href="#a-sun"/></svg>明暗</div>
+          <div class="rk"><svg class="ic"><use href="#a-drop"/></svg>颜色</div>
+          <div class="rk"><svg class="ic"><use href="#a-curve"/></svg>曲线</div>
+          <div class="rk"><svg class="ic"><use href="#a-spark"/></svg>细节</div>
+          <div class="rk"><svg class="ic"><use href="#a-grid"/></svg>预设</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>人像 · L 档</b>
+        <ul><li>开关行固定 56dp（现状随文案行数变化，短文案时不足 48dp）</li><li>三个滑块 + 提示行同屏放得下，提示不再被裁成半行</li><li>禁用态不再用「灰拇指 + 琥珀填充」这种自相矛盾的组合</li></ul></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ================= 04 设置 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">04</span><h2>设置</h2></div>
+  <p class="sec-sub">现状每组都有「组标题 + 组说明」两层，行内还有第三层副标题，正文里还夹着实现注脚 —— 三层说明抢一件事。
+  改后：组标题只留名词，说明压到一行，实现细节移进「关于」。</p>
+  <div class="gallery">
+
+    <!-- 现状 -->
+    <div class="shot">
+      <div class="phone paper"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="st-title"><h3>设置</h3><p>默认值与系统级开关。调色参数都在编辑器里，不在这里。</p></div>
+        <div class="st-body" style="top:186px;">
+          <div class="st-group">
+            <div class="gh">外观</div>
+            <div class="st-row"><div class="tx"><b>主题模式</b><span>首页与设置页的明暗；编辑页恒为深色</span></div></div>
+            <div class="chips"><span class="chip on">跟随系统</span><span class="chip">浅色</span><span class="chip">深色</span></div>
+            <div class="st-row"><div class="tx"><b>降低透明度</b><span>毛玻璃换成实心底，提升文字可读性</span></div><span class="tog"></span></div>
+            <div class="footnote">注：Android 没有系统级的「降低透明度」开关，因此这是应用内设置。</div>
+            <div class="st-row"><div class="tx"><b>放大文本</b><span>在系统字号基础上再放大到 1.3×，布局让位不裁切</span></div><span class="tog"></span></div>
+          </div>
+          <div class="st-group">
+            <div class="gh">导出</div>
+            <div class="st-row"><div class="tx"><b>默认格式</b><span>JPEG 体积小，适合直接发出去</span></div></div>
+            <div class="chips"><span class="chip on">JPEG</span><span class="chip">PNG</span></div>
+            <div class="st-row"><div class="tx"><b>JPEG 质量</b><span>默认，画质与体积平衡</span></div></div>
+            <div class="chips"><span class="chip">高</span><span class="chip on">标准</span><span class="chip">小</span></div>
+            <div class="footnote">质量只对 JPEG 生效；PNG 无损，不参与压缩。</div>
+          </div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>现状</i>设置</b>
+        <ul><li>组标题 + 组说明 + 行副标题 + 注脚，四层文字说同一件事</li><li>「注：Android 没有系统级的…」是实现细节，占了整屏的 1/8</li><li>开关行高度随文案行数变化</li><li>无返回入口（靠底部 TabBar 切换）</li></ul></div>
+    </div>
+
+    <!-- 改后 -->
+    <div class="shot">
+      <div class="phone paper"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="st-title"><h3>设置</h3></div>
+        <div class="st-body" style="top:140px;">
+          <div class="st-group">
+            <div class="gh">外观</div>
+            <div class="st-row" style="min-height:40px; border:none; padding-bottom:0;"><div class="tx"><b>主题</b></div></div>
+            <div class="chips"><span class="chip on">跟随系统</span><span class="chip">浅色</span><span class="chip">深色</span></div>
+            <div class="st-row"><div class="tx"><b>降低透明度</b><span>毛玻璃改实心底</span></div><span class="tog"></span></div>
+            <div class="st-row"><div class="tx"><b>放大文本</b><span>字号 ×1.3，布局不裁切</span></div><span class="tog"></span></div>
+          </div>
+          <div class="st-group">
+            <div class="gh">导出</div>
+            <div class="st-row" style="min-height:40px; border:none; padding-bottom:0;"><div class="tx"><b>默认格式</b></div></div>
+            <div class="chips"><span class="chip on">JPEG</span><span class="chip">PNG</span></div>
+            <div class="st-row" style="min-height:40px; border:none; padding-bottom:0;"><div class="tx"><b>JPEG 质量</b></div></div>
+            <div class="chips"><span class="chip">高</span><span class="chip on">标准</span><span class="chip">小</span></div>
+          </div>
+          <div class="st-group">
+            <div class="gh">AI 与性能</div>
+            <div class="st-row"><div class="tx"><b>默认开启自动蒙版</b><span>磨皮与液化只作用于皮肤区</span></div><span class="tog on"></span></div>
+            <div class="st-row"><div class="tx"><b>缓存占用</b><span>RAW 预览与导出中转</span></div><span class="val mono">128 MiB</span></div>
+          </div>
+          <div class="st-group">
+            <div class="gh">相机直连</div>
+            <div class="st-row" style="min-height:40px; border:none; padding-bottom:0;"><div class="tx"><b>默认修图参数</b></div></div>
+            <div class="chips"><span class="chip on">不套用</span><span class="chip">波特拉</span><span class="chip">日系</span><span class="chip">胶片</span><span class="chip">黑白</span></div>
+            <div class="st-row"><div class="tx"><b>拍摄后自动导出相册</b><span>关闭则只下载到缓存</span></div><span class="tog"></span></div>
+          </div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>设置</b>
+        <ul><li>组标题只留名词；行副标题 ≤16 字；实现注脚移进「关于」</li><li>一屏从 2 组变 4 组：信息密度上来，滚动次数下降</li><li>chip 组改 <code>FlowRow</code>，自定义预设再多也换行不溢出</li><li>开关行固定 48dp</li></ul></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ================= 05 浮层 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">05</span><h2>浮层 · Sheet</h2></div>
+  <p class="sec-sub">Sheet 的通病是「说明文案太多 + 主按钮随内容漂」。改后统一三条：说明只留当前选中项一行、主按钮吸底、内容可滚。</p>
+  <div class="gallery">
+
+    <!-- 导出 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph ph-flat" style="opacity:.25;"></div>
+        <div class="sheet" style="height:430px;">
+          <div class="dh"></div>
+          <h4>导出</h4>
+          <div class="sub">写入相册 Pictures/PixelCake，无需权限</div>
+          <div class="seg"><span class="chip on">JPEG</span><span class="chip">PNG</span><span class="sp" style="flex:1"></span>
+            <span class="chip on">原始</span><span class="chip">2048</span><span class="chip">1080</span></div>
+          <div class="sub" style="margin-top:10px;">JPEG 质量 92 · 原始尺寸按全分辨率导出</div>
+          <div class="mrow" style="margin-top:12px;"><span class="k">预计体积</span><span class="v mono">≈ 12.4 MB</span></div>
+          <div class="mrow"><span class="k">耗时</span><span class="v mono">≈ 6 秒</span></div>
+          <div class="btn pri" style="margin-top:18px;">导出到相册（JPEG）</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>导出 Sheet</b>
+        <ul><li>格式与尺寸合并为一行分段，说明压成一行（现状两段长说明）</li><li>补「预计体积 / 耗时」两行，RAW 全分辨率导出前心里有数</li><li>主按钮吸底，内容再长也不漂</li></ul></div>
+    </div>
+
+    <!-- 模型中心 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph ph-flat" style="opacity:.25;"></div>
+        <div class="sheet" style="height:520px;">
+          <div class="dh"></div>
+          <h4>模型中心</h4>
+          <div class="sub">端侧推理状态快照 · 只读</div>
+          <div class="mcard">
+            <b>皮肤 / 对象分割</b><div class="ms">selfie_multiclass_256x256</div>
+            <div class="mrow"><span class="k">状态</span><span class="v" style="color:var(--ok)">已加载</span></div>
+            <div class="mrow"><span class="k">加速器</span><span class="v">GPU</span></div>
+            <div class="mrow"><span class="k">概率缓存</span><span class="v mono">命中 12 / 14</span></div>
+          </div>
+          <div class="mcard">
+            <b>人脸检测</b><div class="ms">face_detection_full_range_sparse</div>
+            <div class="mrow"><span class="k">状态</span><span class="v" style="color:var(--ok)">已加载</span></div>
+            <div class="mrow"><span class="k">加速器</span><span class="v">GPU</span></div>
+          </div>
+          <div class="mcard" style="border-style:dashed; background:transparent;">
+            <b>规划中</b><div class="ms">重 AI 增强 · 老照片修复</div>
+          </div>
+          <div class="sub" style="margin-top:12px;">模型随包内置 · 优先 GPU，失败降级 CPU</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>模型中心</b>
+        <ul><li>状态值用语义色（绿 = 已加载），不再靠读文字判断</li><li>长说明压成一行脚注</li><li>「规划中」卡改虚线描边，一眼分清「现在有」与「以后有」</li></ul></div>
+    </div>
+
+    <!-- 相机直连 -->
+    <div class="shot">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph ph-flat" style="opacity:.25;"></div>
+        <div class="sheet" style="height:600px;">
+          <div class="dh"></div>
+          <h4>相机直连</h4>
+          <div class="sub">Sony A7C2 · 已连接 · 剩余电量 78%</div>
+          <div class="warnbar" style="margin-top:10px;"><svg class="ic" style="width:14px;height:14px;flex:none"><use href="#a-warn"/></svg>
+            <span>关闭面板会断开连接；批量进行中面板锁定</span></div>
+          <div class="mrow"><span class="k">机身照片</span><span class="v mono">24 张</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-portrait"></div></div><span class="nm">DSC04812.ARW</span><span class="meta mono">61 MB</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat"></div></div><span class="nm">DSC04813.ARW</span><span class="meta mono">58 MB</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-portrait hue1"></div></div><span class="nm">DSC04814.ARW</span><span class="meta mono">63 MB</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">DSC04815.ARW</span><span class="meta mono">60 MB</span></div>
+          <div class="deck-fade" style="height:40px;"></div>
+          <div class="btn pri" style="margin-top:10px;">批量导入并套用预设</div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="cap"><b><i>改后</i>相机直连</b>
+        <ul><li>照片列表改 <code>LazyColumn</code>，24 张也能滚到底部按钮（现状十几张就够不到）</li><li>顶部提示收成一行警示条</li><li>设备状态（型号 / 电量）上移到副标题，不占一行</li><li>主按钮吸底</li></ul></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ================= 06 改动清单 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">06</span><h2>改动清单（文件级）</h2></div>
+  <p class="sec-sub">按「改一处影响几处」排序。标 ⚠ 的是会牵动别处的改动，落地时按 `docs/ENGINEERING_NOTES.md` 的纪律先读相关 KDoc。</p>
+  <table>
+    <thead><tr><th style="width:60px">序</th><th style="width:270px">文件</th><th>改什么</th><th style="width:200px">风险 / 牵动</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>ui/home/HomeScreen.kt</code></td><td><code>HeroCard</code> 高度改成真正生效的封顶（<code>weight</code> 的父约束是确定高度，<code>heightIn</code> 会被 <code>coerceIn</code> 回原值 —— 必须换成「外层 <code>weight</code> + 内层 <code>Box.heightIn</code>」或直接给确定高度）；卡内三段式 + 空态引导；会话态换原图 + 主按钮；<code>HomeTopBar</code> 删设置钮。</td><td>⚠ 卡片高度变化会改首页首屏构图，需真机看小屏（fontScale 1.3）</td></tr>
+      <tr><td>2</td><td><code>ui/shell/AppShell.kt</code></td><td><code>GlassTabBar</code> 改居中窄胶囊（196dp，两项不再各占半屏）；设置入口唯一化。</td><td>低（指示块按 <code>maxWidth / count</code> 算宽度，改窄后需复核）</td></tr>
+      <tr><td>3</td><td><code>ui/editor/EditorScreen.kt</code></td><td>新增 40dp 读数带（直方图小卡靠左 + 状态胶囊靠右）；照片保留区顶边改为「读数带底」；<code>CapsuleNote</code> 改挂读数带。</td><td>⚠ 改 <code>photoTopPx</code> 口径 ⇒ 照片 fit / HUD 位置 / 缩放锚点都要跟着核</td></tr>
+      <tr><td>4</td><td><code>ui/editor/EditorScreen.kt</code></td><td>Deck 高度改内容自适应（≤330dp），内容区加底部渐隐遮罩与下边距。</td><td>⚠ Deck 高度变化会改 <code>photoBottomPx</code> ⇒ 拖动期布局必须静止</td></tr>
+      <tr><td>5</td><td><code>ui/components/PresetThumbRow.kt</code></td><td>两列 → 三列；名称胶囊黑底 55% → 68%；对勾改 <code>onPrimary</code>。</td><td>缩略图生成尺寸要跟着改（3 列后单格更小）</td></tr>
+      <tr><td>6</td><td><code>ui/components/ParamSlider.kt</code></td><td>步进钮视觉 28dp / 热区 48dp，贴轨道两端 4dp；禁用态统一。</td><td>滑块行高变化会改 Deck 内容实高 ⇒ 与第 4 条一起算</td></tr>
+      <tr><td>7</td><td><code>ui/editor/Rail.kt</code></td><td>未选中标签色 <code>outline</code> → <code>onSurfaceVariant</code>。</td><td>低</td></tr>
+      <tr><td>8</td><td><code>ui/settings/SettingsScreen.kt</code></td><td>组标题只留名词；行副标题压缩；删实现注脚；<code>ChipSelector</code> → <code>FlowRow</code>；开关行 48dp。</td><td>低（纯文案与排版）</td></tr>
+      <tr><td>9</td><td><code>ui/home/CameraPanel.kt</code> / <code>CameraSheet.kt</code></td><td>照片列表改 <code>LazyColumn</code>；顶部提示改一行警示条；主按钮吸底。</td><td>⚠ <code>LazyColumn</code> 不能套在 <code>verticalScroll</code> 的 <code>Column</code> 里（嵌套同向滚动会崩）</td></tr>
+      <tr><td>10</td><td><code>ui/editor/ExportSheet.kt</code> / <code>ModelCenterSheet.kt</code></td><td>分段合并、说明压一行、状态值上语义色、主按钮吸底。</td><td>低</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ================= 07 验收 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">07</span><h2>验收清单</h2></div>
+  <p class="sec-sub">改完逐条过；前 6 条是这一稿的核心承诺。</p>
+  <table>
+    <thead><tr><th style="width:60px">#</th><th>验收项</th><th style="width:180px">怎么看</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>首页成片卡高度 ≈37% 屏高，不再撑满</td><td>真机截图量卡高</td></tr>
+      <tr><td>2</td><td>编辑器里直方图与状态胶囊<strong>不与照片重叠</strong>（任何 Deck 档位、任何缩放）</td><td>切 S / L / 收起三档各截一张</td></tr>
+      <tr><td>3</td><td>Deck 内容不再出现「被底缘裁半」的行</td><td>人像 / 曲线 / 预设三页各截一张</td></tr>
+      <tr><td>4</td><td>预设一屏能看到 6 个完整缩略图</td><td>预设页截图</td></tr>
+      <tr><td>5</td><td>Rail 六个标签在深色工作台上都读得清（≥4.5:1）</td><td>编辑器截图</td></tr>
+      <tr><td>6</td><td>相机直连在 24 张照片时能滚到批量按钮</td><td>真机连相机 / 用测试桩</td></tr>
+      <tr><td>7</td><td>设置页一屏能看到 ≥3 个分组</td><td>设置页截图</td></tr>
+      <tr><td>8</td><td>所有可点控件热区 ≥48dp</td><td>代码核对 + 真机点按</td></tr>
+      <tr><td>9</td><td>fontScale 1.3 下各屏不裁切</td><td>开「放大文本」后逐屏看</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ================= 08 功能设计 ================= -->
+<section>
+  <div class="sec-head"><span class="sec-no">08</span><h2>功能设计审计（与本轮 UI 改动同批落地）</h2></div>
+  <p class="sec-sub">判据：一个功能算完成，必须同时满足 ①有实现 ②有写入点（UI/流程能触发）③有出口（结果可见/可导出）。
+  下表每条都回到源码复核过，证据列可复查。§06 是纯 UI 改动清单，本节是同批的功能改动清单。</p>
+
+  <h3 style="font-size:16px;margin:0 0 10px;">P0 · 自毁级</h3>
+  <table>
+    <thead><tr><th style="width:56px">ID</th><th style="width:210px">问题</th><th>证据</th><th style="width:250px">修法</th></tr></thead>
+    <tbody>
+      <tr><td>E1</td><td>预设强度环一拖就消失</td>
+        <td><code>EditorScreen.kt:387-395</code> 的 <code>onPresetAmount</code> 先走专用通道 <code>onPresetParams</code>（不清预设态），紧接着调 <code>onRetouchChange</code> 同步回退人像值；而 <code>MainActivity.kt:1222</code> 的 <code>onRetouchChange</code> <strong>无条件清 <code>activePresetId</code></strong> ⇒ 环被 <code>if (activePresetId != "none")</code> 摘除。KDoc 写专用通道正是为了防这个，retouch 回退把它绕回来了。</td>
+        <td>新增形参 <code>onPresetRetouch: (RetouchState) -&gt; Unit</code>（不清预设态），强度环的 retouch 写回走它；松手仍由现有 <code>onCommit</code> 入栈。</td></tr>
+      <tr><td>H1</td><td>「继续上次编辑」是死按钮；冷启动自动恢复已失效</td>
+        <td><code>pendingRestore</code> 一次性消费后置 null（<code>MainActivity.kt:987-988</code>），而 <code>SessionStore.clear</code> 全仓只在导入路径调用（<code>:645</code>）⇒ 首页胶囊常驻、第二次点没反应。两个 <code>LaunchedEffect(Unit)</code>（<code>:982</code> 异步 load / <code>:1046</code> 立即 resume）：前一个 <code>withContext(IO)</code> 挂起后，后一个先跑读到 null 直接返回。</td>
+        <td><code>resumeSession</code> 内部回读 <code>SessionStore.load</code>；恢复成功后 <code>clear</code>；两个 effect 合并成一个（先 load 再 resume）。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:16px;margin:26px 0 10px;">P1 · 语义断裂 / 不可达</h3>
+  <table>
+    <thead><tr><th style="width:56px">ID</th><th style="width:210px">问题</th><th>证据</th><th style="width:250px">修法</th></tr></thead>
+    <tbody>
+      <tr><td>E2</td><td>照片横拖调参不进撤销栈</td><td><code>EditorScreen.kt:838-842</code> 的 <code>onParamDragEnd</code> 只复位 <code>dragging</code> / <code>hudActive</code>，无提交。</td><td>松手补提交：整图走 <code>onParamCommit()</code>，对象作用域走 <code>onLayersCommit()</code>。</td></tr>
+      <tr><td>E3</td><td>旋转/裁剪后对比基线不刷新</td><td><code>baselinePending</code> 只在导入置 true（<code>MainActivity.kt:678</code>），<code>rederiveSession</code>（<code>:883-936</code>）换 <code>imported</code> 却不重置 ⇒ 按住看原图 / 分割对比显示旧朝向旧画幅。</td><td><code>rederiveSession</code> 里补 <code>compareBase = null; baselinePending = true</code>（按既有回收纪律）。</td></tr>
+      <tr><td>E4</td><td>自动增强是「替换」不是「叠加」</td><td><code>MainActivity.kt:1652</code> 附近 <code>params = suggestion</code> 整体覆盖 ⇒ 已有 HSL / 曲线 / LUT / 细节 / 暗角全被清回中性。</td><td><strong>已确认改叠加</strong>：只写 suggest 真正建议的字段，<code>params.copy(...)</code>，其余保留。</td></tr>
+      <tr><td>H2</td><td>相机批量「取消 / 进度 / 结果」点不到</td><td><code>CameraPanel.kt</code>：照片行 894-996 → 批量钮 1036 → busy/progress 1097-1137 → 取消 1142 → 结果 1152/1165；<code>CameraSession.kt:337</code> 默认列 40 项。</td><td>进度/取消/结果块移到批量按钮紧下方；照片列表改有界高度 <code>LazyColumn</code>。</td></tr>
+      <tr><td>H3</td><td>「默认修图参数」只对系留生效</td><td>设置文案称「相机批量与系留套用的预设；与相机面板里的选择是同一个状态」，实际批量用本地 <code>presetId</code>（<code>CameraPanel.kt:151</code>），<code>defaultPresetId</code> 只喂 <code>tetherPreset</code>（<code>:231</code>）。</td><td>批量初始值取设置里的默认预设，与系留一致。</td></tr>
+      <tr><td>H4</td><td>存档口径窄于编辑口径</td><td><code>SessionPersistence.kt:35-45</code> / <code>EditModel.kt:360-370</code> 不含画笔蒙版与祛瑕描迹，也无预设选中态 ⇒ 恢复后画面与存档前不一致。</td><td>补进 <code>SessionRecord</code> / <code>EditSnapshot</code> / <code>SessionJson</code>（带默认值，向后兼容）。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:16px;margin:26px 0 10px;">P2 · 状态语义与反馈</h3>
+  <table>
+    <thead><tr><th style="width:56px">ID</th><th style="width:210px">问题</th><th>证据</th><th style="width:250px">修法</th></tr></thead>
+    <tbody>
+      <tr><td>E5</td><td>导出成功状态不随编辑失效</td><td><code>status =</code> 共 15 处写入，无一在编辑写入点；仅 <code>MainActivity.kt:1665</code> 清 Success；换尺寸档不清（换格式清了）。</td><td>任一编辑写入点清 Success；<code>onExportLongEdgeChange</code> 同步清。</td></tr>
+      <tr><td>E6</td><td><code>status</code> 在编辑器内无出口</td><td><code>EditorScreen</code> 里 <code>status</code> 只有 1 处消费（→ ExportSheet）。</td><td>由本轮新增的<strong>读数带</strong>承接（见 §03）。</td></tr>
+      <tr><td>E7</td><td>裁剪回执尺寸报未裁剪尺寸</td><td><code>MainActivity.kt:1620-1624</code> 用 <code>pristineDecoded</code>（rederive 不更新它）。</td><td>改用实际导出位图尺寸。</td></tr>
+      <tr><td>E8</td><td>PNG 回执仍显示 JPEG 质量</td><td><code>EditorScreen.kt:1940</code>。</td><td>PNG 时不显示质量。</td></tr>
+      <tr><td>E9</td><td>预设导入/分享失败静默</td><td><code>MainActivity.kt:1157-1170</code>（&gt;5MB / decode 空）只写 DebugLog。</td><td>走 <code>status</code> 报错。</td></tr>
+      <tr><td>E10</td><td>画笔/祛瑕 3000 点上限静默丢弃</td><td><code>MainActivity.kt:1241,1247</code>。</td><td>到上限提示一次。</td></tr>
+      <tr><td>E11</td><td>历史噪音：无画面变化也入栈</td><td>选作用域即入栈（<code>EditorScreen.kt:371-377</code>）；滑块松手未变值也推空步（<code>ParamSlider.kt:232-237</code>）。</td><td>快照等值时不 push。</td></tr>
+      <tr><td>E12</td><td><code>autoMaskNote</code> 双写者互相覆盖</td><td><code>MainActivity.kt:270</code>（探测）与 <code>:621</code>（每渲染批次）写同一通道。</td><td>拆两条独立通道。</td></tr>
+      <tr><td>E13</td><td>退出裁剪后 Deck 保持收起</td><td><code>EditorScreen.kt:640-652</code> vs <code>:665</code>。</td><td><code>closeCrop</code> 复位。</td></tr>
+      <tr><td>H5</td><td>系留失败提示被自己关掉</td><td><code>CameraPanel.kt:261</code> 失败置 <code>tetherOn = false</code>，而 <code>arrivalLog</code> 渲染在 <code>if (tetherOn)</code> 内（<code>:644-736</code>）。</td><td>日志块移出该 if。</td></tr>
+      <tr><td>H6</td><td>系留期间面板不锁定，与文案矛盾</td><td><code>CameraSheet.kt:84</code> 称「批量进行中本面板被锁定」，<code>onBusyChange</code> 只跟随 <code>busy</code>（<code>CameraPanel.kt:129</code>），系留循环无 busy 写入。</td><td>系留运行期也上报 busy。</td></tr>
+      <tr><td>H7</td><td>批量完成后「已导出」徽章不更新</td><td><code>pulledHandles</code> / <code>exportedHandles</code> 只在系留与单张路径写。</td><td>按 <code>CameraBatch.Summary.items</code> 回写。</td></tr>
+      <tr><td>H8</td><td>恢复默认设置确认文案漏项</td><td><code>SettingsScreen.kt:438</code> 列 6 项，<code>AppSettings.kt:329-340</code> 实重置 10 项。</td><td>文案补全到与实际一致。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:16px;margin:26px 0 10px;">死代码与假护栏</h3>
+  <table>
+    <thead><tr><th style="width:56px">ID</th><th style="width:210px">符号</th><th>证据</th><th style="width:250px">处置</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td><code>DetailPass.haloRows</code> —— <strong>假护栏</strong></td><td>声明在 <code>DetailPass.kt:139</code>，只有单测在用；生产在 <code>:197</code> 内联重算 <code>val halo = rFine + rMax</code> ⇒ 生产副本漂移时单测仍全绿。</td><td>生产路径改调 <code>haloRows(w, h, p)</code>，让护栏成真。</td></tr>
+      <tr><td>D2</td><td><code>FaceDetectionPostProcess.largest</code></td><td>main=1（仅声明）/ test=3；生产走 <code>sortedByDescending { it.area }</code> + <code>firstOrNull()</code>。</td><td>删（连带单测）。</td></tr>
+      <tr><td>D3</td><td><code>Histogram.clippedMedian</code></td><td>main=1 / test=5；KDoc 提到的「点按测光 / 自动曝光」全仓不存在。</td><td>删（连带单测）。</td></tr>
+      <tr><td>D4</td><td><code>Histogram.meanShift</code></td><td>main=1 / test=2；KDoc 声明「面板顶部显示实时反馈」，面板无此控件。</td><td>删（连带单测）。</td></tr>
+      <tr><td>D5</td><td><code>Presets.byCategory</code></td><td>全仓零引用、零测试。</td><td>删。</td></tr>
+      <tr><td>D6</td><td><code>AppIcons.Reset</code> / <code>AppIcons.Eye</code></td><td>全仓 0 引用。</td><td>删。</td></tr>
+      <tr><td>D7</td><td><code>ParamScopeBar</code> 非 inline 分支</td><td>唯一调用点用 <code>inline = true</code>，非 inline 分支（含准星与「灰色作用域」提示）无调用。</td><td>删分支。</td></tr>
+      <tr><td>D8</td><td><code>DeviceCapabilities</code> 五个字段</td><td><code>hdrTypes</code> / <code>refreshRateHz</code> / <code>fp16SingleMiB</code> / <code>fp16TripleMiB</code> / <code>fullResFeasible</code> 全仓仅声明+赋值。</td><td>删。</td></tr>
+      <tr><td>D9</td><td><code>CameraPanel</code> 内层 <code>foreground</code> / <code>lifecycleOwner</code></td><td><code>:457-465</code> 遮蔽 <code>:203-211</code>，内层只写不读。</td><td>删内层。</td></tr>
+      <tr><td>D10</td><td><code>AutoEnhance.mean</code> / <code>EditorTopBar.onToggleCompare</code></td><td>未使用。</td><td>删。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:16px;margin:26px 0 10px;">文档订正（只改文档，不要去"实现"）</h3>
+  <table>
+    <thead><tr><th style="width:56px">ID</th><th style="width:210px">问题</th><th>证据</th><th style="width:250px">处置</th></tr></thead>
+    <tbody>
+      <tr><td>B1</td><td>DEV_PLAN 整体停在 v0.7.1</td><td>头部写 <code>updated: 2026-11-14</code> / 基线 <code>f578559</code>；实际 HEAD <code>0352079</code>、<code>versionCode = 33</code> / <code>0.9.5</code>。</td><td>更新日期、基线与版本。</td></tr>
+      <tr><td>B2</td><td>矩阵与代码结论相反</td><td><code>DEV_PLAN.md:106</code>「ML 人脸检测/关键点：后置」vs <code>MainActivity.kt:493,1402,1532</code> 已调 <code>MlFaceProvider.facesFor</code>。</td><td>矩阵改 ✅。</td></tr>
+      <tr><td>B3</td><td>预设数过期</td><td>文档写 44 套，实际 <code>Presets.ALL</code> 是 <strong>54</strong> 套（Style 12 / Portrait 9 / Landscape 12 / Food 5 / Bw 6 / Cinema 10，其中 Style 含「原图」兜底项；<code>PresetsTest.kt:14</code> 断言 54）。</td><td>改 54（历史版本表里的旧记录不动）。</td></tr>
+      <tr><td>B4</td><td>README 版本自相矛盾</td><td>徽章 <code>v0.7.4</code>、正文「versionCode = 23，tag 尚未发布」；实际 33 / 0.9.5 且 tag 齐全。</td><td>统一到 0.9.5 / 33，版本历史补齐。</td></tr>
+      <tr><td>B5</td><td>§5.2 架构树漏模块、文件数全错</td><td>漏 <code>core/camera/TetherProcessor.kt</code>、<code>ui/nav/AppNav.kt</code>、<code>session/SessionStore.kt</code>；core/edit 标 15 实 19、ml 标 13 实 15、ui 标 30 实 34。</td><td>按实际文件数订正。</td></tr>
+      <tr><td>B6</td><td>HEIF 表述含糊</td><td><code>Exporter.kt:18</code> 只有 JPEG / PNG；HEIF 只作输入（<code>Decoder.kt:39</code>）。</td><td>改成明确的「不支持 HEIF 导出」。</td></tr>
+      <tr><td>B7</td><td><code>NavStack.resetTo</code> 过度声明</td><td><code>ENGINEERING_NOTES.md:1185</code> 列为 T2 交付物，生产只用 <code>push</code>/<code>pop</code>/<code>replaceTop</code>，无对应产品需求。</td><td>从交付清单删除（<strong>不要</strong>去代码里补调用点）。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:16px;margin:26px 0 10px;">有意为之（本轮不动，避免下一轮误判为遗漏）</h3>
+  <table>
+    <thead><tr><th style="width:280px">项</th><th>依据</th></tr></thead>
+    <tbody>
+      <tr><td>画笔蒙版 / 祛瑕描迹不入撤销栈</td><td><code>EditModel.kt:348</code> 明写；本轮只让它们进<strong>存档</strong>，不进撤销栈。</td></tr>
+      <tr><td>退出编辑器不清会话档</td><td>v0.7.5 J2-P1 明确决策（<code>MainActivity.kt:864-866</code>）。</td></tr>
+      <tr><td>模型中心只读、无刷新按钮</td><td><code>ModelCenterSheet.kt:37-38</code>：诊断页只读不动。</td></tr>
+      <tr><td>关闭相机 Sheet 即断开连接</td><td><code>CameraSheet.kt:34-40</code>：释放 USB 比后台挂着更安全。</td></tr>
+      <tr><td>单张拉取不显示取消按钮；批量取消只在文件边界</td><td><code>CameraPanel.kt:1139-1141</code>、<code>CameraBatch.kt:28-29</code>。</td></tr>
+      <tr><td>连机批量导出不吃「导出格式 / 质量」设置</td><td>设置页文案写的是「决定编辑器里『导出』的初始选择」，连机链路从未声明可选格式；<code>CameraBatch.kt:245</code> 硬编码 JPEG/92 属有意为之。</td></tr>
+      <tr><td><code>Letterbox.renderNearest</code> 保留</td><td>自述「仅供单测/兜底」，几何与生产一致。</td></tr>
+      <tr><td><code>RetouchSwitches</code> 未暴露的部位级开关</td><td><code>RetouchState.kt:75</code> KDoc 明写算子未实现、UI 已不再暴露（仅清理预设里三处无效赋值）。</td></tr>
+      <tr><td>强度 0 时修饰量滑块禁用并给说明</td><td>U1/U2 既有决策。</td></tr>
+      <tr><td>人像分类下照片横拖无效</td><td>双通道登记簿只登记 tonal 参数（<code>ParamAdjust.kt:34-36</code>）；本轮把读数带做出来后可一并复核「chrome 变暗但画面不动」这个副作用。</td></tr>
+      <tr><td><code>ONDEVICE_MODEL_PLAN</code> 的 M1/M2/M4~M7 未实现</td><td>该文档标题即「设计稿，未开发」；M3① 启发式已提前落地，属超前不是遗漏。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  <span>PixelCake · UI 3.1 布局与层级修订稿 · 2026-12-06</span>
+  <span>设计语言沿用 <a href="UI3.0.html" style="color:var(--amber)">UI3.0.html</a>；本稿只改布局与层级</span>
+</footer>
+
+</div>
+</body>
+</html>

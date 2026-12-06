@@ -58,20 +58,19 @@ import kotlinx.coroutines.withContext
  *
  * ## 收录判据：**每次编辑都要用的不进设置；一年才改一次的不占编辑页**
  *
- * 所以这一页只有「外观、导出默认值、AI 与性能、存储、关于、高级」六组，
+ * 所以这一页只有「外观、导出默认值、AI 与性能、存储、相机直连、关于、高级」几组，
  * **绝不放**任何调色参数、预设内容、LUT 管理 —— 那些在编辑器里随手就能改，
  * 放到设置里等于让用户在两处之间来回跳。
  *
- * ## 为什么这一页比首版「厚」了（真机反馈修正）
+ * ## v0.9.6（UI 3.1 §04）这一稿改了什么
  *
- * 首版刻意做得很薄，理由是「极简」。但用户反馈「按照一般 app 的情况，丰富设置项」——
- * 这条反馈是对的：**极简 ≠ 缺项**。用户在设置页里最常做的事其实是「确认」与「找回」：
- * 「主题是跟随系统的吗」「导出到底用的什么格式」「缓存占了多少」「我这是哪个版本」。
- * 这些信息每一台手机上的主流 App 都有，缺了会让人怀疑「是不是没做完」。
- *
- * 新增的每一项都遵守同一条规矩：**只放「用户选的、要活过重启的」值 + 只读的系统事实**，
- * 不引入任何需要用户理解的运行机制（例如「推理后端选 GPU 还是 CPU」——
- * 那是实现细节，不该让用户选）。
+ * 现状是「组标题 + 组说明 + 行副标题 + 实现注脚」四层文字抢同一件事。改后：
+ * - **组标题只留名词**（[SectionHeader] 不再传 `subtitle`）；
+ * - **行副标题压到 ≤16 字**，说不到点上的一律不给（`subtitle = null`）；
+ * - **删掉实现注脚**（「Android 没有系统级的降低透明度开关」「质量只对 JPEG 生效」
+ *   这类讲给开发者听的话，占了整屏的 1/8）；
+ * - **开关行固定 48dp**（`heightIn(min = Spacing.controlHeight)`），高度不再随文案行数变化；
+ * - chip 组是 [FlowRow]，自定义预设再多也换行不溢出。
  *
  * ## 分组用 [GlassCard]（默认实心容器材质）
  *
@@ -141,29 +140,18 @@ fun SettingsScreen(
         item {
             Column(modifier = Modifier.padding(bottom = Spacing.m)) {
                 // v0.7.3（审计 A4）：页头 28sp → titleMedium（规范 §M 页头 17px/700）
+                // UI 3.1 §04：页头下那行「调色参数都在编辑器里」也属「组说明」层，一并删掉。
                 Text("设置", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "默认值与系统级开关。调色参数都在编辑器里，不在这里。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Spacing.xs)
-                )
             }
         }
 
         // ———— 外观 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "外观",
-                    subtitle = "编辑页始终使用深色工作台，不受这里影响"
-                )
+                SectionHeader(title = "外观")
                 Spacer(Modifier.height(Spacing.m))
 
-                SettingChips(
-                    title = "主题模式",
-                    subtitle = "首页与设置页的明暗；编辑页恒为深色"
-                ) {
+                SettingChips(title = "主题") {
                     ChipSelector(
                         options = ThemeMode.entries,
                         selected = settings.themeMode,
@@ -179,18 +167,9 @@ fun SettingsScreen(
                 // `onCheckedChange = null` 避免双焦点。
                 SettingSwitchRow(
                     title = "降低透明度",
-                    subtitle = "毛玻璃换成实心底，提升文字可读性",
+                    subtitle = "毛玻璃改实心底",
                     checked = settings.lowTransparency,
                     onChange = { settings.lowTransparency = it }
-                )
-
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    // Android 没有 iOS 那种「降低透明度」系统开关（详见 docs/UI_DESIGN.md §6 的更正），
-                    // 所以这里必须是应用内开关，不能指望跟随系统。
-                    "注：Android 没有系统级的「降低透明度」开关，因此这是应用内设置。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(Spacing.m))
@@ -200,7 +179,7 @@ fun SettingsScreen(
                 // LocalDensity 里；Deck/Rail 的 heightIn(min) 已经按「只能长高不许裁」设计。
                 SettingSwitchRow(
                     title = "放大文本",
-                    subtitle = "在系统字号基础上再放大到 1.3×，布局让位不裁切",
+                    subtitle = "字号 ×1.3，布局不裁切",
                     checked = settings.largeText,
                     onChange = { settings.largeText = it }
                 )
@@ -210,20 +189,10 @@ fun SettingsScreen(
         // ———— 导出 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "导出",
-                    subtitle = "决定编辑器里「导出」的初始选择"
-                )
+                SectionHeader(title = "导出")
                 Spacer(Modifier.height(Spacing.m))
 
-                SettingChips(
-                    title = "默认格式",
-                    subtitle = if (settings.exportFormat == ExportFormat.PNG) {
-                        "PNG 无损、体积大；需要二次后期时选它"
-                    } else {
-                        "JPEG 体积小，适合直接发出去"
-                    }
-                ) {
+                SettingChips(title = "默认格式") {
                     ChipSelector(
                         options = ExportFormat.entries,
                         selected = settings.exportFormat,
@@ -245,37 +214,20 @@ fun SettingsScreen(
                         onSelect = { settings.jpegQuality = it }
                     )
                 }
-
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    "质量只对 JPEG 生效；PNG 无损，不参与压缩。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
         // ———— AI 与性能 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "AI 与性能",
-                    subtitle = "端侧推理，照片不出本机"
-                )
+                SectionHeader(title = "AI 与性能")
                 Spacer(Modifier.height(Spacing.m))
 
                 SettingSwitchRow(
                     title = "默认开启自动蒙版",
-                    subtitle = "磨皮与液化只作用于 AI 识别出的皮肤区；画笔涂抹可补正",
+                    subtitle = "磨皮与液化只作用于皮肤区",
                     checked = settings.autoMask,
                     onChange = { settings.autoMask = it }
-                )
-
-                Spacer(Modifier.height(Spacing.s))
-                Text(
-                    "推理优先走 GPU，失败自动降级到 CPU。加速器状态在编辑器里实时显示。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(Modifier.height(Spacing.m))
@@ -296,15 +248,12 @@ fun SettingsScreen(
         // ———— 存储 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "存储",
-                    subtitle = "缓存用于 RAW 预览与导出中转"
-                )
+                SectionHeader(title = "存储")
                 Spacer(Modifier.height(Spacing.s))
 
                 SettingRow(
                     title = "缓存占用",
-                    subtitle = "导出成品固定写入相册 Pictures/PixelCake，不在缓存里"
+                    subtitle = "RAW 预览与导出中转"
                 ) {
                     Text(
                         cacheMiB?.let { "$it MiB" } ?: "统计中…",
@@ -347,24 +296,23 @@ fun SettingsScreen(
         // 系留到达流的自动导出闸门 —— AppSettings 是唯一状态源，相机面板只消费。
         item {
             GlassCard {
-                SectionHeader(
-                    title = "相机直连",
-                    subtitle = "USB 相机批量与系留到达流"
-                )
+                SectionHeader(title = "相机直连")
                 Spacer(Modifier.height(Spacing.m))
 
                 SettingSwitchRow(
                     title = "USB 相机接入后自动打开面板",
-                    subtitle = "插入相机回到首页时，面板自动弹出（默认关闭）",
+                    subtitle = "插入相机回到首页时自动弹出",
                     checked = settings.cameraAutoOpen,
                     onChange = { settings.cameraAutoOpen = it }
                 )
 
                 Spacer(Modifier.height(Spacing.m))
 
+                // v0.9.6（功能审计）：批量链路的预设**初始值**也取这一项（此前批量用面板
+                // 本地状态、与这里各说各话）；文案随之收紧为「初始值」口径。
                 SettingChips(
                     title = "默认修图参数",
-                    subtitle = "相机批量与系留套用的预设；与相机面板里的选择是同一个状态"
+                    subtitle = "相机批量与系留套用的预设"
                 ) {
                     // ChipSelector 的 T = 选项 id（String）：label 经 id→名称表解析
                     // （Pair 选项与 String selected 会让 T 无法统一，编译期即炸）
@@ -380,16 +328,9 @@ fun SettingsScreen(
 
                 SettingSwitchRow(
                     title = "拍摄完成后自动导出相册",
-                    subtitle = "关闭 = 只下载到面板缓存，由你手动批量导出",
+                    subtitle = "关闭则只下载到缓存",
                     checked = settings.tetherAutoExport,
                     onChange = { settings.tetherAutoExport = it }
-                )
-
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    "需要 USB 相机（Sony 等 PTP 设备）；功能入口在首页「相机直连」。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -397,10 +338,7 @@ fun SettingsScreen(
         // ———— 关于 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "关于",
-                    subtitle = "版本、隐私声明与开源许可"
-                )
+                SectionHeader(title = "关于")
                 Spacer(Modifier.height(Spacing.s))
 
                 SettingRow(
@@ -417,15 +355,12 @@ fun SettingsScreen(
         // ———— 高级 ————
         item {
             GlassCard {
-                SectionHeader(
-                    title = "高级",
-                    subtitle = "不常动，出问题时用"
-                )
+                SectionHeader(title = "高级")
                 Spacer(Modifier.height(Spacing.s))
 
                 SettingRow(
                     title = "恢复默认设置",
-                    subtitle = "只重置本页选项；不动缓存，也不会碰你的照片"
+                    subtitle = "只重置本页选项，不动照片"
                 ) {
                     // v0.7.2（审计 C-F12）：一键毁掉主题/透明度/放大文本/导出格式/画质/自动蒙版
                     // 属破坏性操作，弹确认窗；误触点「取消」即可无损返回。
@@ -435,7 +370,17 @@ fun SettingsScreen(
                         AlertDialog(
                             onDismissRequest = { confirmReset = false },
                             title = { Text("恢复全部默认设置？") },
-                            text = { Text("主题、透明度、放大文本、导出格式与画质、自动蒙版都会回到默认值。") },
+                            // v0.9.6（功能审计）：文案必须与 `AppSettings.reset()` 实际重置的
+                            // **十项**逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
+                            // 结果相机自动打开 / 自动导出 / 默认修图参数 / 导出长边都被重置了。
+                            text = {
+                                Text(
+                                    "以下 10 项会回到默认值：主题模式、降低透明度、放大文本、" +
+                                        "自动蒙版、导出格式、JPEG 质量、导出长边、" +
+                                        "USB 相机接入后自动打开面板、相机默认修图参数、" +
+                                        "拍摄完成后自动导出相册。缓存与照片不受影响。"
+                                )
+                            },
                             confirmButton = {
                                 TextButton(modifier = Modifier.heightIn(min = 44.dp), 
                                     onClick = {
@@ -455,7 +400,7 @@ fun SettingsScreen(
 
                 SettingRow(
                     title = "模型中心",
-                    subtitle = "分割 / 人脸模型的加载状态、加速器与缓存（只读诊断）"
+                    subtitle = "分割 / 人脸模型状态（只读）"
                 ) {
                     TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = { showModelCenter = true }) { Text("查看") }
                 }
@@ -513,23 +458,30 @@ fun SettingsScreen(
  * 左侧说明列只剩 ~84dp ⇒ 说明被压成三行 —— 而**被压成三行的说明，用户是不会读的**，
  * 等于这条设置没有解释。改成上下分栏后，说明始终一到两行，chip 组也不会被挤掉。
  *
+ * ## v0.9.6（UI 3.1 §04）
+ *
+ * `subtitle` 改成可空：说不到点上的说明一律不给（设计稿「改后」里
+ * 「主题」「默认格式」两行就是光标题 + chip）。
+ *
  * 开关类（Switch）本身很窄（~52dp），继续用同排的 [SettingRow]：
  * 一行一个设置是移动端的标准节奏，能不换行就不换行。
  */
 @Composable
 private fun SettingChips(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     chips: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         // v0.7.3（审计 A3）：行题 15sp → 13sp SemiBold（§M `.srow .st b` 13px/600）
         Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(Spacing.s))
         chips()
     }
@@ -623,6 +575,9 @@ private fun ModelStatusRows(refreshKey: Int, onRefresh: () -> Unit) {
  * 开关行（审计 C-F10）：整行 `toggleable(role = Role.Switch)` + Switch 空回调 ——
  * M3 无障碍合并语义的标准做法：TalkBack 把行文字读作开关名，点行任意处都能拨；
  * 视觉上与 [SettingRow] 完全一致。
+ *
+ * v0.9.6（UI 3.1 §04）：加 `heightIn(min = Spacing.controlHeight)` ——
+ * 开关行高度此前随副标题行数变化，一屏里几行开关高低不齐。
  */
 @Composable
 private fun SettingSwitchRow(
@@ -634,9 +589,14 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = Spacing.controlHeight)
             .toggleable(
                 value = checked,
                 role = Role.Switch,
+                // ⚠️ 必须显式传 `indication = null`：只写 `toggleable(value, role, onValueChange)`
+                // 会**静默**落到取 `LocalIndication` 的那个重载，按下出现灰色矩形。
+                interactionSource = null,
+                indication = null,
                 onValueChange = onChange
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -692,6 +652,8 @@ private fun SettingRow(
  * 圆角走 [Radius.chip]（14dp）：`FilterChip` 的 M3 默认圆角是 8dp，
  * 与本 App「14 / 22 / 28 / 40 + 胶囊」这套阶梯不是一族 —— 不显式指定就会露出「外来控件」的痕迹
  * （导出按钮曾经栽在同一件事上：M3 默认 4dp 圆角夹在一堆玻璃胶囊中间）。
+ *
+ * 容器是 [FlowRow]：自定义预设一多（相机默认修图参数那组）裸 `Row` 会溢出屏幕。
  */
 @Composable
 private fun <T> ChipSelector(

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -126,7 +128,11 @@ fun CameraPanel(
     var scanned by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     // 忙态上报（审计 C-F1）：busy 在十来处被写，逐处插回调必漏；单一 effect 出口。
-    LaunchedEffect(busy) { onBusyChange(busy) }
+    // v0.9.6（功能审计）：**系留运行期**同样算忙 —— 此前系留循环从不写 busy，
+    // 而 CameraSheet 的「批量进行中本面板被锁定」文案与关闭拦截都只看 busy，
+    // 于是系留期间用户能随手把面板关掉，USB 会话与在途下载一起被释放。
+    var tetherRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, tetherRunning) { onBusyChange(busy || tetherRunning) }
     var phase by remember { mutableStateOf("") }
     var lines by remember { mutableStateOf(emptyList<String>()) }
 
@@ -148,7 +154,10 @@ fun CameraPanel(
             galleryFilter = "all"
         }
     }
-    var presetId by remember { mutableStateOf("none") }
+    // v0.9.6（功能审计）：批量链路的预设**初始值**取设置里的默认修图参数，与系留一致 ——
+    // 旧版写死 "none"，设置页「默认修图参数」只喂系留，用户在设置里选了预设、
+    // 批量却仍然「不套用」。面板内仍可临时改（本地状态），不改设置。
+    var presetId by remember { mutableStateOf(settings.cameraDefaultPresetId) }
     var progress by remember { mutableStateOf<CameraBatch.Progress?>(null) }
     var batchLines by remember { mutableStateOf(emptyList<String>()) }
     // —— 系留出片（UI3.0 §J/K/L）——
@@ -251,6 +260,9 @@ fun CameraPanel(
     //    defaultPresetId/customPresets 放进 key —— 切预设即重启 effect 即重跑播种，
     //    重启瞬间在途/刚落卡的新片被记为「已知」而静默漏导（arrivalLog 无任何解释）。
     LaunchedEffect(session, tetherOn) {
+        // 先复位：effect 被取消（关开关 / 换会话 / 面板销毁）时不会有 finally 来收尾，
+        // 下一轮 effect 开头的这一句就是唯一可靠的复位点。
+        tetherRunning = false
         val sn = session ?: return@LaunchedEffect
         if (!tetherOn) return@LaunchedEffect
         val storageId = sn.storageIds.firstOrNull() ?: run {
@@ -282,6 +294,9 @@ fun CameraPanel(
             log("基线播种失败（${t.message ?: t.javaClass.simpleName}），请关闭再打开系留开关重试")
             return@LaunchedEffect
         }
+        // v0.9.6（功能审计）：系留运行期上报忙态 —— CameraSheet 据此锁定关闭手势，
+        // 「系留中别关面板」从一句提示变成真实约束（否则在途下载随作用域静默取消）。
+        tetherRunning = true
         while (tetherOn) {
             // v0.9.1：轮询改为「唤醒或超时」—— 遥控快门成功即唤醒拉图（不等节拍）；
             // 超时就是常规节拍（前台 3s / 后台 5s，v0.7.6 语义不变）。
@@ -410,6 +425,8 @@ fun CameraPanel(
                 log("轮询异常: " + (t.message ?: t.javaClass.simpleName))
             }
         }
+        // 正常退出兜底（实际上关开关会让 effect 被取消，由下一轮开头的复位接手）。
+        tetherRunning = false
     }
 
     // 会话常驻 → 离开面板必须兜底释放 USB（HomeScreen 的 LazyColumn 滑出也会触发）。
@@ -453,16 +470,8 @@ fun CameraPanel(
         // ---------------- 1. 检测 ----------------
         // v0.7.5（流程审计 J6-P3）：打开面板**即自动扫描** —— 旧版要用户自己发现
         // 并点这个按钮，空态文案也没说「可重扫」。
-        // v0.7.6（性能审计 P1-3）：App 后台时系留轮询暂停（省电；恢复前台自动续跑）
-    var foreground by remember { mutableStateOf(true) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, event ->
-            foreground = event == Lifecycle.Event.ON_RESUME
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
+        // v0.9.6（功能审计）：这里曾重复声明 `foreground` / `lifecycleOwner`（遮蔽组件顶层
+        // 那一份，内层只写不读）—— 已删除，用的是上面那个真正被系留轮询读取的状态。
     LaunchedEffect(Unit) {
             if (!scanned && !busy) {
                 busy = true
@@ -634,7 +643,15 @@ fun CameraPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .toggleable(value = tetherOn, role = Role.Switch, onValueChange = { tetherOn = it }),
+                    .toggleable(
+                        value = tetherOn,
+                        role = Role.Switch,
+                        // ⚠️ 必须显式传 `indication = null`：只写 `toggleable(value, role, onValueChange)`
+                        // 会**静默**落到取 `LocalIndication` 的那个重载，按下出现灰色矩形。
+                        interactionSource = null,
+                        indication = null,
+                        onValueChange = { tetherOn = it }
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -679,7 +696,12 @@ fun CameraPanel(
                                 else MaterialTheme.colorScheme.outlineVariant,
                                 CircleShape
                             )
-                            .clickable(enabled = canShoot) { onShutter() }
+                            .clickable(
+                                // ⚠️ 同上：必须显式传 `indication = null`，否则按下是灰色矩形。
+                                interactionSource = null,
+                                indication = null,
+                                enabled = canShoot
+                            ) { onShutter() }
                             // T4 无障碍：自绘快门钮必须给名称（TalkBack 读不出形状）
                             .semantics { contentDescription = "遥控快门" },
                         contentAlignment = Alignment.Center
@@ -726,12 +748,15 @@ fun CameraPanel(
                         )
                     }
                 }
-                if (arrivalLog.isNotEmpty()) {
-                    Column(modifier = Modifier.padding(top = Spacing.s)) {
-                        for (line in arrivalLog.takeLast(5)) {
-                            Text(line, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            }
+            // v0.9.6（功能审计）：到达流日志移出 `if (tetherOn)` —— 无存储 / 基线播种失败
+            // 这两条失败路径会把 tetherOn 置回 false，日志若留在该 if 里 ⇒ 失败原因永远看不见
+            //（开关看着是关的、日志一行没有，与「什么都没发生」无法区分）。
+            if (arrivalLog.isNotEmpty()) {
+                Column(modifier = Modifier.padding(top = Spacing.s)) {
+                    for (line in arrivalLog.takeLast(5)) {
+                        Text(line, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -890,55 +915,44 @@ fun CameraPanel(
                     } else {
                         list.photos
                     }
-                    // 照片行：勾选 + 星标 + 状态徽章 + 单张导入
-                    for (photo in visiblePhotos) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
+                    // v0.9.6（UI 3.1 §05）：照片列表改**有界** LazyColumn ——
+                    // ⚠️ CameraSheet 外层是 verticalScroll 的 Column，同向嵌套滚动会崩
+                    // （「Vertically scrollable component was measured with an infinity
+                    // maximum height constraints」），所以内层必须限高，不能 fillMaxHeight。
+                    if (visiblePhotos.isEmpty()) {
+                        Text(
+                            "当前筛选下没有照片。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = Spacing.xs)
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                    ) {
+                        items(visiblePhotos, key = { it.handle }) { photo ->
+                            // 照片行：勾选 + 星标 + 状态徽章 + 单张导入
+                            CameraPhotoRow(
+                                photo = photo,
                                 checked = photo.handle in selected,
+                                starred = photo.handle in starredHandles,
+                                pulled = photo.handle in pulledHandles,
+                                exported = photo.handle in exportedHandles,
+                                enabled = !busy,
                                 onCheckedChange = { checked ->
                                     selected = if (checked) selected + photo.handle
                                     else selected - photo.handle
                                 },
-                                enabled = !busy
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    photo.label(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (photo.isRaw) GalleryBadge("RAW")
-                                    if (photo.handle in pulledHandles) GalleryBadge("已拉取")
-                                    if (photo.handle in exportedHandles) GalleryBadge("已导出")
-                                    if (photo.handle in starredHandles) GalleryBadge("★")
-                                }
-                            }
-                            TextButton(
-                                modifier = Modifier.heightIn(min = 44.dp),
-                                onClick = {
+                                onToggleStar = {
                                     starredHandles = if (photo.handle in starredHandles) {
                                         starredHandles - photo.handle
                                     } else {
                                         starredHandles + photo.handle
                                     }
                                 },
-                                enabled = !busy
-                            ) {
-                                Text(
-                                    if (photo.handle in starredHandles) "★" else "☆",
-                                    color = if (photo.handle in starredHandles) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            TextButton(modifier = Modifier.heightIn(min = 44.dp), 
-                                onClick = {
+                                onImport = {
                                     busy = true
                                     // 卫生复位：单张路径虽不读 batchCancel，但残留 true 会让
                                     // 下一批批量一开跑就「已被取消」。清在源头，不赌时序。
@@ -987,11 +1001,8 @@ fun CameraPanel(
                                             phase = ""
                                         }
                                     }
-                                },
-                                enabled = !busy
-                            ) {
-                                Text("导入")
-                            }
+                                }
+                            )
                         }
                     }
 
@@ -1056,6 +1067,17 @@ fun CameraPanel(
                                         isCancelled = { batchCancel.get() }
                                     )
                                     batchLines = summary.summaryLines()
+                                    // v0.9.6（功能审计）：批量完成后回写「已拉取 / 已导出」徽章 ——
+                                    // 此前只有系留与单张路径写这两个集合，批量跑完列表里一张徽章都不亮
+                                    //（用户只能靠结果文字判断哪张成了）。Summary.ItemResult 不带句柄，
+                                    // 用与批量同口径的 targetName 反查。
+                                    val byName = chosen.associateBy { CameraBatch.targetName(it) }
+                                    for (item in summary.items) {
+                                        val photo = byName[item.filename] ?: continue
+                                        // 拉取阶段就失败的不算「已拉取」（批量链路的失败文案统一以「拉取失败」开头）
+                                        if (!item.message.startsWith("拉取失败")) pulledHandles += photo.handle
+                                        if (item.ok) exportedHandles += photo.handle
+                                    }
                                     DebugLog.i(
                                         DebugLog.TAG_CAMERA, "batch done",
                                         mapOf(
@@ -1089,90 +1111,197 @@ fun CameraPanel(
                                 "RAW $rawCount / 其他 $otherCount）"
                         )
                     }
+
+                    // v0.9.6（UI 3.1 §05）：进度 / 取消 / 结果反馈紧贴批量按钮 ——
+                    // 此前它们排在整张照片列表之后，批量跑起来时「取消」在屏幕外点不到。
+                    PanelFeedback(
+                        busy = busy,
+                        phase = phase,
+                        progress = progress,
+                        batchRunning = batchRunning,
+                        batchLines = batchLines,
+                        lines = lines,
+                        onCancel = { batchCancel.set(true) }
+                    )
                 }
             }
         }
 
-        // ---------------- 忙碌 / 进度 ----------------
-        if (busy) {
-            Spacer(Modifier.height(Spacing.m))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text(
-                    phase.ifEmpty { "处理中…" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        // 反馈块的另一处落点：没有照片列表时（检测 / 握手 / 刷新阶段）留在卡片末尾。
+        // 与上面那一处**互斥** —— 同一时刻只渲染一处。
+        val feedbackInList = photoList?.photos?.isNotEmpty() == true
+        if (!feedbackInList) {
+            PanelFeedback(
+                busy = busy,
+                phase = phase,
+                progress = progress,
+                batchRunning = batchRunning,
+                batchLines = batchLines,
+                lines = lines,
+                onCancel = { batchCancel.set(true) }
+            )
         }
+    }
+}
 
-        val p = progress
-        if (p != null) {
-            Spacer(Modifier.height(Spacing.s))
+/**
+ * 面板的忙碌 / 进度 / 取消 / 结果反馈块（v0.9.6 UI 3.1 §05）。
+ *
+ * 抽出来是因为它要在两处渲染（紧贴批量按钮 / 卡片末尾），且两处**互斥**：
+ * 放在列表后时用户点不到「取消」，放在按钮下时检测 / 握手阶段又看不到进度。
+ *
+ * ⚠️ 进度条用 `Box(contentAlignment = Center)` 居中，而不是 `Modifier.align(CenterHorizontally)` ——
+ * 后者只在 `ColumnScope` 内可用，本函数不是 Column 的直接子项。
+ */
+@Composable
+private fun PanelFeedback(
+    busy: Boolean,
+    phase: String,
+    progress: CameraBatch.Progress?,
+    batchRunning: Boolean,
+    batchLines: List<String>,
+    lines: List<String>,
+    onCancel: () -> Unit
+) {
+    // ---------------- 忙碌 / 进度 ----------------
+    if (busy) {
+        Spacer(Modifier.height(Spacing.m))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(
+                phase.ifEmpty { "处理中…" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    val p = progress
+    if (p != null) {
+        Spacer(Modifier.height(Spacing.s))
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (p.bytesTotal > 0L) {
                 LinearProgressIndicator(
                     progress = { p.percent / 100f },
                     modifier = Modifier
                         .fillMaxWidth(0.72f)
                         .height(3.dp)
-                        .align(Alignment.CenterHorizontally)
                 )
             } else {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth(0.72f)
                         .height(3.dp)
-                        .align(Alignment.CenterHorizontally)
                 )
             }
+        }
+        Text(
+            p.text(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Spacing.xs)
+        )
+    }
+
+    // 取消只承诺「批量」语义（batchCancel 的唯一消费者是 CameraBatch.run）：
+    // 单张拉取（下载无取消参数）不显示这个按钮 —— 显示一个点了没反应的取消
+    // 比没有取消更糟（诚实界面纪律）。
+    if (busy && progress != null && batchRunning) {
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .padding(top = Spacing.xs)
+        ) {
+            Text("取消（当前文件处理完即停）")
+        }
+    }
+
+    if (!busy && batchLines.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.m))
+        Column {
+            for (line in batchLines) {
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    if (!busy && lines.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.m))
+        Column {
+            for (line in lines) {
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** 一行照片：勾选 + 名称/徽章 + 星标 + 单张导入（v0.9.6：随列表改 LazyColumn 抽出）。 */
+@Composable
+private fun CameraPhotoRow(
+    photo: CameraPhoto,
+    checked: Boolean,
+    starred: Boolean,
+    pulled: Boolean,
+    exported: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onToggleStar: () -> Unit,
+    onImport: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                p.text(),
+                photo.label(),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (photo.isRaw) GalleryBadge("RAW")
+                if (pulled) GalleryBadge("已拉取")
+                if (exported) GalleryBadge("已导出")
+                if (starred) GalleryBadge("★")
+            }
+        }
+        TextButton(
+            modifier = Modifier.heightIn(min = 44.dp),
+            onClick = onToggleStar,
+            enabled = enabled
+        ) {
+            Text(
+                if (starred) "★" else "☆",
+                color = if (starred) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
-
-        // 取消只承诺「批量」语义（batchCancel 的唯一消费者是 CameraBatch.run）：
-        // 单张拉取（下载无取消参数）不显示这个按钮 —— 显示一个点了没反应的取消
-        // 比没有取消更糟（诚实界面纪律）。
-        if (busy && progress != null && batchRunning) {
-            TextButton(
-                onClick = { batchCancel.set(true) },
-                modifier = Modifier.heightIn(min = 44.dp).then(Modifier.padding(top = Spacing.xs)
-            )
-            ) {
-                Text("取消（当前文件处理完即停）")
-            }
-        }
-
-        if (!busy && batchLines.isNotEmpty()) {
-            Spacer(Modifier.height(Spacing.m))
-            Column {
-                for (line in batchLines) {
-                    Text(
-                        line,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        if (!busy && lines.isNotEmpty()) {
-            Spacer(Modifier.height(Spacing.m))
-            Column {
-                for (line in lines) {
-                    Text(
-                        line,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+        TextButton(
+            modifier = Modifier.heightIn(min = 44.dp),
+            onClick = onImport,
+            enabled = enabled
+        ) {
+            Text("导入")
         }
     }
 }

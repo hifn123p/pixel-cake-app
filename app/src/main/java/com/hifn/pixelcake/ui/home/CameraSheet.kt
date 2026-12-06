@@ -1,10 +1,18 @@
 package com.hifn.pixelcake.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -17,10 +25,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.ui.settings.AppSettings
+import com.hifn.pixelcake.ui.theme.LocalDarkTheme
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
+import com.hifn.pixelcake.ui.theme.Warn
+import com.hifn.pixelcake.ui.theme.WsWarn
 import java.io.File
 
 /**
@@ -37,10 +51,16 @@ import java.io.File
  * `rememberCoroutineScope()` 上的。所以：
  * - **离开本 Sheet = 释放 USB 会话**。这比「会话在后台悄悄挂着、相机端留半开状态」更安全；
  * - **批量导入过程中不要关闭本 Sheet**，否则任务会随作用域取消。
- *   下方的提示条就是在讲这两件事，别删。
+ *   下方的警示条就是在讲这两件事，别删。
  *
  * 注意：这与改动前的行为**量级相同**（旧版面板放在 `LazyColumn` 的 item 里，
  * 滑出屏幕同样会 dispose），只是从「不确定何时被回收」变成「一个明确的位置」。
+ *
+ * ## v0.9.6（UI 3.1 §05）
+ *
+ * 顶部那段提示收成**一行警示条**（设计稿 `.warnbar`）：警告色底 + 描边 + 圆圈叹号，
+ * 与「普通说明文字」在视觉上分得开。⚠️ 面板忙碌的判定现在包含**系留运行期**
+ * （见 [CameraPanel] 的 `onBusyChange`）—— 文案里的「面板锁定」对系留同样成立。
  *
  * [CameraPanel] 保持**零逻辑改动**：§4.0.9 已完成它的视觉迁移（`OutlinedCard` →
  * `GlassCard` 实心容器 + 全量 `Spacing` token），在 Sheet 里就是标准内容块，
@@ -66,6 +86,10 @@ fun CameraSheet(
 
     BackHandler(enabled = panelBusy) { /* 忙时吞掉返回：等效于拦截下拉关闭 */ }
 
+    // 警示色按**生效主题**取（浅色页用 Warn，深色用工作台那套 WsWarn）——
+    // 判据必须是 LocalDarkTheme，不是 isSystemInDarkTheme()（编辑页强制深色会取错色板）。
+    val warnColor = if (LocalDarkTheme.current) WsWarn else Warn
+
     ModalBottomSheet(
         onDismissRequest = { if (!panelBusy) onDismiss() },
         sheetState = sheetState,
@@ -80,12 +104,31 @@ fun CameraSheet(
                 .padding(horizontal = Spacing.page)
                 .padding(bottom = Spacing.xxl)
         ) {
-            Text(
-                "关闭本面板会断开相机连接；批量进行中本面板被锁定（完成后可关闭）。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = Spacing.s)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = Spacing.m)
+                    .clip(Radius.chip)
+                    .background(warnColor.copy(alpha = 0.10f))
+                    .border(1.dp, warnColor.copy(alpha = 0.30f), Radius.chip)
+                    .padding(horizontal = Spacing.m, vertical = Spacing.s),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .border(1.5.dp, warnColor, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("!", style = MaterialTheme.typography.labelSmall, color = warnColor)
+                }
+                Spacer(Modifier.width(Spacing.s))
+                Text(
+                    "关闭面板会断开连接；批量或系留进行中面板锁定",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = warnColor
+                )
+            }
             CameraPanel(
                 longEdge = longEdge,
                 settings = settings,

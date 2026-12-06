@@ -247,7 +247,17 @@ private fun AppRoot(settings: AppSettings) {
     var emptyScopes by remember { mutableStateOf(emptySet<ObjectScope>()) }
 
     // v0.7.4：声明前移到 probe effect 之前 —— Kotlin 禁止 lambda 捕获「声明在后」的局部 var
+    //
+    // ⚠️ v0.9.x（双写者拆分）：`autoMaskNote` 原本被**两个互不相干的写者**共用 ——
+    // ① 下面的对象作用域探测（一次性，只在换图时写）；② 渲染协程的**每一批**（见渲染协程末尾
+    // `autoMaskNote = autoMaskNoteOut`）。后者的写入频率是「每帧」，于是 ① 刚写下的
+    // 「灰色作用域 = 本图未检出该对象」会在下一帧被 ② 的 `""`（自动蒙版关闭时）或
+    // 「自动蒙版已启用（GPU）」整条覆盖 —— 那句说明**一闪即逝**，用户永远读不到。
+    // 两条通道各有自己的写者与生命周期，合并到同一个 `var` 里必然互相覆盖，
+    // 所以拆成两个状态；显示端（EditorScreen 的 `autoMaskNote`）再把两者拼起来。
     var autoMaskNote by remember { mutableStateOf("") }
+    /** 对象作用域探测的说明（「灰色 chip 不可用」）。只由下面的探测 effect 写。 */
+    var emptyScopeNote by remember { mutableStateOf("") }
     LaunchedEffect(imported) {
         val src = imported ?: return@LaunchedEffect
         objectScopesAvailable = false
@@ -266,8 +276,10 @@ private fun AppRoot(settings: AppSettings) {
             emptySet()
         }
         if (masks != null && emptyScopes.isNotEmpty()) {
-            // v0.7.4（用户审计 P1-3）：常驻提示删除后，空作用域信息改为一次性浮出
-            autoMaskNote = "灰色作用域 = 本图未检出该对象（灰色 chip 不可用）"
+            // v0.7.4（用户审计 P1-3）：常驻提示删除后，空作用域信息改为一次性浮出。
+            // ⚠️ 走**独立通道** `emptyScopeNote`（v0.9.x）：写 `autoMaskNote` 会被渲染协程
+            // 的下一批整条覆盖（见上面的声明处注释），那句说明就一闪即逝。
+            emptyScopeNote = "灰色作用域 = 本图未检出该对象（灰色 chip 不可用）"
         }
         DebugLog.i(
             DebugLog.TAG_ML, "object scopes probed",
@@ -307,6 +319,17 @@ private fun AppRoot(settings: AppSettings) {
     // 本次导入是否还没留基线。抓一次就够，抓完置 false（避免每帧都复制一张代理图）。
     var baselinePending by remember { mutableStateOf(false) }
 
+    // 「已导出」的成功态必须随**任何**编辑失效（v0.9.x）。
+    //
+    // 导出面板的主按钮是按 `status.kind == StatusKind.Success` 变形（「导出到相册」→「再导一次」），
+    // 而这个状态此前**只有换导出格式**会清（见 `onExportFormatChange`）。于是用户改完参数、
+    // 换尺寸档、撤销一次之后，面板仍写着「已经导出过了」—— 状态与画面脱节，正是最容易被误判的那类不一致。
+    // 判据统一收在这一个 lambda 里：漏一个写入点就等于留一个「改完还显示已导出」的缺口，
+    // 所以它刻意被写成「可以被到处调用」的样子，而不是散落的 `if (status.kind == ...)`。
+    val clearExportSuccess: () -> Unit = {
+        if (status.kind == StatusKind.Success) status = EditorStatus()
+    }
+
     // ⚠️ 设置项**不要**先取成局部 `val` 再用：
     // `snapshotFlow { ... }` 靠「读快照状态」来订阅变化，读一个普通局部变量是**不可观察**的，
     // 会让「在设置页改自动蒙版 → 编辑器不重渲」这类问题静默出现。所以这里一律直接读 `settings.*`。
@@ -320,6 +343,12 @@ private fun AppRoot(settings: AppSettings) {
     var brushStrokes by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var inpaintRadius by remember { mutableStateOf(0.01f) }
     var inpaintStrokes by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
+    // 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——
+    // 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，
+    // 用布尔位而不是每次到顶都写状态行：描迹回调是 60~120Hz 的，逐帧写状态会把状态行刷爆。
+    // 清蒙版 / 清祛瑕 / 换图 / 退出编辑器时复位（上限重新变得可达）。
+    var brushCapNotified by remember { mutableStateOf(false) }
+    var inpaintCapNotified by remember { mutableStateOf(false) }
     // 当前生效的预设 id（用于 UI 高亮；用户手动改动任一参数即清空）
     var activePresetId by remember { mutableStateOf("none") }
     // P1p-1b：自动蒙版（AI 皮肤识别）的开关已上移到 `AppSettings.autoMask`（设置页与编辑页共用
@@ -724,7 +753,11 @@ private fun AppRoot(settings: AppSettings) {
                 // 不能让旧图的缩略图顶着新预设的名字显示（审计 B-5）
                 presetThumbs = emptyMap()
                 autoMaskNote = ""
+                emptyScopeNote = ""
                 liquifyNote = ""
+                // 上限提示位随新会话复位（新图的描迹计数从 0 开始，上限重新可达）
+                brushCapNotified = false
+                inpaintCapNotified = false
                 // 上一张的导出回执不能带进新会话：卡片盖在新照片上、分享的还是旧图 uri
                 exportReceipt = null
                 exportReceiptDims = null
@@ -853,8 +886,11 @@ private fun AppRoot(settings: AppSettings) {
                         // 预览 —— 「所见非所得」。与 exportReceipt 同一道复位工序。
                         presetThumbs = emptyMap()
                         autoMaskNote = ""
+                        emptyScopeNote = ""
                         liquifyNote = ""
                         renderStamp = 0
+                        brushCapNotified = false
+                        inpaintCapNotified = false
                         // 导出回执 / 状态条是**编辑器会话态**：残留的「已导出」卡会盖在
                         // 下一张照片上，且卡上的「分享」分享的还是上一张图的 uri；
                         // 首页 message（= status.text）同理会残留上一会话的编辑器文案。
@@ -921,6 +957,28 @@ private fun AppRoot(settings: AppSettings) {
                 }
                 if (rotationEpoch.get() != myEpoch) return@launch
                 val (cropped, lin) = geom
+                // v0.9.x（旋转/裁剪后对比基线不刷新）：`imported` 换了，旧的 `compareBase`
+                // 仍是**旧朝向 / 旧画幅**的零编辑渲染图 ⇒ 「按住看原图」与分割对比都在拿
+                // 上一版几何做比较（画面会整体歪掉，裁剪后更是左右对不上）。
+                // 必须在换 `imported` **之前**摘引用（渲染副作用以 `imported` 为 key，
+                // 赋值后马上重启，可能抢在下一行之前跑完 —— 与导入路径同一条纪律）。
+                //
+                // ⚠️ **刻意不置 `baselinePending`**：那会让下一批渲染（用的是**已编辑**的
+                // params）把自己拷成新基线 ⇒ 「按住看原图」变成「编辑后 vs 编辑后」，对比看似坏了。
+                // 这正是 v0.7.5（流程审计 J4-P2）在恢复路径上刻意避开的那件事（见 `restoreSession`）。
+                // 置 null 之后 `EditorScreen` 会回落到 `original`（= 新的旋转/裁剪后源图），
+                // 朝向与画幅都是对的，且仍是「未编辑」的图。
+                //
+                // 回收纪律与导入路径逐字一致：先等当前帧结束（`asImageBitmap` 包装可能还留在
+                // 「换图那一帧」的最后组合里），再进 `renderMutex` 与所有像素写者串行化。
+                val staleBase = compareBase
+                compareBase = null
+                if (staleBase != null) {
+                    scope.launch {
+                        withFrameNanos { }
+                        renderMutex.withLock { staleBase.recycle() }
+                    }
+                }
                 imported = DecodedImage(
                     bitmap = cropped,
                     mime = pristine.mime,
@@ -931,6 +989,43 @@ private fun AppRoot(settings: AppSettings) {
                     rawCachePath = pristine.rawCachePath
                 )
                 status = EditorStatus()
+
+                // 零编辑基线必须**重渲染**一份：只把 `compareBase` 置 null 的话，`EditorScreen`
+                // 会退回 `original`（= 解码预览图）—— 而 RAW 的预览走 linear 管线，拿解码图当
+                // 「原图」正是导入路径注释里点名的那个缺陷（「静默退化成拿解码预览图对比」）。
+                // 这里按预览的**同一条分支**渲染一次零编辑帧：旋转/裁剪是离散动作，多一次
+                // 预览级渲染（几百毫秒、后台）换「按住看原图 / 分割对比」是真的原图，值得。
+                val baseSrc = cropped
+                val baseLin = lin
+                scope.launch {
+                    val base = withContext(Dispatchers.Default) {
+                        val target = Bitmap.createBitmap(
+                            baseSrc.width, baseSrc.height, Bitmap.Config.ARGB_8888
+                        )
+                        val ok = if (baseLin != null) {
+                            EditEngine.renderIntoLinear(target, baseLin, EditParams()) {
+                                rotationEpoch.get() != myEpoch
+                            }
+                        } else {
+                            EditEngine.renderIntoSrgb(target, baseSrc, EditParams()) {
+                                rotationEpoch.get() != myEpoch
+                            }
+                        }
+                        if (ok) target else { target.recycle(); null }
+                    }
+                    // 换图 / 再转一次 / 退出编辑器都会让这份基线过期：身份校验比代次更严，
+                    // 它同时覆盖「`imported` 已被别处换掉」这条路径。
+                    if (base == null || imported?.bitmap !== baseSrc) {
+                        base?.recycle()
+                        return@launch
+                    }
+                    val stale = compareBase
+                    compareBase = base
+                    if (stale != null) {
+                        withFrameNanos { }
+                        renderMutex.withLock { stale.recycle() }
+                    }
+                }
             }
         }
     }
@@ -958,6 +1053,7 @@ private fun AppRoot(settings: AppSettings) {
             cropRect = normalized
             rederiveSession(rotationQuarterTurns, normalized)
             history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = normalized)); historyRev++
+            clearExportSuccess()
         }
     }
     val onRotate: () -> Unit = {
@@ -965,6 +1061,7 @@ private fun AppRoot(settings: AppSettings) {
         applySessionRotation(newQ)
         // 旋转是编辑的一部分：进撤销栈（撤销/重做会经 applySnapshot 恢复旋转）
         history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns = newQ, crop = cropRect)); historyRev++
+        clearExportSuccess()
     }
     BackHandler(enabled = editorOpen) { editorOnBack() }
 
@@ -977,73 +1074,103 @@ private fun AppRoot(settings: AppSettings) {
     // 状态行明说，不留幽灵会话。
     // v0.7.5（流程审计 J2-P1）：恢复入口从「冷启动一次性」升级为**可随时触发** ——
     // 用户在编辑器误触返回后，首页的「继续上次编辑」胶囊就是回到会话的路。
-    // 记录清除时机：发起恢复即清（防重复触发）；恢复失败按「无会话」处理（既有降级）。
-    var pendingRestore by remember { mutableStateOf<SessionRecord?>(null) }
-    LaunchedEffect(Unit) {
-        // v0.7.6（性能审计 P1-2）：磁盘 I/O + JSON 解码移出组合期（冷启动首帧前不放主线程阻塞工作）
-        pendingRestore = withContext(Dispatchers.IO) { SessionStore.load(context) }
-    }
-    val resumeSession: () -> Unit = resume@{
-        val record = pendingRestore ?: return@resume
-        pendingRestore = null
+    //
+    // ⚠️ v0.9.x（「继续上次编辑」是死按钮）：存档**绝不缓存在 Compose 状态里**。
+    // 旧版把 `SessionStore.load` 的结果放进 `pendingRestore`，而它是一次性消费的
+    // （读完即置 null），`SessionStore.clear` 全仓却只在**导入路径**调用 ⇒ 首页胶囊常驻、
+    // 第二次点没有任何反应。现在每次触发都**回读**存档（磁盘 I/O + JSON 解码走
+    // `Dispatchers.IO`，不压在组合期），恢复成功后才清档。
+    val restoreSession: (SessionRecord) -> Unit = { record ->
         scope.launch {
             loading = true
             status = EditorStatus(StatusKind.Info, "正在恢复上次的编辑会话…")
-        val uri = Uri.parse(record.srcUri)
-        val dec = try {
-            Decoder.decodeToProxy(context, uri, profile.proxyLongEdge)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            DebugLog.w(
-                DebugLog.TAG_DECODE, "session restore decode failed",
-                mapOf("uri" to record.srcUri, "err" to (t.message ?: t.javaClass.simpleName))
-            )
-            null
-        }
-        if (dec == null) {
+            val uri = Uri.parse(record.srcUri)
+            val dec = try {
+                Decoder.decodeToProxy(context, uri, profile.proxyLongEdge)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                DebugLog.w(
+                    DebugLog.TAG_DECODE, "session restore decode failed",
+                    mapOf("uri" to record.srcUri, "err" to (t.message ?: t.javaClass.simpleName))
+                )
+                null
+            }
+            if (dec == null) {
+                loading = false
+                status = EditorStatus(StatusKind.Error, "上次会话的照片已无法访问，已开新会话")
+                return@launch
+            }
+            imageEpoch.incrementAndGet()
+            srcUri = uri
+            imported = dec
+            pristineDecoded = dec
+            rotationQuarterTurns = 0
+            cropRect = null
+            // v0.7.5（流程审计 J4-P2）：恢复路径**不**抓对比基线 —— 首帧渲染用的是已编辑
+            // 参数，抓下来「按住看原图」会变成编辑后 vs 编辑后（对比看似坏了）。
+            // 不置位时 compare 自然回退到解码预览基准。
+            history.reset()
+            // v0.7.3（审计 P2-1）：per-step rotation 从每步文档恢复（旧版把最终旋转
+            // 盖到每一步上 ⇒ 「撤销回旋转之前」在恢复后失效）。
+            val timeline = record.timeline.map { doc ->
+                EditSnapshot(
+                    params = doc.params, retouch = doc.retouch, layers = doc.layers,
+                    rotationQuarterTurns = doc.rotationQuarterTurns,
+                    crop = doc.crop
+                )
+            }
+            history.importTimeline(timeline, record.position)
+            val current = history.current
+            params = current.params
+            retouch = current.retouch
+            layers = current.layers
+            // v0.9.x（存档口径补齐到编辑口径）：画笔蒙版 / 祛瑕描迹 / 半径 / 预设选中态
+            // 此前不入存档 ⇒ 恢复出来的画面与存档前不一致（蒙版没了、预设高亮没了）。
+            // 它们是**会话级工具态**，只进存档、**不进撤销栈**（见 `SessionRecord` 的 KDoc）。
+            brushStrokes = record.brushStrokes
+            brushRadius = record.brushRadius
+            inpaintStrokes = record.inpaintStrokes
+            inpaintRadius = record.inpaintRadius
+            activePresetId = record.activePresetId
+            brushCapNotified = false
+            inpaintCapNotified = false
+            val restoreRot = history.current.rotationQuarterTurns
+            // v0.8.0：裁剪先置状态再重推导（applySessionRotation 复合当前裁剪）
+            cropRect = history.current.crop
+            if (restoreRot != 0 || cropRect != null) applySessionRotation(restoreRot)
             loading = false
-            status = EditorStatus(StatusKind.Error, "上次会话的照片已无法访问，已开新会话")
-            return@launch
-        }
-        imageEpoch.incrementAndGet()
-        srcUri = uri
-        imported = dec
-        pristineDecoded = dec
-        rotationQuarterTurns = 0
-        cropRect = null
-        // v0.7.5（流程审计 J4-P2）：恢复路径**不**抓对比基线 —— 首帧渲染用的是已编辑
-        // 参数，抓下来「按住看原图」会变成编辑后 vs 编辑后（对比看似坏了）。
-        // 不置位时 compare 自然回退到解码预览基准。
-        history.reset()
-        // v0.7.3（审计 P2-1）：per-step rotation 从每步文档恢复（旧版把最终旋转
-        // 盖到每一步上 ⇒ 「撤销回旋转之前」在恢复后失效）。
-        val timeline = record.timeline.map { doc ->
-            EditSnapshot(
-                params = doc.params, retouch = doc.retouch, layers = doc.layers,
-                rotationQuarterTurns = doc.rotationQuarterTurns,
-                crop = doc.crop
+            status = EditorStatus(StatusKind.Info, "已恢复上次的编辑会话")
+            // 恢复成功即清档（一次性凭据）。走 IO：SharedPreferences 写不该压在主线程上。
+            withContext(Dispatchers.IO) { SessionStore.clear(context) }
+            nav.push(AppScreen.Editor)
+            DebugLog.i(
+                DebugLog.TAG_EDIT, "session restored",
+                mapOf("steps" to timeline.size, "position" to record.position, "rot" to record.rotationQuarterTurns)
             )
         }
-        history.importTimeline(timeline, record.position)
-        val current = history.current
-        params = current.params
-        retouch = current.retouch
-        layers = current.layers
-        val restoreRot = history.current.rotationQuarterTurns
-        // v0.8.0：裁剪先置状态再重推导（applySessionRotation 复合当前裁剪）
-        cropRect = history.current.crop
-        if (restoreRot != 0 || cropRect != null) applySessionRotation(restoreRot)
-        loading = false
-        status = EditorStatus(StatusKind.Info, "已恢复上次的编辑会话")
-        nav.push(AppScreen.Editor)
-        DebugLog.i(
-            DebugLog.TAG_EDIT, "session restored",
-            mapOf("steps" to timeline.size, "position" to record.position, "rot" to record.rotationQuarterTurns)
-        )
     }
+    val resumeSession: () -> Unit = {
+        scope.launch {
+            // 每次触发都**回读**存档 —— 别依赖一次性缓存（那正是「死按钮」的成因）。
+            val record = withContext(Dispatchers.IO) { SessionStore.load(context) }
+            if (record == null) {
+                // 胶囊是常驻入口，没有存档时必须明说，而不是静默无反应。
+                status = EditorStatus(StatusKind.Info, "没有可恢复的上次会话")
+                return@launch
+            }
+            restoreSession(record)
+        }
     }
-    LaunchedEffect(Unit) { resumeSession() }
+    // 冷启动自动恢复：**必须是一个 effect**，且「先 load 再恢复」。
+    // 旧版拆成两个 `LaunchedEffect(Unit)`：前一个在 `withContext(IO)` 处挂起，后一个
+    // 立刻跑、读到还没填好的 `pendingRestore`（null）直接返回 ⇒ 冷启动自动恢复**静默失效**。
+    LaunchedEffect(Unit) {
+        // v0.7.6（性能审计 P1-2）：磁盘 I/O + JSON 解码移出组合期（冷启动首帧前不放主线程阻塞工作）
+        val record = withContext(Dispatchers.IO) { SessionStore.load(context) }
+        // 没有存档时**不**写状态行：冷启动的首页不该凭空冒一句「没有可恢复的会话」。
+        if (record != null) restoreSession(record)
+    }
 
     // —— 会话持久化：编辑态变化防抖落盘（1.2s sample；单键覆盖写，无放大）——
     // 历史本身不可观察 ⇒ 借「历史操作必然伴随 params/retouch/layers/旋转/导航变化」
@@ -1051,7 +1178,14 @@ private fun AppRoot(settings: AppSettings) {
     LaunchedEffect(Unit) {
         snapshotFlow {
             // historyRev（审计 P3-5）：撤销/重做结构等值也必须触发重持久化
-            listOf(srcUri, rotationQuarterTurns, nav.current, params, retouch, layers, historyRev)
+            //
+            // ⚠️ v0.9.x（存档口径补齐）：画笔蒙版 / 祛瑕描迹 / 两个半径 / 预设选中态
+            // 必须**在监听列表里**，否则「只画了蒙版没动参数」这类编辑根本不触发落盘，
+            // 存档里也就没有蒙版 —— 恢复后画面与存档前不一致（见 `SessionRecord` 的 KDoc）。
+            listOf(
+                srcUri, rotationQuarterTurns, nav.current, params, retouch, layers, historyRev,
+                brushStrokes, brushRadius, inpaintStrokes, inpaintRadius, activePresetId
+            )
         }
             // v0.7.3（审计 P2-2）：debounce（静默 1.2s 才写）而非 sample（每 1.2s 必写一次）
             // —— 长拖动不再周期性落盘；编码挪到 Default（整条时间线的 JSON 在主线程 encode
@@ -1063,6 +1197,12 @@ private fun AppRoot(settings: AppSettings) {
                 // 主线程捕获状态 → Default 编码落盘（仓库既有纪律）
                 val uriStr = uri.toString()
                 val rot = rotationQuarterTurns
+                // 会话级工具态同批在主线程捕获（Default 线程不读快照状态）
+                val bStrokes = brushStrokes
+                val bRadius = brushRadius
+                val iStrokes = inpaintStrokes
+                val iRadius = inpaintRadius
+                val presetId = activePresetId
                 val (timeline, position) = history.exportTimeline()
                 val docs = timeline.map {
                     EditDocument(
@@ -1078,7 +1218,12 @@ private fun AppRoot(settings: AppSettings) {
                             srcUri = uriStr,
                             rotationQuarterTurns = rot,
                             position = position,
-                            timeline = docs
+                            timeline = docs,
+                            brushStrokes = bStrokes,
+                            brushRadius = bRadius,
+                            inpaintStrokes = iStrokes,
+                            inpaintRadius = iRadius,
+                            activePresetId = presetId
                         )
                     )
                 }
@@ -1128,7 +1273,13 @@ private fun AppRoot(settings: AppSettings) {
                     inpaintRadius = inpaintRadius,
                     inpaintCount = inpaintStrokes.size,
                     autoMaskEnabled = settings.autoMask,
-                    autoMaskNote = autoMaskNote,
+                    // 两条**独立通道**在这里合并成一句（v0.9.x）：
+                    // `autoMaskNote` = 渲染协程每批写的「自动蒙版是否生效」；
+                    // `emptyScopeNote` = 对象探测一次性写的「灰色作用域」说明。
+                    // 合并只发生在显示端 —— 状态本身互不覆盖，那句说明才不会再一闪即逝。
+                    autoMaskNote = listOf(emptyScopeNote, autoMaskNote)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
                     liquifyNote = liquifyNote,
                     presets = allPresets,
                     activePresetId = activePresetId,
@@ -1161,15 +1312,33 @@ private fun AppRoot(settings: AppSettings) {
                                     context.contentResolver.openInputStream(uri)
                                         ?.bufferedReader()?.use { it.readText() }
                                 }.getOrNull()
-                            } ?: return@launch
+                            }
+                            // v0.9.x：两条失败路径此前**只写 DebugLog**（用户界面上完全静默）——
+                            // 用户点了「导入预设」，然后什么都没发生，只能反复再点。改走状态行报错。
+                            if (text == null) {
+                                DebugLog.w(
+                                    DebugLog.TAG_EDIT, "preset import failed (unreadable or >5MB)",
+                                    mapOf("uri" to uri.toString())
+                                )
+                                status = EditorStatus(
+                                    StatusKind.Error,
+                                    "预设导入失败：文件无法读取或超过 5MB"
+                                )
+                                return@launch
+                            }
                             val imported = CustomPresets.decode(text)
                             if (imported.isEmpty()) {
                                 DebugLog.w(DebugLog.TAG_EDIT, "preset import failed (not a preset file)",
                                     mapOf("uri" to uri.toString()))
+                                status = EditorStatus(
+                                    StatusKind.Error,
+                                    "预设导入失败：这不是有效的预设文件"
+                                )
                                 return@launch
                             }
                             val merged = CustomPresets.withFreshIdsWhereTaken(imported, customPresets)
                             persistCustomPresets(customPresets + merged)
+                            status = EditorStatus(StatusKind.Info, "已导入 ${merged.size} 套预设")
                             DebugLog.i(DebugLog.TAG_EDIT, "preset imported", mapOf("count" to merged.size))
                         }
                     },
@@ -1194,6 +1363,7 @@ private fun AppRoot(settings: AppSettings) {
                         if (history.seekTo(idx)) {
                             applySnapshot(history.current)
                             historyRev++
+                            clearExportSuccess()
                         }
                     },
                     status = status,
@@ -1204,7 +1374,9 @@ private fun AppRoot(settings: AppSettings) {
                     exportFormat = settings.exportFormat,
                     jpegQuality = settings.jpegQuality.value,
                     exportLongEdge = settings.exportLongEdge,
-                    onExportLongEdgeChange = { settings.exportLongEdge = it },
+                    // 换尺寸档 = 上一次导出结果不再代表「当前设置」——与换格式同口径清成功态
+                    //（此前只有换格式清，两条口径不一致：切档后 Sheet 仍写着「已导出 / 再导一次」）。
+                    onExportLongEdgeChange = { settings.exportLongEdge = it; clearExportSuccess() },
                     onParamChange = {
                         // F08：拖动过程中只更新参数，不进撤销栈
                         //
@@ -1214,41 +1386,67 @@ private fun AppRoot(settings: AppSettings) {
                         // 整图的参数在变」—— 画面会动，但动的是错的地方。
                         params = it
                         if (activePresetId != "none") activePresetId = "none"
+                        clearExportSuccess()
                     },
                     // 强度环专用通道（运行时审计 P1-1）：写参数但**不清 activePresetId** ——
                     // 强度环是预设的一部分；撤销栈由环松手时的 onParamCommit 入栈。
-                    onPresetParams = { params = it; historyRev++ },
-                    onParamCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++ },
+                    onPresetParams = { params = it; historyRev++; clearExportSuccess() },
+                    onParamCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++; clearExportSuccess() },
                     onRetouchChange = {
                         retouch = it
                         if (activePresetId != "none") activePresetId = "none"
+                        clearExportSuccess()
                     },
-                    onRetouchCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++ },
+                    // 强度环专用 retouch 写回（v0.9.x 跨文件契约）：与 `onRetouchChange` 的唯一区别
+                    // = **不清 activePresetId**。强度环是预设的一部分 —— 旧版走 `onRetouchChange`，
+                    // 第一格拖动就把预设取消、环在指下消失（节点销毁，连 commit 都发不出）。
+                    onPresetRetouch = { retouch = it },
+                    onRetouchCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++; clearExportSuccess() },
                     // 图层变更（拖动中）只改状态；离散动作由 `onLayersCommit` 单独入栈
                     //（两者分开的理由与 `onParamChange` / `onParamCommit` 完全一样：
                     // 拖动过程中每帧都入栈会把撤销栈撑爆）。
                     //
                     // 刻意**不**清 `activePresetId`：预设只描述「整图参数 + 人像精修」，
                     // 对象层是并列的结构 ⇒ 改层不算「偏离预设」（见 `PresetParams` 的说明）。
-                    onLayersChange = { layers = it },
-                    onLayersCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++ },
+                    onLayersChange = { layers = it; clearExportSuccess() },
+                    onLayersCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++; clearExportSuccess() },
                     onToolChange = { retouchTool = it },
                     onBrushStroke = { nx, ny ->
                         // 节流：与上一描迹太近则忽略；并设条数上限，防蒙版重建爆炸。
                         val last = brushStrokes.lastOrNull()
                         val far = last == null ||
                             (nx - last.first) * (nx - last.first) + (ny - last.second) * (ny - last.second) >= MIN_STROKE_DIST2
-                        if (far && brushStrokes.size < MAX_BRUSH_STROKES) {
-                            brushStrokes = brushStrokes + (nx to ny)
+                        if (far) {
+                            if (brushStrokes.size < MAX_BRUSH_STROKES) {
+                                brushStrokes = brushStrokes + (nx to ny)
+                                clearExportSuccess()
+                            } else if (!brushCapNotified) {
+                                // 到上限后新笔触被**静默丢弃**（v0.9.x）：用户只会看到「还在画，蒙版却不动了」。
+                                // 给**一次**提示 —— 描迹回调是 60~120Hz 的，逐帧写状态行会把状态行刷爆。
+                                brushCapNotified = true
+                                status = EditorStatus(
+                                    StatusKind.Info,
+                                    "画笔蒙版已达 $MAX_BRUSH_STROKES 点上限，后续笔触不再生效；可清除蒙版后重画"
+                                )
+                            }
                         }
                     },
-                    onBrushRadiusChange = { brushRadius = it },
+                    onBrushRadiusChange = { brushRadius = it; clearExportSuccess() },
                     onInpaintStroke = { nx, ny ->
-                        if (inpaintStrokes.size < MAX_BRUSH_STROKES) inpaintStrokes = inpaintStrokes + (nx to ny)
+                        if (inpaintStrokes.size < MAX_BRUSH_STROKES) {
+                            inpaintStrokes = inpaintStrokes + (nx to ny)
+                            clearExportSuccess()
+                        } else if (!inpaintCapNotified) {
+                            inpaintCapNotified = true
+                            status = EditorStatus(
+                                StatusKind.Info,
+                                "祛瑕描迹已达 $MAX_BRUSH_STROKES 点上限，后续笔触不再生效；可清除后重画"
+                            )
+                        }
                     },
-                    onInpaintRadiusChange = { inpaintRadius = it },
-                    onClearMask = { brushStrokes = emptyList() },
-                    onClearInpaint = { inpaintStrokes = emptyList() },
+                    onInpaintRadiusChange = { inpaintRadius = it; clearExportSuccess() },
+                    onClearMask = { brushStrokes = emptyList(); brushCapNotified = false; clearExportSuccess() },
+                    onClearInpaint = { inpaintStrokes = emptyList(); inpaintCapNotified = false; clearExportSuccess() },
                     onAutoMaskChange = { settings.autoMask = it },
                     onPreset = { p ->
                         historyRev++
@@ -1260,6 +1458,7 @@ private fun AppRoot(settings: AppSettings) {
                         // 换个调色风格不该把这张图的分区结构拆掉 —— 那与「选一个作为起点」的语义相反。
                         // 但 `layers` 仍要进快照，否则这一步的撤销会把已有的层抹掉。
                         history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect))
+                        clearExportSuccess()
                     },
                     onReset = {
                         historyRev++
@@ -1269,13 +1468,17 @@ private fun AppRoot(settings: AppSettings) {
                         layers = emptyList()
                         brushStrokes = emptyList()
                         inpaintStrokes = emptyList()
+                        brushCapNotified = false
+                        inpaintCapNotified = false
                         activePresetId = "none"
                         history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect))
+                        clearExportSuccess()
                     },
                     onUndo = {
                         if (history.undo()) {
                             applySnapshot(history.current)
                             historyRev++
+                            clearExportSuccess()
                         }
                     },
                     onRedo = {
@@ -1343,6 +1546,12 @@ private fun AppRoot(settings: AppSettings) {
                             // A1 取证：导出起点（此刻蒙版/包围盒缓冲都还没分配）
                             DebugLog.i(DebugLog.TAG_EDIT, "export begin", memorySnapshot(context))
                             var failure: String? = null
+                            // v0.9.x：回执「尺寸」必须报**实际导出位图**的尺寸。
+                            // 旧版用 `fitLongEdge(pristineDecoded…)` —— 而 `pristineDecoded` 是
+                            // **未旋转、未裁剪**的导入基准（`rederiveSession` 只换 `imported`，不更新它），
+                            // 于是裁剪之后回执仍然报未裁剪的尺寸，与用户拿到的文件对不上。
+                            // 这里是普通局部 var（不是快照状态），在 Default 线程里写是安全的。
+                            var exportedSize: Pair<Int, Int>? = null
                             val result: Pair<Uri?, String> = try {
                                 withContext(Dispatchers.Default) {
                                     val rawPath = img.rawCachePath
@@ -1450,6 +1659,9 @@ private fun AppRoot(settings: AppSettings) {
                                         if (full == null) {
                                                                             null to "RAW 导出失败"
                                                                         } else {
+                                                                            // v0.9.x：回执尺寸 = **实际导出位图**的尺寸
+                                                                            //（已含旋转与裁剪），不再用未裁剪的 pristine 推算。
+                                                                            exportedSize = full.width to full.height
                                                                             // ⚠️ `full` 是 33MP ≈ 132MB 的位图，`recycle()` 必须进 finally：
                                                                             // 下面 `Exporter.export`（compress）是 OOM 高发点，抛出去就泄漏一整块。
                                                                             try {
@@ -1514,6 +1726,8 @@ private fun AppRoot(settings: AppSettings) {
                                                 fullTarget = Bitmap.createBitmap(
                                                     fw, fh, Bitmap.Config.ARGB_8888
                                                 )
+                                                // v0.9.x：回执尺寸 = 实际导出位图尺寸（已含旋转与裁剪）
+                                                exportedSize = fw to fh
                                                 val fobjMasks = if (layerList.isEmpty()) {
                                                     null
                                                 } else {
@@ -1569,6 +1783,7 @@ private fun AppRoot(settings: AppSettings) {
                                                 // 降级导出：用**当前预览**那张，而不是「没有编辑的源图」。
                                                 // `proxyFallback` 在主线程取好，这里只读局部 val，
                                                 // 所以「导出期间用户点返回」不可能把它换成未编辑的图。
+                                                exportedSize = proxyFallback.width to proxyFallback.height
                                                 val out = withContext(Dispatchers.IO) {
                                                     Exporter.export(
                                                         context, proxyFallback, fmt, quality,
@@ -1616,12 +1831,10 @@ private fun AppRoot(settings: AppSettings) {
                             if (exportedUri != null && !exportCancelled.get()) {
                                 exportReceipt = exportedUri
                                 // v0.7.5（流程审计 J5-P2）：回执报**导出真实尺寸**（全分辨率），
-                                // 不是预览代理尺寸
-                                exportReceiptDims = fitLongEdge(
-                                    pristineDecoded?.width ?: 0,
-                                    pristineDecoded?.height ?: 0,
-                                    exportEdge
-                                )
+                                // 不是预览代理尺寸。
+                                // v0.9.x：改成取**实际导出位图**的尺寸 —— 旧版用 `pristineDecoded`
+                                // 推算，而它不随 `rederiveSession` 更新 ⇒ 裁剪后回执仍报未裁剪尺寸。
+                                exportReceiptDims = exportedSize
                             }
                             status = when {
                                 exportCancelled.get() -> EditorStatus(StatusKind.Info, "已取消导出")
@@ -1649,9 +1862,21 @@ private fun AppRoot(settings: AppSettings) {
                                 val suggestion = withContext(Dispatchers.Default) { AutoEnhance.suggest(h) }
                                 if (imageEpoch.get() != epochAtStart) return@launch
                                 activePresetId = "none"
-                                params = suggestion
-                                history.push(EditSnapshot(suggestion, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++
-                                status = EditorStatus(StatusKind.Info, "已自动增强")
+                                // v0.9.x：**叠加而不是替换**。旧版 `params = suggestion` 整体覆盖，
+                                // 会把用户已有的 HSL / 曲线 / LUT / 细节 / 暗角 / 颗粒全部清回中性
+                                // ——「一键增强」变成了「一键清空我的调色」。
+                                // `AutoEnhance.suggest` 真正建议的只有三项（见它的 KDoc 与实现）：
+                                // 曝光 / 对比度 / 色温；其余字段一律**保留用户原值**。
+                                // ⚠️ `params` 在主线程读（此处是 scope.launch 的主线程体）。
+                                val merged = params.copy(
+                                    exposureEv = suggestion.exposureEv,
+                                    contrast = suggestion.contrast,
+                                    temperature = suggestion.temperature
+                                )
+                                params = merged
+                                history.push(EditSnapshot(merged, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++
+                                clearExportSuccess()
+                                status = EditorStatus(StatusKind.Info, "已自动增强（叠加在现有调整之上）")
                                 DebugLog.i(DebugLog.TAG_EDIT, "auto enhance", mapOf(
                                     "ev" to suggestion.exposureEv, "c" to suggestion.contrast))
                             }

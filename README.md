@@ -9,7 +9,7 @@
 [![targetSdk](https://img.shields.io/badge/targetSdk-36-blue)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3%204285F4?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-v0.7.4-success)](https://github.com/hifn123p/pixel-cake-app/releases)
+[![Version](https://img.shields.io/badge/version-v0.9.5-success)](https://github.com/hifn123p/pixel-cake-app/releases)
 [![Build](https://img.shields.io/badge/Build-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
 [![License](https://img.shields.io/badge/License-TBD-lightgrey)](#许可)
 
@@ -78,7 +78,7 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 🎚 非破坏编辑 | 白平衡、明暗（曝光/对比/高光/阴影/白点/黑点/高光恢复）、颜色（自然饱和/饱和/去雾/HSL 八通道/彩色分级）、曲线（亮度 + R/G/B 分通道）、细节与效果（锐化/降噪/清晰度/纹理/暗角/颗粒）、LUT；撤销/重做、长按对比 |
 | 🪄 **UI 3.0「Aperture」** | **One-Surface** 全屏画布（照片不被遮挡）；**双通道调节**（照片横拖调参 + deck 滑块同步，HUD 46sp 巨大读数）；**点哪修哪**（单击命中分割蒙版选作用域）；**强度环**（把预设的整图参数向中性回退；人像精修参数不参与）；**自动增强**（直方图启发式，零模型）；**历史丝带**（步骤跳转）；**分割对比**（逐列修前修后）；**导出回执**（尺寸/格式/预设名）；曲线本体（deck 内嵌可拖曲线+直方图底）；暖石墨+琥珀主题；自适应图标三层 |
 | 🔍 预览缩放 | 双指缩放（≤8×）与平移、双击 2.5×↔1×（以点击处为锚）、画笔模式下单指恒为涂抹、未放大时按住看原图；已放大时显示「已放大 N% · 复位」胶囊 |
-| 🎨 调色预设 | **44 套**分类预设 + **用户预设库**（把当前调法存为自定义预设，编辑器应用/强度环、相机批量、系留默认参数三处复用；JSON 持久化），按当前照片生成真实缩略图 |
+| 🎨 调色预设 | **54 套**分类预设 + **用户预设库**（把当前调法存为自定义预设，编辑器应用/强度环、相机批量、系留默认参数三处复用；JSON 持久化），按当前照片生成真实缩略图 |
 | 🧴 人像精修 | 皮肤画笔与 AI 肤色蒙版、磨皮、美型液化（人脸锚点）、祛瑕、追色 |
 | 🪄 对象作用域调色 | **批次 5**：同一套调色参数可作用在「整图」或识别到的对象（8 个作用域 = 模型原生 6 类 + 2 个派生），图层栈可叠加 |
 | 🤖 端侧 ML | LiteRT `CompiledModel`（GPU→CPU 级联、永不崩的降级链）：6 类人体分割染色蒙版 + 人脸框/关键点，模型随包内置 |
@@ -128,7 +128,7 @@ com.hifn.pixelcake
 ├── core/
 │   ├── decode/    JPEG/HEIF、RAW 线性解码（RawLinearSource 分带）与导出
 │   ├── edit/      参数管线（PixelProgram/ColorMath）、对象图层、预设、EditDocument JSON、会话旋转
-│   │   ├── preset/   44 套内置预设 + 用户预设库（CustomPresets，JSON 原子写）
+│   │   ├── preset/   54 套内置预设 + 用户预设库（CustomPresets，JSON 原子写）
 │   │   └── retouch/  磨皮 / 液化 / 祛瑕 / 追色 + RetouchLayer 分带编排
 │   ├── ml/        LiteRT 皮肤/对象分割与人脸检测；FloatGrid / 掩码 / Provider 与降级链
 │   └── camera/    TetherProcessor（系留轮询纯逻辑状态机，K1/K2/K3 可测）
@@ -182,6 +182,9 @@ com.hifn.pixelcake
 
 | 版本 | 内容 |
 |---|---|
+| `v0.9.5` | **对标正版 UI：连机会话图库化**（`ENGINEERING_NOTES.md` §30）：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
+| `v0.9.4` | **真机连接诊断批**（`ENGINEERING_NOTES.md` §29）：HomeScreen USB 广播/到场探测全上日志（`usb probe {reason, count}`）+ 相机直连入口点击上日志 + 启动快照带 USB 设备计数 + 未检测到提示补一加 OTG 开关项；versionCode 归位（32） |
+| `v0.9.3` | **云端走查加固 + 裁剪覆盖层修复**：P1 裁剪覆盖层被误插进 `if(pickActive)` 块（拾取模式外永不渲染）；走查脚本崩溃加固（bounds None 竞态 / dump 文本当树传 `find_contains`）+ 走查输出落盘进证据 + 导入环节整体重试 ×3 + 重试循环逃逸强化。⚠️ 本版发版漏抬 versionCode（见 v0.9.4） |
 | `v0.9.2` | **审计修复批**：P0 3D LUT 并行带数据竞争（采样 21-bit 定点打包 Long，零共享缓冲）+ P2 出片计数口径 + P3 快门钮读屏语义 |
 | `v0.9.1` | **联机拍摄体验超车**：遥控快门（PTP InitiateCapture）+ 拍后即拉（唤醒轮询，按快门→1~2s 出片）+ 拍摄计数/存储余量 |
 | `v0.9.0` | **3D cube LUT 电影感调色**（DEV_PLAN §3.4 形态 B 落地）：10 张自研公式 PCB3 表（33³，2.1MB，零授权风险）；三线性采样进 PixelProgram 色域级；滤镜页签 + 电影感预设组；CubeLutTest ×6 |
@@ -210,8 +213,8 @@ com.hifn.pixelcake
 | `v0.4.4` | UI Redesign v2.0 |
 | `v0.4.0` / `v0.4.1` | 调色批次 1~4（81 项）/ 批次 5 对象作用域 |
 
-（`v0.1.0` → `v0.7.0` tag 齐全，Release 页可下载签名 APK；
-`v0.7.1` 代码已合入 main（`versionCode = 23`），**tag / Release 尚未发布**，CI 无全绿记录。）
+（`v0.1.0` → `v0.9.5` tag 齐全，Release 页可下载签名 APK；
+当前 `app/build.gradle.kts` 为 `versionCode = 33` / `versionName = "0.9.5"`，与 `v0.9.5` tag（`0352079`）一致。）
 
 ---
 

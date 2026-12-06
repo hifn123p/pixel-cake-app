@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,7 +27,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -128,6 +128,7 @@ import com.hifn.pixelcake.ui.theme.Motion
 import com.hifn.pixelcake.ui.theme.PaperChromeColors
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
+import com.hifn.pixelcake.ui.theme.WsOk
 import com.hifn.pixelcake.ui.theme.blurredBackdrop
 import com.hifn.pixelcake.ui.theme.glassSurface
 import com.hifn.pixelcake.ui.theme.pressScale
@@ -154,36 +155,41 @@ private const val NOTE_VISIBLE_MS = 3200L
 private const val HUD_DWELL_MS = 800L
 
 /**
- * 控制台（Deck）高度两档（UI 3.0 One-Surface）。
+ * 控制台（Deck）高度上限（UI3.1 §03 / §06-4：内容自适应，不再固定 S/L 档位）。
  *
- * S = 「chips + 滑块 + 说明」的标准档；L = 预设网格 / 曲线编辑器 / 人像这类内容多的分类。
- * 两档之外**没有第三种状态**——面板不再能展开遮住大半屏，照片在任何时刻都可见。
- * 切档用空间弹簧（随用户切分类变化，属用户主动行为，不违反「拖动期布局静止」）。
+ * 旧版是「S=176 / L=330」两档：档位是**按分类硬编码**的，内容比档位高就一定被底缘裁半
+ * （第三个滑块 / 提示行 / 预设第二排）。现在 Deck 高度 = **内容实高**，只在超过本上限时
+ * 才进内容区滚动；上限仍取规范 §06 的「任何时刻最多 330dp，永远看得见照片」。
  *
- * ## ⚠️ 与规范 168/330 的偏差账（根因已修，数值是「算出来的」—— §9.4-2 / §9.5）
+ * ⚠️ 高度随系统字号放宽（规范 §06：fontScale 1.3 时 330→356dp），见 [deckScale]。
  *
- * 根因：旧 ParamSlider 是「标签行 22 + Slider 48」两行式 ≈70dp/条，3 滑块组要 292dp——
- * 规范 S=168 连它自己的 CSS（紧凑 44dp/条 ≈ 214dp）都装不下。已把滑块紧凑化到 ≈46dp/条
- * （标签+数值同行 + Slider 关触控增强收 26dp，见 `ParamSlider`）：chips 36 + 3×46 + Hint 30
- * + padding 28 ≈ **232dp**，S=248 有真实余量；4 滑块组（≈278）仍走内容区滚动兜底。
+ * ## ⚠️ 拖动期布局静止
  *
- * ## ⚠️ L 档已对齐规范的「任何时刻最多 330dp」
- *
- * 规范原文（`docs/UI3.0.html` §04 / §06）：「一表面 + 固定高控制台（任何时刻最多 **330dp**，
- * **永远看得见照片**）」。原先这里是 344dp（比规范多 14dp，照片可见面积被吃掉一截）⇒ 已改为 330。
- *
- * ## ⚠️ S 档 248 是**有意偏离**，原因与「规范说永不滚动」冲突
- *
- * 规范同段还要求「每组的控件数被硬性约束在一屏放得下，**超了就拆 chip 组**——
- * 复杂度被结构吃掉，而不是被滚动条藏起来」。本项目「磨皮」「美型」两组各有 **3 个滑块**，
- * 而 S=168 是按「chips + **2 滑块** + 提示」算的 ⇒ 要落到 168dp，前提是把这两组**拆成
- * 子组**（例如「磨皮」拆成「磨皮 / 肤色 / 质感」），而不是把 Deck 拉高 + 让内容滚动。
- * 本轮未做拆组（涉及 chip 命名与交互语义，属产品决策），故 S 档取 248dp 并保留滚动兜底。
- * ⇒ **待办**：拆组后 S 档可降到 ≈174dp，再把提示行收到 16dp 即与规范的 168dp 对齐，
- * 届时可去掉滚动兜底。详见 `docs/ENGINEERING_NOTES.md` §9.6。
+ * 内容自适应意味着 Deck 高度只在**内容本身变化**时才变（切分类 / 换分组），滑块拖动期间
+ * 内容实高恒定（`ParamSlider` 的数值放大走 `scale`，不改布局），所以拖动期不会跳。
+ * 照片 fit 侧由 `lastFitWidth` 反向补偿兜住（见照片层那段）。
  */
-private val DECK_HEIGHT_S = 176.dp
-private val DECK_HEIGHT_L = 330.dp
+private val DECK_MAX_HEIGHT = 330.dp
+
+/** 拖拽把手能把 Deck 压到的最小高度（再往下就是「收起态」，由 Deck 收起分支接管）。 */
+private val DECK_MIN_HEIGHT = 160.dp
+
+/**
+ * Deck 内容区底部的渐隐遮罩高度（UI3.1 §03 `.deck-fade`）。
+ *
+ * 它回答的是「下面还有内容」—— 固定高度、不参与命中测试（纯绘制），
+ * 高度写死才不会在拖动期引发重排。
+ */
+private val DECK_FADE_HEIGHT = 28.dp
+
+/**
+ * 读数带高度（UI3.1 §03）：顶栏正下方固定 40dp 的横带。
+ *
+ * 直方图小卡靠左（132×40 胶囊，点按展开成全宽条）、状态胶囊靠右 ——
+ * **两者都在照片上方**，照片保留区顶边 = 读数带底边（见 `photoTopPx`）。
+ * 固定高度是硬要求：这条带子一旦随内容长高，照片保留区顶边就跟着下移 ⇒ 照片跳。
+ */
+private val READOUT_BAND_HEIGHT = 40.dp
 
 /**
  * Rail（工具栏）高度：规范标注「悬浮胶囊，高 58dp」（UI3.0 §04）。
@@ -227,13 +233,13 @@ private val HUD_VALUE_SPLIT = Regex("^([+-]?[0-9.,]+)(.*)$")
  *
  * ```
  * ┌────────────────────────────┐
- * │ 顶栏（玻璃胶囊，悬浮）        │ ← 返回 撤销 重做 重置 对比 导出
- * │ 直方图条（可点收起）          │
+ * │ 顶栏（玻璃胶囊，悬浮）        │ ← 返回 撤销 重做 历史 分割 自动增强 导出
+ * │ 读数带 40dp（直方图卡+状态）  │ ← UI3.1 §03：两者都在照片**上方**，不压照片
  * │                            │
  * │      照片（全屏画布）        │ ← 缩放 / 平移 / 长按对比 / 涂抹
  * │   [中央 HUD：巨大读数]       │ ← 拖滑块时浮现
  * ├────────────────────────────┤
- * │ Deck 控制台（固定高 S/L）    │ ← 作用域 chips + 分组 chips + 当前组内容
+ * │ Deck 控制台（内容自适应）     │ ← 作用域 chips + 分组 chips + 当前组内容
  * │ Rail 工具栏（六工具）        │ ← 图标 + 文字，琥珀选中
  * └────────────────────────────┘
  * ```
@@ -241,6 +247,12 @@ private val HUD_VALUE_SPLIT = Regex("^([+-]?[0-9.,]+)(.*)$")
  * 与 v2.1 分屏（预览 45% / 参数 55% + 分隔条）的本质区别：**面板不再与照片分蛋糕**。
  * 照片铺满整个屏幕（deck / rail 悬浮其上），「放大看细节」与「调参」不再互抢空间；
  * 分隔条退役，缩放的 fit 补偿逻辑保留（面板高度变化不改照片显示尺寸）。
+ *
+ * ## 读数带（UI3.1 §03）与照片保留区
+ *
+ * 顶栏正下方固定 40dp 的横带：直方图小卡靠左、状态胶囊靠右。**照片保留区顶边 = 读数带底边**
+ * （`photoTopPx` 量的是「顶栏 + 读数带」之和）—— 原先浮在照片上沿的直方图卡与压在照片下沿的
+ * `CapsuleNote` 全部改挂这里，浮层与照片不再争同一块像素。
  *
  * ## 拖动时隐藏非参数 UI（隐形式交互）
  *
@@ -328,6 +340,8 @@ fun EditorScreen(
     onPresetParams: (EditParams) -> Unit = {},
     onParamCommit: () -> Unit = {},
     onRetouchChange: (RetouchState) -> Unit,
+    // 强度环专用 retouch 写回：与 onRetouchChange 的区别 = **不清 activePresetId**
+    onPresetRetouch: (RetouchState) -> Unit = {},
     onRetouchCommit: () -> Unit = {},
     onToolChange: (String) -> Unit,
     onBrushStroke: (Float, Float) -> Unit,
@@ -371,8 +385,10 @@ fun EditorScreen(
     val selectScope: (ObjectScope?) -> Unit = { sc ->
         activeScope = sc
         if (sc != null && !layers.hasScope(sc)) {
+            // ⚠️ 这里**不再** `onLayersCommit()`（UI3.1 §06 / 任务 B-10 历史噪音）：
+            // 「选一个作用域」不是一次编辑，不该占一格撤销栈。空层只是把作用域行点亮，
+            // 真正的入栈发生在该层第一次真的被改动时（滑块松手 → onLayersCommit）。
             onLayersChange(layers.upsert(ObjectLayer(sc)))
-            onLayersCommit()
         }
     }
     var selection by remember { mutableStateOf(PanelSelection()) }
@@ -389,8 +405,10 @@ fun EditorScreen(
         val preset = presets.firstOrNull { it.id == activePresetId }
         if (preset != null) {
             onPresetParams(preset.params.lerped(a))
-            // retouch 同步回退（P3-8）：强度环回退「整套调法」，人像精修不该留在 100%
-            onRetouchChange(preset.retouch.lerped(a))
+            // retouch 同步回退（P3-8）：强度环回退「整套调法」，人像精修不该留在 100%。
+            // ⚠️ 必须走**专用通道** onPresetRetouch：上层的 `onRetouchChange` 会无条件清
+            // `activePresetId` ⇒ 环会被 `if (activePresetId != "none")` 摘掉，一拖就消失（P0）。
+            onPresetRetouch(preset.retouch.lerped(a))
         }
     }
     // 「点哪修哪」拾取模式（UI 3.0 §D）：作用域行的准星按钮进入；
@@ -601,29 +619,25 @@ fun EditorScreen(
         else if (lightChrome && lumaCentroid < 0.58f) lightChrome = false
     }
 
-    // Deck 高度两档（S/L），切分类时空间弹簧形变。
-    val deckExpanded = category == EditorCategory.Portrait ||
-        category == EditorCategory.Curve || category == EditorCategory.Preset
+    // Deck 高度**内容自适应**（UI3.1 §03 / §06-4）：Deck 高度 = 内容实高，只有超出
+    // [DECK_MAX_HEIGHT] 才让内容区滚动兜底 —— 不再有「S / L 档位」这种按分类硬编码的高度，
+    // 也就不会再有「第三个滑块 / 提示行 / 预设第二排被底缘裁半」。
     // ⚠️ 规范 §06（`docs/UI3.0.html`）：「fontScale 1.0–1.3 全量适配（布局不裁切）；
-    // **控制台 L 档高度随缩放放宽（330→356dp）**」⇒ 高度必须跟着系统字号缩放走。
+    // **控制台高度随缩放放宽（330→356dp）**」⇒ 上限必须跟着系统字号缩放走。
     // 330→356 是 **+7.9%**，不是线性放大 ⇒ 系数取「每 1.0 字号增量放宽 26%」。
-    // 写死 `height(deckH)` 的后果是：fontScale 1.3 时滑块行高被压住、底部内容被裁。
     val fontScale = LocalDensity.current.fontScale
     val deckScale = 1f + (fontScale - 1f) * 0.26f
-    val deckH by animateDpAsState(
-        targetValue = (if (deckExpanded) DECK_HEIGHT_L else DECK_HEIGHT_S) * deckScale,
-        animationSpec = Motion.springSpatial(),
-        label = "deckHeight"
-    )
+    val deckMaxH = DECK_MAX_HEIGHT * deckScale
     // Deck 用户拖高的覆盖值（竖屏专用；横屏侧栏恒满高，见 landscape 分支）。
-    // ⚠️ 上限 = **L 档 × deckScale**，不是以前的 520dp：规范 §08 硬约束
-    // 「固定高控制台（任何时刻最多 330dp，永远看得见照片）」——520dp 的自由度
+    // `null` = 内容自适应（默认态）；非 null = 用户显式拖到的高度。
+    // ⚠️ 上限 = **DECK_MAX_HEIGHT × deckScale**，不是以前的 520dp：规范 §08 硬约束
+    // 「控制台任何时刻最多 330dp，永远看得见照片」——520dp 的自由度
     // 会把 6.7 寸屏的照片区压到不足一半。上限跟 deckScale 走，fontScale 1.3 时为 356dp
-    // （与「L 档随字号放宽」的既有口径一致）；语义把手上的等价点击（默认↔最大）也用它。
-    // 提升到函数级作用域：中央 HUD / PreviewNotes 的 bottom padding 也按覆盖值算（审计 B-10），
-    // 否则拖高 Deck 后 HUD 会画到 Deck 面板底下。
+    // （与「控制台随字号放宽」的既有口径一致）；语义把手上的等价点击（默认↔最大）也用它。
     var deckHOverride by remember { mutableStateOf<Dp?>(null) }
-    val deckEffH = deckHOverride ?: deckH
+    // Deck 实测高度（`onSizeChanged` 上报）：拖拽把手要「从当前高度接着拖」，而当前高度
+    // 现在是**测出来的**而不是档位常量。只在手势闭包里读 ⇒ 不会让整棵树重组。
+    var deckMeasuredH by remember { mutableStateOf(DECK_MIN_HEIGHT) }
     // v0.7.4：顶/底 chrome 实测高度（px）—— 照片保留区与 HUD/提示的定位都吃这两个值
     var photoTopPx by remember { mutableStateOf(252) }
     var photoBottomPx by remember { mutableStateOf(656) }
@@ -662,13 +676,52 @@ fun EditorScreen(
         }
     }
 
-    val closeCrop: () -> Unit = { cropMode = false; cropWork = null; cropAspect = null }
+    val closeCrop: () -> Unit = {
+        cropMode = false
+        cropWork = null
+        cropAspect = null
+        // 退出裁剪后**恢复 Deck**（UI3.1 §06 / 任务 B-8）：进裁剪时收起只是为了把照片可视区
+        // 最大化，裁剪结束这条理由就不存在了 —— 否则用户回来发现面板还收着，要多点一次才看到参数。
+        deckCollapsed = false
+    }
     LaunchedEffect(previewZoom) {
         if (previewZoom > 1.5f) deckCollapsed = true
     }
-    // 直方图悬浮化（用户审计 P2-2）：默认收成 132×40 悬浮小卡（读数不是操作面，
-    // 不该常驻挤压预览）；点按展开为全宽条
+    // 直方图悬浮化（用户审计 P2-2）：默认收成 132×40 胶囊小卡（读数不是操作面，
+    // 不该常驻挤压预览）；点按展开为全宽条。UI3.1 §03：这张小卡现在**停在读数带左侧**，
+    // 不再浮在照片上沿。
     var histMini by remember { mutableStateOf(true) }
+
+    // —— 读数带右侧的提示胶囊（UI3.1 §03）——
+    // 自动蒙版 / 液化 / 拾取三条提示原先由 `PreviewNotes` 压在照片上（拾取提示另有一枚
+    // 钉在照片顶部），现在全部改挂读数带右侧；数秒后自动淡出（key = 三条 note，内容变化重新计时）。
+    var notesShown by remember { mutableStateOf(false) }
+    LaunchedEffect(autoMaskNote, liquifyNote, pickNote) {
+        if (autoMaskNote.isEmpty() && liquifyNote.isEmpty() && pickNote.isEmpty()) {
+            notesShown = false
+            return@LaunchedEffect
+        }
+        notesShown = true
+        delay(NOTE_VISIBLE_MS)
+        notesShown = false
+    }
+    // 读数带右侧只放**一个**胶囊：40dp 横带放不下两枚，多了会把带子撑高 ⇒ 照片保留区
+    // 顶边下移 ⇒ 照片跳。优先级：status（常驻状态）> 拾取回执 > 自动蒙版 > 液化。
+    val bandNoteText: String = when {
+        pickNote.isNotEmpty() -> pickNote
+        autoMaskNote.isNotEmpty() -> autoMaskNote
+        else -> liquifyNote
+    }
+
+    // —— 照片横拖调参的松手提交（任务 B-6）——
+    // ⚠️ 必须按**当前作用域**分路，与 `writeParams` 完全一致：
+    // 整图参数走 `onParamCommit()`，对象作用域走 `onLayersCommit()`。
+    // 用 `rememberUpdatedState`：`onParamDragEnd` 会被 `pointerInput` 捕获成长期闭包，
+    // 直接读 `activeLayer` 会停在旧值上（作用域在拖动期间被换掉就提交到错的那条路）。
+    val commitParamDrag: () -> Unit = {
+        if (activeLayer == null) onParamCommit() else onLayersCommit()
+    }
+    val commitParamDragNow = rememberUpdatedState(commitParamDrag)
 
     // 回执「预设」行的显示名（审计 B-11）：内置预设查表、自定义预设查用户库，
     // 都查不到（理论不可达）才回退裸 id —— 自定义 id 是「custom:<uuid 片段>」，显示出来是乱码。
@@ -841,6 +894,10 @@ fun EditorScreen(
                         onParamDragEnd = {
                             dragging = false
                             hudActive = false // 松手 → HUD 停留 800ms 再淡出（状态机在上方）
+                            // ⚠️ 松手必须**提交**（任务 B-6）：原版只复位 dragging / hudActive，
+                            // 横拖调出来的参数**从来不进撤销栈** ⇒ 撤销一次退不回去。
+                            // 分路与 `writeParams` 一致：整图 → onParamCommit，对象层 → onLayersCommit。
+                            commitParamDragNow.value()
                         },
                         // 分割对比期间禁用「按住看原图」：那个动作会把 display 整屏切成「之前」，
                         // 而分割线右侧本该是「之后」—— 两者叠加的结果是两侧一模一样，读起来像功能坏了。
@@ -1098,13 +1155,8 @@ fun EditorScreen(
                             }
                         }
                     }
-                    CapsuleNote(
-                        "点一下要调整的对象",
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .statusBarsPadding()
-                            .padding(top = 96.dp)
-                    )
+                    // 「点一下要调整的对象」提示已改挂**读数带右侧**（UI3.1 §03）：
+                    // 它原先钉在照片顶部（statusBarsPadding + 96dp），压住照片上沿。
                 }
             }
 
@@ -1119,8 +1171,14 @@ fun EditorScreen(
             // v0.7.4（用户审计 P1-3）：常驻「灰色作用域」提示删除（信息改为
             // ML 探测后的一次性浮出提示，见 autoMaskNote 通道）——钉住行只留 chips。
             val deckTopHint = if (!objectScopesAvailable) "对象识别不可用，仅支持整图。" else null
-            val deckInner: @Composable () -> Unit = {
-                Column(modifier = Modifier.fillMaxSize()) {
+            // ⚠️ `fillHeight`：内容自适应（默认）时外层只给上限，这里**不能** `fillMaxSize()`
+            // —— 否则永远顶满上限，等于没做自适应（UI3.1 §06-4）。
+            // 反过来，用户把 Deck 拖高 / 横屏侧栏恒满高时必须 `fillMaxSize()`，
+            // 否则内容会顶在上半截、下面留一条空白带。
+            val deckInner: @Composable (Boolean) -> Unit = { fillHeight ->
+                Column(
+                    modifier = if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+                ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1139,8 +1197,7 @@ fun EditorScreen(
                                         available = objectScopesAvailable,
                                         emptyScopes = emptyScopes,
                                         adjusted = { sc -> layers.isAdjusted(sc) },
-                                        onSelect = selectScope,
-                                        inline = true
+                                        onSelect = selectScope
                                     )
                                     Box(
                                         modifier = Modifier
@@ -1207,14 +1264,26 @@ fun EditorScreen(
                                 )
                             )
                         }
+                        // —— 内容区：内容自适应 + 底部 28dp 渐隐遮罩（UI3.1 §03 / §06-4）——
+                        //
+                        // `weight(1f, fill = false)`：父 Column 的最大高度来自外层 Deck 的
+                        // `heightIn(max = deckMaxH)`，钉住行先量完，剩下的高度作为**上限**交给
+                        // 这一块；`fill = false` ⇒ 不够高就按内容实高收缩（自适应），
+                        // 够高就由 `verticalScroll` 兜住（可滚）。
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                        ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = Spacing.cardInner)
-                                // v0.7.5（视觉审计 V4）：底部裁切（白场行/第三排预设切半）
-                                // 的根因是内容贴 Deck 底缘 —— 加大 padding 并叠渐隐提示可滚
-                                .padding(bottom = Spacing.l)
+                                // v0.7.5（视觉审计 V4）/ UI3.1 §03：底部裁切（白场行 / 第三排预设
+                                // 切半）的根因是内容贴 Deck 底缘 —— 下边距加大到 xxl(32dp)，
+                                // 再叠一层 28dp 渐隐遮罩提示「还有内容」。
+                                .padding(bottom = Spacing.xxl)
                         ) {
                             Crossfade(
                                 targetState = category,
@@ -1278,17 +1347,42 @@ fun EditorScreen(
                                 }
                             }
                         }
+                        // 底部渐隐遮罩（UI3.1 §03 `.deck-fade`）：28dp，从透明渐变到 Deck 底色。
+                        // ⚠️ 它**没有**任何 pointerInput 修饰符 ⇒ 不参与命中测试，
+                        // 滚动手势照旧落到下面的滚动列上（alpha/绘制与命中是两件事）。
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(DECK_FADE_HEIGHT)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            MaterialTheme.colorScheme.surface
+                                        )
+                                    )
+                                )
+                        )
+                        }
                     }
                 }
             Column(modifier = Modifier.fillMaxSize()) {
+                // —— 顶栏 + 读数带（UI3.1 §03）——
                 // 顶栏：只降 alpha、不收高度（收高度会改照片 fit，画面跳两下）。
-                // v0.7.4（用户审计 P1-1）：onSizeChanged 实测顶栏高度 → 照片保留区顶部。
+                // v0.7.4（用户审计 P1-1）：onSizeChanged 实测高度 → 照片保留区顶部。
+                // ⚠️ UI3.1 §03：照片保留区顶边改成**读数带底边** ⇒ 这里量的是
+                // 「顶栏 + 读数带」两块之和（外层 Column 包住两者）。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { photoTopPx = it.height }
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .inertUnless(enabled = !dragging)
                         .graphicsLayer { alpha = chromeAlpha }
-                        .onSizeChanged { photoTopPx = it.height }
                 ) {
                     EditorTopBar(
                         showOriginal = showOriginal,
@@ -1300,7 +1394,6 @@ fun EditorScreen(
                         onBack = onBack,
                         onUndo = onUndo,
                         onRedo = onRedo,
-                        onToggleCompare = { showOriginal = !showOriginal },
                         splitCompare = splitCompare,
                         // 进入分割对比时收起「看原图」：两者都改 display，同时开着会让
                         // 「之前」那张变成整屏（分割线左右看起来一样），用户会以为功能没生效。
@@ -1313,6 +1406,20 @@ fun EditorScreen(
                         histogramReady = histogram != null,
                         onExport = { showExport = true }
                     )
+                }
+                // 读数带：直方图小卡靠左 + 状态胶囊靠右，**都在照片上方**。
+                ReadoutBand(
+                    histMini = histMini,
+                    onToggleHist = { histMini = !histMini },
+                    histogram = histogram,
+                    status = status,
+                    noteText = bandNoteText,
+                    notesShown = notesShown,
+                    pickActive = pickActive,
+                    dragging = dragging,
+                    chromeAlpha = chromeAlpha,
+                    lightChrome = lightChrome
+                )
                 }
 
                 if (landscape) {
@@ -1358,7 +1465,8 @@ fun EditorScreen(
                                         RoundedCornerShape(topStart = 20.dp)
                                     )
                             ) {
-                                deckInner()
+                                // 横屏侧栏恒满高 ⇒ 内容区跟着铺满
+                                deckInner(true)
                             }
                         }
                     }
@@ -1373,15 +1481,13 @@ fun EditorScreen(
                 // ———— Deck 拖拽调高手柄（用户可自由调整 Deck 高度）————
                 // 上拖 = Deck 变高（更多参数可见），下拖 = 变矮（更多照片可见）。
                 // 拖拽只改 deckHOverride，不触发动画（跟手）。上限见 deckHOverride 的 KDoc。
-                // v0.7.7（性能审计 P3-6）：deckH 是 animateDpAsState 委托读（手势闭包里
-                // 一直是活值）；deckScale 是普通 val —— 用 rememberUpdatedState 转活。
-                // 手势 key 归 Unit：收起/展开动画每帧改 deckH 不再重启手势
+                // v0.7.7（性能审计 P3-6）：deckScale 是普通 val —— 用 rememberUpdatedState 转活。
+                // 手势 key 归 Unit：收起/展开动画每帧改高度不再重启手势
                 //（旧 key 下动画每一帧都杀掉进行中的拖动）。
                 val deckScaleNow by rememberUpdatedState(deckScale)
                 val deckDragHandle = Modifier
                     .fillMaxWidth()
-                    // v0.7.3（审计 B2）：触控 20→44dp；v0.7.4（用户审计 P1-2）下拖过半
-                    // 即吸附到**收起态 44dp**（三档：收起 44 / S / L），预览面积 +148dp。
+                    // v0.7.3（审计 B2）：触控 20→44dp。
                     // v0.7.5（复测审计 E1）：photoBottomPx 锚把手顶沿 = 屏底 − 把手 y
                     //（旧实测点在 fillMaxSize 列上，把 Spacer 空白也算进保留区，
                     //  fit 崩 + HUD 被顶飞 —— 40c 截图实证）。
@@ -1392,26 +1498,17 @@ fun EditorScreen(
                         }
                     }
                     .height(44.dp)
+                    // ⚠️ 拖拽只做「钳位」，**不再**试图在拖到底时切到收起态：
+                    // 旧版的收起阈值是 `DECK_HEIGHT_S - 40.dp`（136dp），而 `next` 已被
+                    // `coerceIn(160.dp, …)` 钳到 ≥160 ⇒ 该分支**永远进不去**（死代码）。
+                    // 收起态现在由「裁剪模式」「捏合放大 >1.5×」两条既有通道负责，
+                    // 收起条上也有显式的展开钮 —— 不在这里重新引入一条半死不活的通道。
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                // 松手吸附：低于 S-40 → 收起态
-                                val cur = deckHOverride ?: deckH
-                                if (cur < DECK_HEIGHT_S - 40.dp) deckCollapsed = true
-                            }
-                        ) { change, dragAmount ->
+                        detectVerticalDragGestures { change, dragAmount ->
                             change.consume()
-                            val current = deckHOverride ?: deckH
-                            val next = (current - dragAmount.toDp())
-                                .coerceIn(160.dp, DECK_HEIGHT_L * deckScaleNow)
-                            if (next < DECK_HEIGHT_S - 40.dp) {
-                                // 拖过收起阈值：进入收起态（本帧起手柄上方只剩 mini bar）
-                                deckCollapsed = true
-                                deckHOverride = null
-                            } else {
-                                deckCollapsed = false
-                                deckHOverride = next
-                            }
+                            val current = deckHOverride ?: deckMeasuredH
+                            deckHOverride = (current - dragAmount.toDp())
+                                .coerceIn(DECK_MIN_HEIGHT, DECK_MAX_HEIGHT * deckScaleNow)
                         }
                     }
                 Box(
@@ -1425,7 +1522,7 @@ fun EditorScreen(
                             interactionSource = null,
                             indication = null
                         ) {
-                            deckHOverride = if (deckHOverride != null) null else DECK_HEIGHT_L * deckScale
+                            deckHOverride = if (deckHOverride != null) null else DECK_MAX_HEIGHT * deckScale
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1498,13 +1595,23 @@ fun EditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp)
-                        .height(deckEffH)
+                        // UI3.1 §06-4：内容自适应 —— `deckHOverride` 为 null 时只给上限
+                        // （`heightIn(max = …)`），Deck 高度 = 内容实高；用户显式拖过把手
+                        // 才有确定高度。`animateContentSize` 只在**内容本身**变化时（切分类 /
+                        // 换分组）做一次空间弹簧，拖滑块期间内容实高恒定 ⇒ 布局静止。
+                        .then(
+                            if (deckHOverride != null) Modifier.height(deckHOverride!!)
+                            else Modifier.heightIn(max = deckMaxH)
+                        )
+                        .animateContentSize(animationSpec = Motion.springSpatial())
+                        .onSizeChanged { deckMeasuredH = with(density) { it.height.toDp() } }
                         .background(
                             MaterialTheme.colorScheme.surface,
                             Radius.card
                         )
                 ) {
-                    deckInner()
+                    // 用户显式拖过把手 ⇒ 有确定高度，内容区铺满它；否则内容自适应。
+                    deckInner(deckHOverride != null)
                 }
                 }
                 }
@@ -1534,80 +1641,16 @@ fun EditorScreen(
             }
             // 必须在 chrome 之后声明（z 轴更高），否则会被 Deck 盖住。
             Box(modifier = Modifier.fillMaxSize()) {
-                // —— v0.7.4（用户审计 P2-2）：直方图**悬浮小卡** —— 读数不是操作面，
-                // 不该常驻挤压预览（LR 惯例：悬浮小卡，点按展开）。展开/收起都浮在照片上，
-                // 顶部保留区因此只含顶栏（实测化见 photoTopPx）。
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        // v0.7.5（视觉审计 V3）：top 对齐实测顶栏底 + 8dp（原 54dp 固定值
-                        // 会与顶栏重叠 —— 截图 23b/40c 实证）
-                        .padding(top = with(density) { photoTopPx.toDp() } + 8.dp)
-                        .padding(horizontal = 10.dp)
-                        .inertUnless(enabled = !dragging)
-                        .graphicsLayer { alpha = chromeAlpha },
-                ) {
-                    ChromeSkin(lightChrome) {
-                        Box(
-                            modifier = Modifier
-                                .then(
-                                    if (histMini) Modifier.width(132.dp) else Modifier.fillMaxWidth()
-                                )
-                                .height(if (histMini) 40.dp else 48.dp)
-                                .clip(if (histMini) Radius.pill else Radius.chip)
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
-                                .clickable(
-                                    interactionSource = null,
-                                    indication = null
-                                ) { histMini = !histMini }
-                                .semantics {
-                                    contentDescription = "RGB 直方图，点按切换悬浮卡 / 全宽条"
-                                }
-                                .padding(horizontal = 10.dp, vertical = if (histMini) 2.dp else 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (histogram != null) {
-                                // v0.7.7（性能审计 P3-3）：面积 Path 逐帧重建（3 × 256 lineTo）
-                                // → 按直方图代次缓存；坐标存单位方块，绘制时 scale 变换
-                                //（fill 无描边，缩放不影响视觉）。
-                                val histPaths = remember(histogram) {
-                                    val (r, g, b) = histogram!!
-                                    listOf(r, g, b).map { arr ->
-                                        val n = arr.size
-                                        Path().apply {
-                                            if (n < 2) return@apply
-                                            moveTo(0f, 1f)
-                                            for (i in 0 until n) {
-                                                lineTo(i.toFloat() / (n - 1), 1f - arr[i].coerceIn(0f, 1f))
-                                            }
-                                            lineTo(1f, 1f)
-                                            close()
-                                        }
-                                    }
-                                }
-                                Canvas(modifier = Modifier.fillMaxWidth().height(22.dp)) {
-                                    val colors = listOf(HIST_R, HIST_G, HIST_B)
-                                    for ((i, path) in histPaths.withIndex()) {
-                                        if (path.isEmpty) continue
-                                        withTransform({
-                                            scale(size.width, size.height, pivot = Offset.Zero)
-                                        }) {
-                                            drawPath(path, colors[i].copy(alpha = 0.42f))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                // 直方图小卡与三条提示胶囊已改挂**读数带**（UI3.1 §03）—— 它们不再压在照片上，
+                // 所以这里不再有「浮在照片上沿的直方图卡」与 `PreviewNotes`。
                 if (previewZoom > 1.01f) {
                     val tint = rememberGlassTint(opaque = true)
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .statusBarsPadding()
-                            .padding(top = 96.dp, end = 12.dp)
+                            // ⚠️ 去掉 `statusBarsPadding()`：`photoTopPx` 实测的已经是
+                            // 「状态栏 + 顶栏 + 读数带」的总高，再叠一次会把复位胶囊顶到照片里。
+                            .padding(top = with(density) { photoTopPx.toDp() } + 8.dp, end = 12.dp)
                             .clip(Radius.pill)
                             .clickable(
                                 interactionSource = null,
@@ -1724,14 +1767,8 @@ fun EditorScreen(
                         }
                     }
                 }
-
-                PreviewNotes(
-                    autoMaskNote = autoMaskNote,
-                    liquifyNote = liquifyNote,
-                    pickNote = pickNote,
-                    // v0.7.4：与 HUD 同口径改实测
-                    bottomPadding = with(density) { photoBottomPx.toDp() } + 76.dp
-                )
+                // 自动蒙版 / 液化 / 拾取三条提示胶囊已改挂**读数带右侧**（UI3.1 §03），
+                // 不再有压在照片下沿的 `PreviewNotes`。
             }
         }
     }
@@ -1937,7 +1974,12 @@ fun EditorScreen(
                 )
                 ReceiptRow("成片已保存到系统相册")
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                ReceiptRow("格式 / 质量　${exportFormat.name} · $jpegQuality")
+                // ⚠️ PNG 没有「质量」这回事（无损）—— 旧版在这里照样报 `PNG · 92`，
+                // 用户会以为「质量 92」对 PNG 生效（任务 B-9）。
+                ReceiptRow(
+                    if (exportFormat == ExportFormat.PNG) "格式　PNG（无损）"
+                    else "格式 / 质量　${exportFormat.name} · $jpegQuality"
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 // 导出的是**全分辨率**，所以要报原图尺寸而不是预览尺寸 ——
                 // 报预览尺寸会让用户以为「导出变小了」。
@@ -2061,7 +2103,6 @@ private fun EditorTopBar(
     onBack: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onToggleCompare: () -> Unit,
     splitCompare: Boolean,
     onToggleSplit: () -> Unit,
     histogramReady: Boolean = false,
@@ -2523,46 +2564,134 @@ internal fun panAnchorAtPoint(
 }
 
 // ———————————————————————————————————————————————————————————————
-// 预览上的胶囊提示
+// 读数带（UI3.1 §03）
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 把系统状态说明浮在预览底部、数秒后淡出。内容变化时重新计时（key=两条 note）。
- * One-Surface 下固定在 Deck + Rail 之上（[bottomPadding] 由调用方按当前 Deck 档位传入）。
+ * 读数带：顶栏正下方固定 [READOUT_BAND_HEIGHT] 的横带。
+ *
+ * - **左**：直方图小卡 —— 默认 132×40 胶囊，点按展开成全宽条（沿用 [histMini] 语义）。
+ * - **右**：状态胶囊 —— `EditorStatus`（原先只在 ExportSheet 里可见）与自动蒙版 / 液化 /
+ *   拾取三条提示（原先压在照片上）。右侧只放**一个**胶囊：40dp 横带放不下两枚，
+ *   多了会把带子撑高 ⇒ 照片保留区顶边下移 ⇒ 照片跳。
+ *
+ * ## ⚠️ 为什么这条带子必须「定高」
+ *
+ * 照片保留区顶边 = 读数带底边（`photoTopPx` 量的是「顶栏 + 读数带」之和）。
+ * 带子一旦随文案长高，照片的 fit 矩形就变 ⇒ 正在放大的照片会跳。
+ * 所以胶囊一律 `maxLines = 1 + Ellipsis`，宽度由 `weight(1f, fill = false)` 限死在剩余空间内。
+ *
+ * @param histMini    直方图是否为小卡形态（false = 全宽条，此时右侧胶囊让位）
+ * @param status      上层状态（结构化类别取色，绝不按文案前缀猜 —— 审计 M2）
+ * @param noteText    三条提示里按优先级挑出的那一条（空串 = 无）
+ * @param notesShown  提示是否还在停留期（数秒后自动淡出）
+ * @param pickActive  拾取模式中：没有别的可说时提示「点一下要调整的对象」
  */
 @Composable
-private fun BoxScope.PreviewNotes(
-    autoMaskNote: String,
-    liquifyNote: String,
-    pickNote: String,
-    bottomPadding: Dp
+private fun ReadoutBand(
+    histMini: Boolean,
+    onToggleHist: () -> Unit,
+    histogram: Triple<FloatArray, FloatArray, FloatArray>?,
+    status: EditorStatus,
+    noteText: String,
+    notesShown: Boolean,
+    pickActive: Boolean,
+    dragging: Boolean,
+    chromeAlpha: Float,
+    lightChrome: Boolean
 ) {
-    var visible by remember { mutableStateOf(false) }
-
-    LaunchedEffect(autoMaskNote, liquifyNote, pickNote) {
-        if (autoMaskNote.isEmpty() && liquifyNote.isEmpty() && pickNote.isEmpty()) return@LaunchedEffect
-        visible = true
-        delay(NOTE_VISIBLE_MS)
-        visible = false
+    // 右侧只放一个胶囊：status（常驻）> 提示（停留期）> 拾取引导。
+    val rightText: String? = when {
+        status.visible -> status.text
+        notesShown && noteText.isNotEmpty() -> noteText
+        pickActive -> "点一下要调整的对象"
+        else -> null
+    }
+    val rightDot: Color? = if (!status.visible) null else when (status.kind) {
+        // 导出面板在**深色工作台**里，成功色必须用工作台那组 `WsOk`（#4CC38A，对比 8.46:1）
+        StatusKind.Success -> WsOk
+        StatusKind.Error -> MaterialTheme.colorScheme.error
+        StatusKind.Info -> null
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(Motion.durationFor(Motion.base), easing = Motion.easingOut)),
-        exit = fadeOut(tween(Motion.durationFor(Motion.slow), easing = Motion.easingIn)),
+    // 与顶栏同组材质 / 同组亮档（§H：照片偏亮时 chrome 切纸色）。
+    ChromeSkin(lightChrome) {
+    Box(
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(bottom = bottomPadding)
+            .fillMaxWidth()
+            .height(READOUT_BAND_HEIGHT)
+            .padding(horizontal = 10.dp)
+            .inertUnless(enabled = !dragging)
+            .graphicsLayer { alpha = chromeAlpha }
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (autoMaskNote.isNotEmpty()) CapsuleNote(autoMaskNote)
-            if (liquifyNote.isNotEmpty()) CapsuleNote(liquifyNote)
-            if (pickNote.isNotEmpty()) CapsuleNote(pickNote)
+            // —— 左：直方图小卡（132×40 胶囊 / 点按展开全宽条）——
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (histMini) Modifier.width(132.dp) else Modifier.fillMaxWidth()
+                    )
+                    .height(READOUT_BAND_HEIGHT)
+                    .clip(if (histMini) Radius.pill else Radius.chip)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                    .clickable(
+                        interactionSource = null,
+                        indication = null
+                    ) { onToggleHist() }
+                    .semantics {
+                        contentDescription = "RGB 直方图，点按切换小卡 / 全宽条"
+                    }
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (histogram != null) {
+                    // v0.7.7（性能审计 P3-3）：面积 Path 逐帧重建（3 × 256 lineTo）
+                    // → 按直方图代次缓存；坐标存单位方块，绘制时 scale 变换
+                    //（fill 无描边，缩放不影响视觉）。
+                    val histPaths = remember(histogram) {
+                        val (r, g, b) = histogram
+                        listOf(r, g, b).map { arr ->
+                            val n = arr.size
+                            Path().apply {
+                                if (n < 2) return@apply
+                                moveTo(0f, 1f)
+                                for (i in 0 until n) {
+                                    lineTo(i.toFloat() / (n - 1), 1f - arr[i].coerceIn(0f, 1f))
+                                }
+                                lineTo(1f, 1f)
+                                close()
+                            }
+                        }
+                    }
+                    Canvas(modifier = Modifier.fillMaxWidth().height(22.dp)) {
+                        val colors = listOf(HIST_R, HIST_G, HIST_B)
+                        for ((i, path) in histPaths.withIndex()) {
+                            if (path.isEmpty) continue
+                            withTransform({
+                                scale(size.width, size.height, pivot = Offset.Zero)
+                            }) {
+                                drawPath(path, colors[i].copy(alpha = 0.42f))
+                            }
+                        }
+                    }
+                }
+            }
+            // —— 右：状态 / 提示胶囊（只放一个；直方图展开成全宽条时让位）——
+            if (histMini && rightText != null) {
+                CapsuleNote(
+                    text = rightText,
+                    dotColor = rightDot,
+                    // weight(1f, fill = false)：胶囊按内容取宽，但**上限**是直方图卡之外
+                    // 的剩余空间 ⇒ 超长文案省略号收尾，绝不把带子撑高。
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
         }
+    }
     }
 }
 

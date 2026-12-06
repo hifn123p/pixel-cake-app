@@ -67,11 +67,4 @@ object AutoEnhance {
         }
         return (curve.size - 1).toFloat()
     }
-
-    private fun mean(curve: FloatArray): Float {
-        if (curve.isEmpty()) return 0f
-        var s = 0f
-        for (v in curve) s += v
-        return s / curve.size
-    }
 }

@@ -1182,7 +1182,7 @@ round-trip / capture 剥离描迹 / asPreset 映射 / 未知键容忍 / Store �
 
 | 能力 | 落点 | 口径 |
 |---|---|---|
-| **T2 导航层完整化** | `ui/nav/AppNav.kt`：`AppScreen` sealed（仅 `Workspace` / `Editor` 两值）+ `NavStack<T>`（`push`/`pop`/`replaceTop`/`resetTo`）；`MainActivity.kt:146` 建栈、`:665–668` 编辑器内再导图走 `replaceTop` 防叠层、`:774` `nav.pop()`、`:819` `BackHandler(enabled = editorOpen)` | 弹层（导出/历史/模型中心）**不进栈**；系统返回键 = 安全退出编辑器 |
+| **T2 导航层完整化** | `ui/nav/AppNav.kt`：`AppScreen` sealed（仅 `Workspace` / `Editor` 两值）+ `NavStack<T>`（生产只用 `push`/`pop`/`replaceTop`）；`MainActivity.kt:146` 建栈、`:665–668` 编辑器内再导图走 `replaceTop` 防叠层、`:774` `nav.pop()`、`:819` `BackHandler(enabled = editorOpen)` | 弹层（导出/历史/模型中心）**不进栈**；系统返回键 = 安全退出编辑器。`resetTo` 只存在于 `NavStack` 实现与单测（KDoc 自述「诊断/测试用；生产路径只有 pop/push」），**无「回到工作台并清栈」的产品需求，不计入交付物** |
 | **模型中心页** | `ui/settings/ModelCenterSheet.kt` + `SettingsScreen.kt:329/:362` | UI3.0 §N 的**只读诊断**（分割/人脸模型加载状态、加速器、OOM 计数、概率缓存）；`ModalBottomSheet`，设置 → 高级进入 |
 | **预设导入 / 导出** | `core/edit/preset/CustomPresets.kt` 的 `decode` / `encode` / `withFreshIdsWhereTaken`；`ParamPanel.kt:1068–1094`；`MainActivity.kt:876–891` | SAF 导入 + FileProvider 分享 `.pcpreset.json`；**仅与已有 id 冲突的条目才重生成 uuid** |
 
