@@ -14,12 +14,14 @@
 | 版本 | **`v0.9.6`**（`versionCode 34`） |
 | main 轮 | **`47626866890`**（`ba7f901`）—— 4 job 全绿，`Publish` 按设计跳过 |
 | tag 轮 | **`47627586520`**（`ba7f901`）—— **5 job 全绿**，含 `Publish GitHub Release` |
-| 编译 / Lint | ✅ 两轮均通过，无红轮 |
+| docs 轮 | `47629127235`（`933c23b`）—— 4 job 全绿，`Publish` 跳过 |
+| 编译 / Lint | ✅ 三轮均通过，无红轮 |
 | 单测 | ✅ `testDebugUnitTest` 两轮均真实执行且通过（本地静态计数 **383 个 `@Test` / 55 个测试文件**） |
 | Release | <https://github.com/hifn123p/pixel-cake-app/releases/tag/v0.9.6> |
 | 可下载 APK | `pixelcake-v0.9.6-release.apk`，**31.82 MB**（签名 release） |
 
-**共 2 个 run，零红轮** —— 与「发版顺利 = 2 个 run」的历史规律一致。
+**发版本身 2 个 run（零红轮）** —— 与「发版顺利 = 2 个 run」的历史规律一致；
+加上文档收尾轮共 **3 个 run**。
 
 > 说明：Gradle 在单测全过时**不打印 `N tests completed`**（只打印失败汇总）。
 > 因此本文件的用例数来自本地 `app/src/test` 静态统计，CI 侧证据是
@@ -33,11 +35,16 @@
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | push `main` | `ba7f901` | 47626866890 | 7.5 min | ✅ 0.1 | ✅ 2.3 | ✅ 3.4 | ✅ 3.9 | ⏭ skipped | ✅ |
 | 2 | push `v0.9.6` tag | `ba7f901` | 47627586520 | 8.2 min | ✅ 0.0 | ✅ 3.0 | ✅ 2.9 | ✅ 4.8 | ✅ 0.2 | ✅ |
+| 3 | push `main`（docs） | `933c23b` | 47629127235 | 8.3 min | ✅ 0.1 | ✅ 2.8 | ✅ 3.1 | ✅ 5.1 | ⏭ skipped | ✅ |
 
-两轮报告链接：
+三轮报告链接：
 
 - main：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47626866890>
 - tag：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47627586520>
+- docs：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47629127235>
+
+> 第 3 轮由 `933c23b` 触发。为避免无限递归，本提交触发的第 4 轮不再回写本文件，
+> 其编号只在会话交付说明中保留。
 
 ### 2.1 产物（artifact）
 
@@ -132,7 +139,7 @@ git push 仍走 HTTPS + IP 钉扎（`ssh.github.com:443` 与 `github.com:22` 均
 | v0.7.0 | 42490180023（tag） | 9 | 8 红 → 绿 → tag 5 绿（当时 338 单测） |
 | v0.7.1 | 43604114311 | 2 | 单测断言写错（实现正确）→ 绿 |
 | v0.9.0 ~ v0.9.5 | 见各 tag 提交 | — | v0.9.5 = 连机会话图库化（code 33） |
-| **`v0.9.6`（本轮）** | **47627586520（tag）** | **2** | **零红轮**，5 job 全绿，383 单测 |
+| **`v0.9.6`（本轮）** | **47627586520（tag）** | **3**（含 docs） | **零红轮**，tag 5 job 全绿，383 单测 |
 
 ---
 
