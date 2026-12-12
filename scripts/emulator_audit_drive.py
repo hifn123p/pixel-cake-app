@@ -129,6 +129,18 @@ def tap(attr, value, name, wait=1.5, contains=False, allow_missing=False, attemp
     return False
 
 
+def tap_node(node, name, wait=1.5):
+    """点**指定节点**的中心（tap() 取面积最小的命中节点，遇到语义合并的容器会点错位置）。"""
+    c = bounds_center(node) if node is not None else None
+    if not c:
+        results.append(f"TAP {name}: zero-size bounds")
+        return False
+    run(["shell", "input", "tap", str(c[0]), str(c[1])])
+    results.append(f"TAP {name}: node centre at {c}")
+    time.sleep(wait)
+    return True
+
+
 def swipe(x1, y1, x2, y2, ms=400, wait=1.0):
     run(["shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), str(ms)])
     time.sleep(wait)
@@ -325,9 +337,12 @@ if h0 and y0 is not None:
 else:
     results.append("HANDLE: not found")
 shot("23b_deck_after_drag")
-root, ct = dump("23c_collapsed_dump")
+root_after_drag, ct = dump("23c_collapsed_dump")
 results.append(f"DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): {'展开参数面板' in ct}")
-if tap("content-desc", "调整参数面板高度", "23d_handle_tap", wait=1.2, contains=True, allow_missing=True):
+hd = find_contains(root_after_drag, "content-desc", "调整参数面板高度")
+# before 必须取**拖动之后**的读数（拖动会移动手柄，用拖动前的 y0 比必然判「没变」）
+y0 = bounds_center(hd[0])[1] if hd else None
+if hd and tap_node(hd[0], "23d_handle_tap", wait=1.2):
     # ⚠️ 高度切换是动画：dump 早了读到的是**旧位置**（上一轮 before/after 都是 1219 即此因）。
     # 轮询到位置真的变了再下结论，最多等 3s。
     y1 = None
@@ -342,7 +357,9 @@ if tap("content-desc", "调整参数面板高度", "23d_handle_tap", wait=1.2, c
     results.append(f"DECK HEIGHT TOGGLE (handle tap): before_y={y0} after_y={y1} moved={moved}")
     shot("23e_deck_toggled", delay=0.3)
     # 复原：再点一次回到默认高度，后面的步骤按默认高度找控件
-    tap("content-desc", "调整参数面板高度", "23d_handle_untoggle", wait=1.2, contains=True, allow_missing=True)
+    h2 = find_contains(root1, "content-desc", "调整参数面板高度")
+    if h2:
+        tap_node(h2[0], "23d_handle_untoggle", wait=1.2)
 else:
     results.append("DECK HEIGHT TOGGLE: handle not found")
 # —— v0.7.4 复测：滑块 ± 步进钮（用户痛点 3：修图不好控制）——
@@ -371,7 +388,10 @@ shot("25_presets")
 # 套一个预设：按**名字**点（uiautomator dump 实测：卡片顺序是「原图」在最前 ——
 # 旧脚本「点第一张 ImageView」点中的是「原图 / 不套用」，预设从没套上，强度环也就从没出现过）
 PRESET_NAME = "青橙对比"
-if not tap("text", PRESET_NAME, "25a_preset_card", wait=2.0, allow_missing=True):
+# 预设页是两列网格：首屏只有卡片顶部一条（52px）露在视口边缘，直接点中心会落空。
+# 先滚一屏让卡片完整可见，再按 content-desc 点。
+swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.60), ms=400, wait=1.0)
+if not tap("content-desc", PRESET_NAME, "25a_preset_card", wait=2.0, allow_missing=True):
     results.append(f"PRESET APPLY: card '{PRESET_NAME}' not found")
     shot("26_preset_applied")
 else:
