@@ -294,7 +294,7 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
 
     /**
      * 相机批量 / 系留的默认修图参数 id（UI3.0 §M「拍摄后自动套用」）。
-     * 从 CameraPanel 的本地状态上移而来：设置页与相机面板读写**同一个**键，
+     * 从相机页的本地状态上移而来：设置页与相机页读写**同一个**键，
      * 两处 UI 才不会漂移（§2 两份状态必漂移的教训）。
      */
     private var cameraDefaultPresetIdState by mutableStateOf(
