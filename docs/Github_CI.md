@@ -1,158 +1,88 @@
 # GitHub Actions CI 结果报告
 
-> **当前状态（2026-12-06 核对）**：**`v0.9.6` 已发布，两轮 CI 全绿**。
-> 代码基线 HEAD = tag = `ba7f901`（`versionName 0.9.6` / `versionCode 34`），工作区干净。
-> 本文件按 `ENGINEERING_NOTES.md` §5.4 **覆盖重写**：只描述本轮**实际查询到的 run**
-> 与仓库内可复核的事实。更早版本降级为 §6 的历史回归表，不再作为「当前 CI 状态」引用。
+> **用途**：只记「最近一次发版闭环」与「CI 怎么读」。逐轮 run 明细不再长期保留 ——
+> 每轮的数字在 GitHub Actions 页面永久可查，本文件记的是**结论与判据**。
+> 历史全文（v0.9.6 发版快照、更早回归表）在本机归档（不入库）：
+> `docs/archive/Github_CI_v0.9.6.md`。
 
 ---
 
-## 1. 结论
+## 1. 当前状态
 
 | 项 | 值 |
 |---|---|
-| 版本 | **`v0.9.6`**（`versionCode 34`） |
-| main 轮 | **`47626866890`**（`ba7f901`）—— 4 job 全绿，`Publish` 按设计跳过 |
-| tag 轮 | **`47627586520`**（`ba7f901`）—— **5 job 全绿**，含 `Publish GitHub Release` |
-| docs 轮 | `47629127235`（`933c23b`）—— 4 job 全绿，`Publish` 跳过 |
-| 编译 / Lint | ✅ 三轮均通过，无红轮 |
-| 单测 | ✅ `testDebugUnitTest` 两轮均真实执行且通过（本地静态计数 **383 个 `@Test` / 55 个测试文件**） |
-| Release | <https://github.com/hifn123p/pixel-cake-app/releases/tag/v0.9.6> |
-| 可下载 APK | `pixelcake-v0.9.6-release.apk`，**31.82 MB**（签名 release） |
+| 已发布版本 | **`v0.9.6`**（`versionCode 34`，tag @ `ba7f901`） |
+| 发版 run | main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮 |
+| 单测 | 383 个 `@Test`（v0.9.6 时点）；当前工作树 404 个（含相机 60 个） |
+| 在途工作 | 相机直连全屏取景页（`camera-liveview`），走查分支 `emulator-audit` 多轮全绿，**未发版** |
 
-**发版本身 2 个 run（零红轮）** —— 与「发版顺利 = 2 个 run」的历史规律一致；
-加上文档收尾轮共 **3 个 run**。
-
-> 说明：Gradle 在单测全过时**不打印 `N tests completed`**（只打印失败汇总）。
-> 因此本文件的用例数来自本地 `app/src/test` 静态统计，CI 侧证据是
-> `> Task :app:testDebugUnitTest` 实际执行（无 `UP-TO-DATE`）且 job 成功。
+**发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
 
 ---
 
-## 2. 本轮 run 明细
+## 2. 两条工作流
 
-| # | 触发 | 提交 | run | 时长 | Check signing | Build Debug APK | Lint | Signed Release | Publish | 结论 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | push `main` | `ba7f901` | 47626866890 | 7.5 min | ✅ 0.1 | ✅ 2.3 | ✅ 3.4 | ✅ 3.9 | ⏭ skipped | ✅ |
-| 2 | push `v0.9.6` tag | `ba7f901` | 47627586520 | 8.2 min | ✅ 0.0 | ✅ 3.0 | ✅ 2.9 | ✅ 4.8 | ✅ 0.2 | ✅ |
-| 3 | push `main`（docs） | `933c23b` | 47629127235 | 8.3 min | ✅ 0.1 | ✅ 2.8 | ✅ 3.1 | ✅ 5.1 | ⏭ skipped | ✅ |
-
-三轮报告链接：
-
-- main：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47626866890>
-- tag：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47627586520>
-- docs：<https://github.com/hifn123p/pixel-cake-app/actions/runs/47629127235>
-
-> 第 3 轮由 `933c23b` 触发。为避免无限递归，本提交触发的第 4 轮不再回写本文件，
-> 其编号只在会话交付说明中保留。
-
-### 2.1 产物（artifact）
-
-| artifact | main 轮 | tag 轮 |
+| 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `pixelcake-debug-ba7f901…` | 33.51 MB | 33.51 MB |
-| `pixelcake-release-ba7f901…` | 23.11 MB | 23.11 MB |
-| `pixelcake-mapping-ba7f901…` | 3.05 MB | 3.05 MB |
-| `lint-report-ba7f901…` | 0.04 MB | 0.04 MB |
+| `android.yml` | push `main` / `v*` tag / 指向 main 的 PR / 手动 | 5 job：`build`（assembleDebug + 单测）→ `lint` → `check-signing` → `release`（签名包）→ `publish`（仅 tag，发 GitHub Release） |
+| `emulator-audit.yml` | push `emulator-audit` | 构建 → 启 API 36 模拟器 → `scripts/emulator_audit_drive.py` 全链路走查 → 截图 / dump / logcat 提交回分支，并上传 `pixelcake-debug-<sha>` 工件（真机验证用） |
 
-> CI 上传的 `pixelcake-release-*.apk`（23.11 MB）是打包产物；
-> Release 页对外分发的 `pixelcake-v0.9.6-release.apk`（31.82 MB）由 publish job 再做处理。
-> 真机调试建议直接装 Release 页那一个。
+**走查分支的纪律**：`emulator-audit` 只存放「代码 + 走查证据」，**不发布**。证据由 CI 机器人以
+`ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支。
 
-### 2.2 本轮代码范围
-
-`ba7f901` 全量提交 27 个文件（**+2715 / −1083**），新增 `docs/UI3.1.html`：
-
-- 首页 / 编辑器 / 相机 / 设置逐屏按 UI 3.1 布局与层级修订稿重做；
-- `ParamSlider` / `GlassCard` 重做，`CameraPanel` / `HomeScreen` 大面积重写；
-- `MainActivity` 导入、恢复、缩略图重推导链路整理；
-- `Histogram` / `FaceDetectionPostProcess` / `AutoEnhance` 修剪冗余逻辑，对应单测同步调整。
+> ?? 拿真机调试包**不要**手动触发 `android.yml`：它的失败分支写死 `git push origin HEAD:main`，
+> 在非 main 分支上触发、一旦失败会把日志提交推上 main。用 `emulator-audit` 的 debug 工件。
 
 ---
 
 ## 3. 推送前静态闸门（本地无编译器）
 
-本轮改动大、且含从未编译过的新文件，推送前跑了四道闸门：
+本机不装 Android 环境，CI 是唯一编译器。推送前跑本地闸门只为**减少红轮**，不能替代 CI：
 
-| 闸门 | 结果 |
-|---|---|
-| 缺 import（Compose 扩展 / 手势家族） | 22 个文件，**0** 疑似 |
-| 资源引用完整性（`@drawable/` / `@mipmap/`） | 16 个 xml，全部可解析（11 个已定义资源） |
-| 括号 / 字符串配平（状态机） | 22 个 Kotlin 文件，全部配平 |
-| 局部变量前向引用 | 12 处告警，**逐条复核全部为误报** |
+| 闸门 | 作用 | 判绿条件 |
+|---|---|---|
+| `.workbuddy/tools/kotlin_gates.py` | 括号配平 / import / 调用点元数 / CE 静态扫描 | `selftest PASS` 且 `unbalanced` `import_issues` `arity_issues` `ce_issues` 全 0 |
+| tree-sitter 语法解析 | 全量 `.kt` 语法树是否闭合 | `files_with_syntax_errors=0` |
+| 跨包引用核对 | 用到项目类却没 import | `missing=0` |
+| 库符号 import 反查 | 用了 Compose 扩展 / 顶层函数却没 import | 候选数人工判断 |
 
-12 处误报的三种形态（复核记录，便于下次快速判定）：
-
-1. **lambda 参数**：`MainActivity` 的 `uri` / `q` / `rect` / `record`，`CameraPanel` 的 `s` / `photo`
-   —— 闸门按「最近的 `fun`」分组，不认 lambda 形参。
-2. **具名实参**：`copy(shadows = b)`、`ParamScopeBar(current = scope)`、
-   `TetherProcessor(log = …)`、`.apply { name = "…" }` —— 那是参数名，不是变量引用。
-3. **不同声明域同名**：`mlCacheKey(uri, …, epoch)` 的参数 vs 数据类的 `epoch` 属性。
-
-> 闸门只是「减少红灯」的辅助，不能替代 CI。本轮零红轮说明这轮静态检查与 CI 判据对齐了。
+运行细节与脚本位置见 `ENGINEERING_NOTES.md` §1.3 / §1.6。
 
 ---
 
-## 4. 发版状态（四者一致）
+## 4. 发版一致性（四者必须同时改）
 
-| 项 | 当前值 |
-|---|---|
-| `app/build.gradle.kts` | `versionCode = 34` / `versionName = "0.9.6"` |
-| git tag | **`v0.9.6`** @ `ba7f901`（annotated）；`git describe` = `v0.9.6` |
-| `AboutSheet` | 读 `BuildConfig` ⇒ 显示 `v0.9.6 (34)`，无硬编码版本 |
-| 本文件 | 已更新到 v0.9.6 / code 34 |
+`app/build.gradle.kts`（`versionCode` / `versionName`）→ git tag → `AboutSheet` 显示 → 本文件「当前状态」表。
+发版两步走与 run 数规律见 `ENGINEERING_NOTES.md` §5.4。
 
-四者一致，发版闭环完成。
-
-> ⚠️ **已推送的 tag 不可删除、不可移动。** 后续若发现发错版本，只能发下一个号（v0.9.7）。
+> ?? **已推送的 tag 不可删除、不可移动。** 发错版本只能发下一个号。
 
 ---
 
 ## 5. 网络与工具链记录
 
-本轮 `api.github.com` 出现过**按域名**的抽样阻断：直连代理 `CONNECT api.github.com:443`
-稳定 502（3/3，约 2.1s），但同一域名 `--resolve` 钉到具体 IP 后 3 个 IP 全部 200。
-`github.com` 同期正常 200 ⇒ 不是整体断网，也不是 IP 层阻断。
+`api.github.com` 出现过**按域名**的抽样阻断：直连代理稳定 502，同一域名 `--resolve` 钉到具体 IP 后正常。
 
-处理：CI 查询脚本的 API 层改为 `curl -k --resolve api.github.com:443:<ip>`，
-在 `140.82.112.6` / `140.82.121.6` / `20.205.243.168` / `140.82.114.6` / `20.27.177.118` 间自动轮换。
-PAT 写在 curl 的 header 临时文件里（`-H @file`），不进命令行参数、不入库。
-
-git push 仍走 HTTPS + IP 钉扎（`ssh.github.com:443` 与 `github.com:22` 均不可用），
-本轮两个 push（main 与 tag）均一次成功。
+- CI 查询走 `curl -k --resolve api.github.com:443:<ip>`，在
+  `140.82.112.6` / `140.82.121.6` / `20.205.243.168` / `140.82.114.6` / `20.27.177.118` 间轮换。
+- PAT 只写进 curl 的 header 临时文件（`-H @file`），**不进命令行参数、不入库**。
+- `git push` 走 HTTPS；`ssh.github.com:443` 与 `github.com:22` 在本机不可用。
 
 ---
 
-## 6. 历史回归表
+## 6. 连着红怎么读
 
-| 版本 | 关键 run | 轮数 | 备注 |
-|---|---|---|---|
-| v0.4.2 | 36663981140 | — | |
-| v0.4.3 | 36814801731 | — | |
-| v0.4.4 | 37193562293 | — | |
-| v0.4.5 | 37204595671 | 4 | main 连红三轮 |
-| v0.4.6 | 37443544216 | 3 | 局部变量前向引用被解析成同名类型 |
-| v0.4.7 | — | 6 | 引入从未编译过的新文件 |
-| v0.5.0 | 40190769073 | 4 | main 连红两轮 |
-| v0.5.1 | 41081158258 | 2 | 零红轮 |
-| v0.6.0 ~ v0.6.6 | 见各 tag 提交 | — | v0.6.6 = 用户预设库 |
-| v0.7.0 | 42490180023（tag） | 9 | 8 红 → 绿 → tag 5 绿（当时 338 单测） |
-| v0.7.1 | 43604114311 | 2 | 单测断言写错（实现正确）→ 绿 |
-| v0.9.0 ~ v0.9.5 | 见各 tag 提交 | — | v0.9.5 = 连机会话图库化（code 33） |
-| **`v0.9.6`（本轮）** | **47627586520（tag）** | **3**（含 docs） | **零红轮**，tag 5 job 全绿，383 单测 |
+判据见 `ENGINEERING_NOTES.md` §5.7（「真编译错 vs infra 抖动」、`Unresolved reference` 的连带误导、
+前向引用的两种报错、新文件首轮必红的规律）。这里只留一句：
+
+**只信 job 级结论 + 新鲜日志。** 树里的 `assemble-debug.log` / `lint-debug.log` 是**历史证据**，
+后续 run 不会更新它们 —— 拿旧日志对行号必然得出与当代码不符的结论。
 
 ---
 
 ## 7. 遗留（需真机 / 视觉 / 立项）
 
-- **UI 3.1 真机逐屏验收**：本轮只保证编译 / Lint / 单测通过，**未装机、未做视觉验收**。
-- 既有待验收清单见 `DEV_PLAN.md` §10：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版 /
-  人脸锚点 / A7C2 直连 / 预览↔导出一致性 / 锐化顺序 / 缩放手势等。
+- **相机直连真机验证**：USB 握手、取景帧率、遥控快门、拔线重连（`ENGINEERING_NOTES.md` §31.6）。
+- **UI 3.1 逐屏真机视觉验收**：CI 只保证编译 / Lint / 单测 / 走查断言，不等于视觉验收。
+- 其余待验收项见 `DEV_PLAN.md` §10（唯一权威清单）。
 - **M-2/T5** release 变体真机性能基线；TalkBack 走查。
-- **`ObjectMasks.scopeAt` / `previewGestures(onPick)` 已入库但未接线**：
-  调用点没传 `onPick`，功能是惰性的；接线时 `pointerInput` 的 key 里没有 `onPick`，
-  直接捕获会拿到首次组合的旧值，需配 `rememberUpdatedState`。
-
----
-
-*本报告 run 数据来自本轮实际查询（2026-12-06）；产物大小取自 GitHub API；未装机、未做视觉验收。*

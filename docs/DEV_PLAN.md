@@ -8,22 +8,16 @@ replaces: [PLAN.md, FEASIBILITY_REPORT.md, P1_MVP_DESIGN.md, PLAN_REVIEW.md]
 description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划：项目介绍、功能矩阵、核心原理、技术路线、代码架构（当前真实模块树）、设备要求、交付调试与风险、文档索引。历史设计（阶段稿 / UI2.0 备选稿 / 外部审计快照）已移至本地 docs/archive/（不入库），原件可 git show 取回。
 ---
 
-# 像素蛋糕 App — 开发计划（v3.1）
+# 像素蛋糕 App — 开发计划（v3.2）
 
 > **本文是本项目唯一有效的开发计划**，已合并此前的 `PLAN.md` / `FEASIBILITY_REPORT.md` / `P1_MVP_DESIGN.md` / `PLAN_REVIEW.md`。
 > **文档政策（2026-11-07）**：`docs/` 只保留**当前技术路线与设计**；被取代 / 阶段性 / 快照性质的
 > 文档一律移入本地 `docs/archive/`（`.gitignore` 屏蔽、不入库）——含阶段设计存档
 > `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24` / `R01~R10` / `D01~D10` 的溯源处，取回命令见
 > `docs/archive/README.md`）、`UI2.0.html` 备选稿、两份外部审计报告（整改结论已沉淀进
-> `ENGINEERING_NOTES.md` §13）。
-> v3.1 相对 v3.0 的关键变更：
-> 1. **进度更新到 v0.9.6**：UI 3.0「Aperture」全量改版（v0.6.2）→ 外部审计整改（v0.6.3~v0.6.4）
->    → 审计剩余项清账（v0.6.5）→ 用户预设库（v0.6.6）→ 导航层 / 模型中心 / 预设分享（v0.7.0）
->    → Q5 手动旋转（v0.7.1）→ 自由裁剪（v0.8.0）→ 3D cube LUT 电影感调色（v0.9.0）
->    → 连机会话图库化（v0.9.5）→ UI 3.1 全量落地（v0.9.6）。逐版本明细见根 `README.md` 的版本历史表；
->    工程台账见 `ENGINEERING_NOTES.md` §13~§30。
-> 2. **§5.2 代码架构树改为当前真实模块**（v3.0 的「规划未建」占位已全部兑付或删除）。
-> 3. **§9 文档索引只列现行文档**；历史文档的溯源方式集中在 `docs/archive/README.md`。
+> `ENGINEERING_NOTES.md` §2 / §3 的现行纪律，逐批台账见其 §7 顶部说明）。
+> **本稿（v3.2，2026-12-12）的修订范围**：进度只写「当前状态 + 在途」，不写逐版本链条；
+> 代码架构树改为当前真实模块；文档索引只列现行文档。逐版本内容在 `README.md` 版本历史表与各 tag。
 >
 > v3.0 保留的关键决策（仍然生效）：
 > 1. **ARW 修图必须走全量 RAW**（LibRaw 真解马赛克），内嵌预览**只用于打开/快速预览**，不作为修图数据源。
@@ -32,32 +26,25 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ---
 
-## 0. 当前进度（2026-12-06 核对 · 代码基线 HEAD `0352079` @ 2026-11-29）
+## 0. 当前进度
 
-> **代码已到 `v0.9.6`**（`app/build.gradle.kts`：`versionCode = 34` / `versionName = "0.9.6"`；
-> `v0.1.0` → `v0.9.6` tag 齐全，5 个 CI job 含 `Publish GitHub Release`）。
-> 按 `ENGINEERING_NOTES.md` §5.2「发版四者必须同时改」，本轮 `build.gradle.kts`（34 / 0.9.6）、
-> git tag（`v0.9.6` @ `ba7f901`）、`AboutSheet`（读 `BuildConfig`，无硬编码版本）、
-> `docs/Github_CI.md`（已覆盖重写为 v0.9.6 两轮全绿报告）**四者已对齐**。
-> main 轮 `47626866890` 与 tag 轮 `47627586520` 均全绿，零红轮，383 单测通过。
-> 逐版本明细见根 `README.md` 的版本历史表；v0.9.4 / v0.9.5 的工程台账见 `ENGINEERING_NOTES.md` §29 / §30。
+> **已发布**：`v0.9.6`（`versionCode 34`，tag @ `ba7f901`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
-> **在途（未发版、未合入 main，2026-12-12）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门，
-> 传输层加固），分支 `camera-liveview`，走查分支两轮 CI 全绿。**真机 USB 链路尚未验证**。
-> 台账见 `ENGINEERING_NOTES.md` §31。发版时按 §5.2「发版四者同时改」抬版本号。
+> **在途（未发版、未合入 main）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门 + 传输层加固），
+> 分支 `camera-liveview`；走查分支 `emulator-audit` 多轮 CI 全绿。**真机 USB 链路尚未验证** —— 见
+> `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
-> | M0a / M0b / P1a / P1b / P1+ / P2 | ✅ | 全部落地（P1a 最小链路 → P1b LibRaw 全量 + 人像算子 → P1+ LiteRT 双模型 → P2 USB PTP 直连与批量）。真机验收持续进行，清单见 §10 |
-> | 调色批次 1~5 | ✅ | 参数体系 **81 项** + 对象作用域图层（8 作用域）。设计见 `TONING_DESIGN.md` / `OBJECT_TONE_DESIGN.md` |
-> | **UI 3.0「Aperture」** | ✅（v0.6.2） | **One-Surface** 全屏画布 / 双通道调节 / 点哪修哪 / 强度环 / 自动增强 / 历史丝带 / 分割对比 / 导出回执 / 曲线本体 / 系留出片 v2 / 暖石墨琥珀主题 / 自适应图标。设计见 `UI3.0.html`（唯一真值） |
-> | **Q5 手动旋转** | ✅（v0.7.1） | 顶栏旋转按钮（90° 步进）；会话级旋转从无损原图重推导（零累积损失）；预览/对比/ML/缩略图全链路同转；导出端烘焙（sRGB 解码预旋转；RAW 输出后旋转 + RotatedMask 装饰器 + 锚点逆映射）；旋转进撤销栈；16-bit 线性纯下标重排 |
-> | **导航层 + 模型中心 + 预设分享** | ✅（v0.7.0） | T2 完整形态（sealed AppScreen + NavStack 可测栈；编辑器内再导图 replaceTop 防栈叠层）；**模型中心页**（UI3.0 §N 只读诊断：分割/人脸模型状态、加速器、OOM、缓存，设置→高级进入）；**预设导入/导出**（SAF 导入 + FileProvider 分享，id 冲突自动重生成）|
-> | **用户预设库** | ✅（v0.6.6） | 另存当前调法为自定义预设（整图参数 + 人像精修；瑕疵描迹按语义不入预设）；编辑器「预设 → 我的」应用/强度环/管理删除；**相机批量与系留默认参数复用**；JSON 持久化（原子写 + 坏文件留证 + 9 断言单测）。T1 序列化解锁的首个功能 |
-> | **审计剩余项清账** | ✅（v0.6.5） | hy4 阶段 2/3 全量落定：E1 属性码/datatype、A4-A7、D1-D5、B1/B2/B4、M-3/M-4、U2/U3/U6、T2 BackHandler+生命周期可测化、**T3 横屏最小可用**、**T4 无障碍语义**、TetherProcessor 可测化（K1/K2/K3 回归测试）、CE 静态闸门；Q1/Q2/Q3/Q6 决策落地。台账见 `ENGINEERING_NOTES.md` §14 |
-> | **外部审计整改** | ✅（v0.6.3~v0.6.4） | 双模型审计（qwen3.8 + hy4）→ 3 个 P0（系留 ARW 必失败 / EXIF 层缺失 / 陈旧直方图）+ P1 批次（导出可取消 / 直方图进锁按带 / 系留基线播种 / 空作用域禁用 / 滤镜强度空转 / 悬空缓存路径 / Hint 矛盾）+ **T1 参数栈 JSON 序列化**。台账见 `ENGINEERING_NOTES.md` §13；判级以 hy4 报告为权威（已归档） |
-> | P3 | 🔜 | NAS Docker 化 Rust 引擎 —— 未启动 |
-> | 端侧模型 P6/P7 | 🔜 | 见 `ONDEVICE_MODEL_PLAN.md`（M1 交互分割 / M2 关键点 / M4 超分 / M5 深度…） |
+> | M0a / M0b / P1a / P1b / P1+ | 已完成 | 最小编辑链路 → LibRaw 全量 RAW + 人像算子 → LiteRT 端侧双模型 |
+> | P2 相机直连 | 传输与批量已完成，**真机待验** | USB PTP 传输 / 批量预设 / 全屏取景页（§31） |
+> | 调色批次 1~5 | 已完成 | 参数体系 81 项 + 对象作用域图层（8 作用域），见 `TONING_DESIGN.md` / `OBJECT_TONE_DESIGN.md` |
+> | UI 3.0 / 3.1 | 已完成 | 设计真值 `UI3.1.html`；真机逐屏视觉验收仍在进行 |
+> | P3 NAS 后台引擎 | 未启动 | Docker 化 Rust 引擎 + 任务队列 |
+> | 端侧模型 P6/P7 | 规划中 | 见 `ONDEVICE_MODEL_PLAN.md` |
+
+> 逐版本「改了什么」看 `README.md` 版本历史表；逐批工程台账已归档（`ENGINEERING_NOTES.md` §7 顶部）。
 
 > LibRaw master API 注意（仍然生效）：`dcraw_make_mem_image()` 的返回产物必须用 `LibRaw::dcraw_clear_mem()` 释放，`free_image()` 只释放内部 `imgdata.image`、二者不可混用；Kotlin `val version` 与 native `getVersion()` JVM 签名冲突，已改名 `librawVersion`。
 
@@ -352,7 +339,6 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 ## 7. 交付与调试
 
 - **CI**：强化 `android.yml` —— **unit tests 必过**（`testDebugUnitTest`）+ **Android Lint 拦门**（`lintDebug`，去掉 `continue-on-error`）；`assembleRelease` 签名（`KEYSTORE_BASE64` secret）；compileSdk/targetSdk 36。ktlint/detekt 待本地验证后引入（当前未启用，避免无本地构建下盲开导致 CI 误红）。
-- **本批次（2026-09-10 复审）已落地**：① **F04** 回归修复——`ArwContainer.previewJpegRange` 主 IFD 链不再因 SubIFD 与 next 指向同一偏移而提前退出，能取到挂在链尾的全分辨率预览（7008×4672）；单测 `previewChain_picksLargest` 通过。② **F03 ①** 代理预览走 LibRaw `half_size=1 + user_qual=0` 快速解（`openLinear(halfSize=true)`），解码量约 1/4；导出母版仍全质量。③ **F08** 协作取消修复——`collectLatest` 内取 `currentCoroutineContext().job`，渲染器在分带边界真正退出（此前 `{!isActive}` 恒 false）。④ **4.3** 导出取消标志改 `AtomicBoolean`（原 `mutableStateOf` 跨线程读无语义保证）。⑤ **4.4.1** 删 `HomeScreen` 未使用导入（`AnimatedVisibility`/`ContextCompat`）。*未做*：F03 ② 两段式渐进占位交付（架构改动，留待单独批次）。
 - **通知（条件化）**：签名 APK 一律作 workflow artifact（保留 90 天）+ 构建摘要通知；**仅当配置了 `FIREBASE_APP_ID` 等 secret 才额外走 Firebase App Distribution**（自动邮件 + 一键安装）。首包不依赖外部账号配置。
 - **调试日志模块**（`diag/DebugLog.kt`，必须与首包同时就位）：
   - 落盘 `files/debug/log_<session>.txt`（环形，单文件 ~2MB 滚动）；
@@ -414,15 +400,15 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
   A7C2 直连（P2）/ 批次 3 预览↔导出一致性 / 批次 4 锐化必须晚于磨皮 /
-  批次 5 的 6 条 / 预览缩放手势 / UI3.0 逐屏（`UI_DESIGN.md` §11 **2026-11-01 历史快照**的已知偏离）；
-  **v0.6.4 新增（hy4 整改判据，`ENGINEERING_NOTES.md` §13.1）**：
+  批次 5 的 6 条 / 预览缩放手势 / UI3.0 逐屏（`UI_DESIGN.md` §10 已知偏离）；
+  **v0.6.4 新增（hy4 整改判据）**：
   `Orientation=6` 竖拍片进 App 是正的、导出也是正的（同名 ARW/JPEG 方向一致）/
   导出中点取消后相册**没有**该文件 / 卡上有旧片时打开系留**不产生任何下载** /
   混有目录对象时轮询仍能推进 / 拖滑块时直方图与画面同代、GC 抖动消失 /
   图里没有的对象作用域 chip 呈禁用态。
-  **v0.7.0 新增（`ENGINEERING_NOTES.md` §16）**：系统返回键 = 安全退出编辑器（BackHandler）/
+  **v0.7.0 新增**：系统返回键 = 安全退出编辑器（BackHandler）/
   编辑器内再次导图不叠栈 / 模型中心页能读到加速器与 OOM 计数 / 预设导入后 id 冲突重生成。
-  **v0.7.1 新增（`ENGINEERING_NOTES.md` §17）**：旋转 4 次回到原图（零累积损失）/
+  **v0.7.1 新增**：旋转 4 次回到原图（零累积损失）/
   `Orientation=6` 与手动旋转叠加结果正确 / 旋转后画笔描迹与人脸锚点仍落在原位 /
   RAW 导出旋转后 16-bit 线性无精度损失 / **release 变体跑一次性能基线**（M-2/T5 仍未闭环）。
 - **未启动**：P3（NAS Docker 化 Rust 引擎）；端侧模型 P6/P7（`ONDEVICE_MODEL_PLAN.md`）。
