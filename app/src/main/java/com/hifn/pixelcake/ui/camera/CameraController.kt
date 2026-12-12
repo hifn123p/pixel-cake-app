@@ -1,7 +1,10 @@
 package com.hifn.pixelcake.ui.camera
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -175,6 +178,9 @@ class CameraController(
     private var capturedSeen = false
     private var shotPending = false
 
+    /** 当前会话所在的 USB 设备名（演示模式为 null）—— 插拔广播据此比对「动的是不是相机」。 */
+    private var sessionDevice: String? = null
+
     /** 出片预设：与设置页「相机直连 → 默认修图参数」是**同一个键**。 */
     var presetId: String
         get() = settings.cameraDefaultPresetId
@@ -207,7 +213,14 @@ class CameraController(
 
     // ———————————————— 连接 ————————————————
 
-    fun scan() {
+    /**
+     * 扫描 USB 设备（相机页首扫 / 「重新检测」/ 插拔广播共用）。
+     *
+     * [autoConnect] 且场上有一台**已经拿到 USB 授权**的 Sony 机身时直接连接 ——
+     * 「打开相机页 → 取景」不再需要点一下「连接相机」。授权弹窗必须由用户的显式动作触发，
+     * 所以还没授权时只把设备选中，留给用户点（那一下会弹授权框）。
+     */
+    fun scan(autoConnect: Boolean = false) {
         val list = UsbCameraScanner.scan(context)
         devices = list
         scanned = true
@@ -215,7 +228,7 @@ class CameraController(
             selectedDevice = list.firstOrNull { CameraProbe.isSonyCamera(it) }?.deviceName
                 ?: list.firstOrNull()?.deviceName
         }
-        DebugLog.i(DebugLog.TAG_CAMERA, "usb scan", mapOf("count" to list.size))
+        DebugLog.i(DebugLog.TAG_CAMERA, "usb scan", mapOf("count" to list.size, "auto" to autoConnect))
         for (d in list) {
             DebugLog.i(
                 DebugLog.TAG_CAMERA, "usb device",
@@ -227,28 +240,70 @@ class CameraController(
                 )
             )
         }
+        if (autoConnect && gateway == null) {
+            val target = list.firstOrNull { CameraProbe.isSonyCamera(it) }?.deviceName ?: return
+            if (hasUsbPermission(target)) connect(target)
+        }
     }
 
-    /** 系统报「USB 设备接入」：刷新列表；是 Sony 机身且当前没有会话就直接连。 */
-    fun onUsbAttached() {
+    private fun hasUsbPermission(deviceName: String): Boolean {
+        val device = UsbCameraScanner.find(context, deviceName) ?: return false
+        val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return false
+        return manager.hasPermission(device)
+    }
+
+    /** 插拔广播里「动的那一台」（[UsbManager.EXTRA_DEVICE]）；系统偶尔不带，返回 null。 */
+    private fun Intent?.usbDevice(): UsbDevice? =
+        this?.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+
+    /**
+     * 系统报「USB 设备接入」：刷新列表；来的是 Sony 机身且当前没有会话就直接连（插线即用）。
+     * 这里有权限就直接连、没权限就弹授权框 —— 用户刚把线插上，弹框是他预期内的下一步。
+     *
+     * 广播自带「刚插上的那一台」：不是 Sony 机身（U 盘 / 扩展坞）就只刷新列表，
+     * 不替用户发起连接 —— 那一下可能毫无来由地弹出相机的授权框。
+     */
+    fun onUsbAttached(intent: Intent?) {
         scan()
-        val g = gateway
-        if (g == null && !connecting) {
-            val target = devices.firstOrNull { CameraProbe.isSonyCamera(it) }?.deviceName
-            if (target != null) {
-                selectedDevice = target
-                connect(target)
-            }
-        }
+        if (gateway != null || connecting) return
+        val arrived = intent.usbDevice()
+        val target = when {
+            arrived == null -> devices.firstOrNull { CameraProbe.isSonyCamera(it) }?.deviceName
+            arrived.vendorId != CameraProbe.SONY_VENDOR_ID -> null
+            // 用广播里那台的名字：[connect] 按名字回查设备对象，不必等列表刷新
+            else -> arrived.deviceName
+        } ?: return
+        selectedDevice = target
+        connect(target)
     }
 
-    fun onUsbDetached() {
+    /**
+     * 系统报「USB 设备拔出」：会话已经死了，当场关掉并回到连接页。
+     *
+     * 不关的后果是「拔了重插连不上」：重插时 [onUsbAttached] 看到「还有会话」直接跳过，
+     * 用户得先点「断开」再点「连接相机」，而屏幕上没有任何提示叫他这么做。
+     *
+     * 广播自带「被拔的那一台」：与当前会话不是同一台（扩展坞上的别的设备）就只刷新列表。
+     * 批量出片进行中不打断（取消只在文件边界生效），批量收场时再关（见 [exportSelected]）。
+     */
+    fun onUsbDetached(intent: Intent?) {
         val g = gateway
-        if (g != null && !g.simulated) {
-            linkLost = true
-            appendDiag("系统报 USB 设备拔出")
-            DebugLog.w(DebugLog.TAG_CAMERA, "usb device detached")
+        if (g != null && g.simulated) return
+        // 没会话时也要刷新：连接页上的设备列表不该还列着已经拔掉的机身
+        scan()
+        if (g == null) return
+        val gone = intent.usbDevice()
+        val mine = sessionDevice
+        if (gone != null && mine != null && gone.deviceName != mine) return
+        linkLost = true
+        appendDiag("系统报 USB 设备拔出")
+        DebugLog.w(DebugLog.TAG_CAMERA, "usb device detached")
+        if (batchRunning) {
+            notice = "相机已拔出，剩余照片将出片失败"
+            return
         }
+        notice = "相机已断开，重新插上会自动重连"
+        disconnect()
     }
 
     fun connect(deviceName: String) {
@@ -278,7 +333,10 @@ class CameraController(
                             mapOf("reason" to opened.reason)
                         )
                     }
-                    is CameraSessionResult.Ok -> adopt(RealCameraGateway(context, opened.session))
+                    is CameraSessionResult.Ok -> {
+                        sessionDevice = deviceName
+                        adopt(RealCameraGateway(context, opened.session))
+                    }
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -296,6 +354,7 @@ class CameraController(
 
     /** 演示模式：不接相机，画面由程序生成（只在 debug 构建露出入口）。 */
     fun connectDemo() {
+        sessionDevice = null
         adopt(SimCameraGateway(context))
         appendDiag("演示模式：未连接相机，画面与照片均为程序生成")
     }
@@ -356,6 +415,7 @@ class CameraController(
         val g = gateway
         if (g == null || batchRunning) return
         gateway = null
+        sessionDevice = null
         liveFrame = null
         liveStatus = LiveStatus.Paused
         scope.launch {
@@ -380,6 +440,7 @@ class CameraController(
     fun shutdown() {
         val g = gateway ?: return
         gateway = null
+        sessionDevice = null
         Thread {
             try {
                 runBlocking { g.close() }
@@ -716,6 +777,8 @@ class CameraController(
                 progressText = null
                 busy = false
                 batchRunning = false
+                // 批量途中拔了线：拔出时不打断批量（见 [onUsbDetached]），收场后补上这一刀
+                if (linkLost && gateway === g && !g.simulated) disconnect()
             }
         }
     }

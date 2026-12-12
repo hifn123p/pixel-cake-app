@@ -531,10 +531,14 @@ try:
     time.sleep(1.5)
     root, t = dump("K2_camera_panel")
     shot("41b_camera_panel")
-    camera_opened = "未检测到相机" in (t or "") or "相机直连" in (t or "")
+    # 判定「相机页开了」要看 Tab 条没了：首页上也有「相机直连」胶囊，只按文案判会把
+    # 没打开的首页当成相机页，末尾那一下 back() 就把 App 退出了
+    camera_opened = "未检测到相机" in (t or "") or (
+        "相机直连" in (t or "") and "调色台" not in (t or ""))
+    # 相机页是盖在外壳之上的全屏路由：首页的底部 Tab 条不该再露出来（上一轮截图里它压在相机页上）
     results.append(f"CAMERA CONNECT PANE: open={camera_opened} no-device={'未检测到相机' in (t or '')} "
                    f"demo-entry={'演示模式' in (t or '')} rescan={'重新检测' in (t or '')} "
-                   f"pc-remote-hint={'PC Remote' in (t or '')}")
+                   f"pc-remote-hint={'PC Remote' in (t or '')} home-tabbar-gone={'调色台' not in (t or '')}")
     # 诊断卡默认折叠：展开后应显示「暂无记录」（还没连过）
     tap("text", "连接诊断", "K2_diag_expand", wait=1.2, allow_missing=True)
     root, t = dump("K2_camera_diag")
@@ -552,15 +556,24 @@ try:
         has_frame = bool(find_nodes(root, "content-desc", "取景画面"))
         results.append(f"CAMERA LIVEVIEW: frame-desc={has_frame} live-badge={'LIVE' in (t or '')} "
                        f"battery={'电量 78%' in (t or '')} exposure={'1/125s' in (t or '')} "
-                       f"demo-label={'演示相机' in (t or '')} disconnect-btn={'断开' in (t or '')}")
+                       f"demo-label={'演示相机' in (t or '')} disconnect-btn={'断开' in (t or '')} "
+                       f"home-tabbar-gone={'调色台' not in (t or '')}")
 
         # 遥控快门：演示模式 350ms 回执 → 状态循环取「刚拍的那张」→ 自动出片（演示不写相册）
         tap("content-desc", "遥控快门", "K2_shutter", wait=0.5, allow_missing=True)
         time.sleep(3.0)
         root, t = dump("K2_camera_after_shot")
         shot("43_camera_after_shutter")
+        # 新片要排在缩略图栏**最左**（可视第一位）：LazyRow 按 key 锚定旧的首页项，
+        # 不主动滚回去的话新片会落在视口左侧外面
+        fresh = find_nodes(root, "content-desc", "照片 DSC04836.ARW")
+        old = find_nodes(root, "content-desc", "照片 DSC04834.ARW")
+        fresh_c = bounds_center(fresh[0]) if fresh else None
+        old_c = bounds_center(old[0]) if old else None
+        newest_leftmost = bool(fresh_c and old_c and fresh_c[0] < old_c[0])
         results.append(f"CAMERA SHOT: last-shot-card={'刚拍的' in (t or '')} "
-                       f"exported={'已导出到相册' in (t or '')} new-thumb={'照片 DSC04836.ARW' in (t or '')}")
+                       f"exported={'已导出到相册' in (t or '')} new-thumb={bool(fresh)} "
+                       f"newest-leftmost={newest_leftmost}")
 
         # 选片：点第二张缩略图（第一张是刚拍的新片）→ 吸底操作条变成「批量出片 1 张」
         root, _ = dump("K2_thumb_scan")
@@ -582,9 +595,14 @@ try:
 
         # 批量出片（演示模式走同一条出片链路，只是不写相册）：进度 → 完成提示
         if tap("text", "批量出片 1 张", "K2_batch", wait=0.6, allow_missing=True):
-            time.sleep(0.6)
             shot("45_camera_batch_done", delay=0.2)
-            root, t = dump("K2_camera_batch")
+            # 提示条是淡入的浮层（停留 2.8s）：语义树可能晚半拍才带上它，多 dump 几次
+            t = ""
+            for notice_try in range(4):
+                root, t = dump(f"K2_camera_batch{notice_try}")
+                if "批量完成" in (t or ""):
+                    break
+                time.sleep(0.4)
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
 
         # 下半页：预设 / 自动出片开关 / 会话诊断（取景框与快门在首屏，滚一屏才看得到）

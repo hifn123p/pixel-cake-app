@@ -62,10 +62,10 @@ import java.io.File
  *
  * 清单里声明了 `USB_DEVICE_ATTACHED`（按 Sony 厂商号过滤）：插上相机时系统会拉起 / 唤起本 App。
  * [MainActivity] 在 `onCreate` / `onNewIntent` 里识别这类 Intent 并 [request]，
- * 首页看到票号就打开相机页 —— 用户插上线不用再自己找入口。
+ * 根组合（`AppRoot`）看到票号就 push `AppScreen.Camera` —— 用户插上线不用再自己找入口。
  *
- * 做成全局票据而不是 Intent 透传：相机会话由首页托管，中间隔着主题层与导航层，
- * 逐层传参要改三处签名，而它们对这个信号毫无兴趣。
+ * 做成全局快照状态而不是 Intent 透传：读它的是根组合，而 Intent 只在 Activity 手里，
+ * 两者之间没有现成的参数通道。
  */
 object CameraOpenRequest {
     var ticket by mutableStateOf(0)
@@ -77,7 +77,7 @@ object CameraOpenRequest {
 
     /**
      * 取走一张票：票据仍是 [expected] 那一张时清零并返回 true，否则返回 false。
-     * 「取走即作废」—— 首页每次重新进入组合都会重新读票，不清零就会反复弹出相机页。
+     * 「取走即作废」—— 根组合会因各种原因重组，不清零就会反复弹出相机页。
      */
     fun take(expected: Int): Boolean {
         if (ticket != expected) return false
@@ -98,13 +98,19 @@ fun isDebuggable(context: Context): Boolean =
     (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
 /**
- * 相机直连 —— **全屏覆盖层**（由首页托管，不走导航栈）。
+ * 相机直连 —— **全屏路由** `AppScreen.Camera`（由 `AppRoot` 渲染、盖在 2-Tab 外壳之上）。
  *
  * ## 为什么不是底部 Sheet
  *
  * 取景画面要占住整块屏：Sheet 里塞一个 3:2 的取景框，下面还得挤快门、相册、预设，
  * 结果是每样都看得见、每样都只有一指宽。相机是「插线 → 取景 → 按快门 → 看出片」的
  * 一条完整动线，值得独占一屏。
+ *
+ * ## 为什么挂在根组合而不是首页
+ *
+ * 首页画在外壳的留白内容区里、Tab 条画在它上面：挂在首页里的全屏层会被 Tab 条压住，
+ * 也够不到屏幕底边（走查截图实证）。所以由 `AppRoot` 把它画在外壳之上；首页在下面
+ * 保持组合，返回时不重建。
  *
  * ## 生命周期
  *
@@ -141,10 +147,11 @@ fun CameraScreen(
     val liveWanted = controller.liveWanted
     val tetherOn = controller.tetherOn
 
-    // 打开页面先扫一次 USB：相机已经插着时，「连接」按钮必须立刻可用
-    LaunchedEffect(Unit) { controller.scan() }
+    // 打开页面先扫一次 USB：相机已经插着时「连接」按钮必须立刻可用；
+    // 已经拿到过 USB 授权的 Sony 机身则直接连（见 CameraController.scan）。
+    LaunchedEffect(Unit) { controller.scan(autoConnect = true) }
 
-    // USB 插拔：刷新设备列表 / 自动连接 / 标记断开。
+    // USB 插拔：刷新列表 / 自动连接 / 拔出即关会话。
     // 这两条是系统广播，用 NOT_EXPORTED 即可收到（系统发件人不受导出限制）。
     DisposableEffect(Unit) {
         val filter = IntentFilter().apply {
@@ -154,8 +161,9 @@ fun CameraScreen(
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
                 when (i?.action) {
-                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> controller.onUsbAttached()
-                    UsbManager.ACTION_USB_DEVICE_DETACHED -> controller.onUsbDetached()
+                    // 广播里带的是「动的那一台」：是相机才连 / 才关，别的 USB 设备插拔只刷新列表
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> controller.onUsbAttached(i)
+                    UsbManager.ACTION_USB_DEVICE_DETACHED -> controller.onUsbDetached(i)
                 }
             }
         }
