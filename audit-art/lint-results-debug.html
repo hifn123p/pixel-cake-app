@@ -179,7 +179,7 @@ document.getElementById(id).style.display = 'none';
     <div class="mdl-layout__header-row">
       <span class="mdl-layout-title">Lint Report: 54 warnings and 19 hints</span>
       <div class="mdl-layout-spacer"></div>
-      <nav class="mdl-navigation mdl-layout--large-screen-only">Check performed at Sat Dec 12 03:17:29 UTC 2026 by AGP (8.13.2)</nav>
+      <nav class="mdl-navigation mdl-layout--large-screen-only">Check performed at Sat Dec 12 03:52:52 UTC 2026 by AGP (8.13.2)</nav>
     </div>
   </header>
   <div class="mdl-layout__drawer">
@@ -572,14 +572,14 @@ Dismiss</button>            </div>
               <div class="mdl-card__supporting-text">
 <div class="issue">
 <div class="warningslist">
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt</a>:572</span>: <span class="message">Modifier parameter should be the first optional parameter</span><br /><pre class="errorlines">
-<span class="lineno"> 569 </span>    enabled: Boolean,
-<span class="lineno"> 570 </span>    onClick: () -> Unit,
-<span class="lineno"> 571 </span>    compact: Boolean = <span class="keyword">false</span>,
-<span class="caretline"><span class="lineno"> 572 </span>    <span class="warning">modifier</span>: Modifier = Modifier&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 573 </span>) {
-<span class="lineno"> 574 </span>    <span class="keyword">val</span> interaction = remember { MutableInteractionSource() }
-<span class="lineno"> 575 </span>    <span class="keyword">val</span> base = modifier
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt</a>:548</span>: <span class="message">Modifier parameter should be the first optional parameter</span><br /><pre class="errorlines">
+<span class="lineno"> 545 </span>    enabled: Boolean,
+<span class="lineno"> 546 </span>    onClick: () -> Unit,
+<span class="lineno"> 547 </span>    compact: Boolean = <span class="keyword">false</span>,
+<span class="caretline"><span class="lineno"> 548 </span>    <span class="warning">modifier</span>: Modifier = Modifier&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 549 </span>) {
+<span class="lineno"> 550 </span>    <span class="keyword">val</span> interaction = remember { MutableInteractionSource() }
+<span class="lineno"> 551 </span>    <span class="keyword">val</span> base = modifier
 </pre>
 
 </div>
@@ -680,14 +680,14 @@ Dismiss</button>            </div>
               <div class="mdl-card__supporting-text">
 <div class="issue">
 <div class="warningslist">
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:2078</span>: <span class="message">Unnecessary; <code>SDK_INT</code> is always >= 36</span><br /><pre class="errorlines">
-<span class="lineno"> 2075 </span>  <span class="keyword">if</span> (context != <span class="keyword">null</span>) {
-<span class="lineno"> 2076 </span>      <span class="keyword">try</span> {
-<span class="lineno"> 2077 </span>          <span class="keyword">val</span> pm = context.getSystemService(Context.POWER_SERVICE) <span class="keyword">as</span>? android.os.PowerManager
-<span class="caretline"><span class="lineno"> 2078 </span>          <span class="keyword">if</span> (pm != <span class="keyword">null</span> &amp;&amp; <span class="warning">android.os.Build.VERSION.SDK_INT >= <span class="number">31</span></span>) {&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 2079 </span>              snap[<span class="string">"thermalHeadroom"</span>] = <span class="string">"%.2f"</span>.format(pm.getThermalHeadroom(<span class="number">2</span>))
-<span class="lineno"> 2080 </span>          }
-<span class="lineno"> 2081 </span>      } catch (_: Throwable) {
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:2115</span>: <span class="message">Unnecessary; <code>SDK_INT</code> is always >= 36</span><br /><pre class="errorlines">
+<span class="lineno"> 2112 </span>  <span class="keyword">if</span> (context != <span class="keyword">null</span>) {
+<span class="lineno"> 2113 </span>      <span class="keyword">try</span> {
+<span class="lineno"> 2114 </span>          <span class="keyword">val</span> pm = context.getSystemService(Context.POWER_SERVICE) <span class="keyword">as</span>? android.os.PowerManager
+<span class="caretline"><span class="lineno"> 2115 </span>          <span class="keyword">if</span> (pm != <span class="keyword">null</span> &amp;&amp; <span class="warning">android.os.Build.VERSION.SDK_INT >= <span class="number">31</span></span>) {&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 2116 </span>              snap[<span class="string">"thermalHeadroom"</span>] = <span class="string">"%.2f"</span>.format(pm.getThermalHeadroom(<span class="number">2</span>))
+<span class="lineno"> 2117 </span>          }
+<span class="lineno"> 2118 </span>      } catch (_: Throwable) {
 </pre>
 
 <span class="location"><a href="../../src/main/res/mipmap-anydpi-v26">../../src/main/res/mipmap-anydpi-v26</a></span>: <span class="message">This folder configuration (<code>v26</code>) is unnecessary; <code>minSdkVersion</code> is 36.0. Merge all the resources in this folder into <code>mipmap-anydpi</code>.</span><br />
@@ -795,7 +795,7 @@ Dismiss</button>            </div>
 </pre>
 
 <span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/camera/CameraScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/camera/CameraScreen.kt</a>:71</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  68 </span><span class="javadoc"> * 逐层传参要改三处签名，而它们对这个信号毫无兴趣。
+<span class="lineno">  68 </span><span class="javadoc"> * 两者之间没有现成的参数通道。
 </span><span class="lineno">  69 </span><span class="javadoc"> */</span>
 <span class="lineno">  70 </span><span class="keyword">object</span> CameraOpenRequest {
 <span class="caretline"><span class="lineno">  71 </span>    <span class="keyword">var</span> ticket by <span class="warning">mutableStateOf</span>(<span class="number">0</span>)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
@@ -881,52 +881,52 @@ Dismiss</button>            </div>
 <span class="lineno">  646 </span>    <span class="keyword">var</span> deckCollapsed by remember { mutableStateOf(<span class="keyword">false</span>) }
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:203</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  200 </span>    <span class="comment">// 旋转从 pristine 重推导（零累积损失），替换 imported ⇒ 渲染/ML/缩略图/对比全链路</span>
-<span class="lineno">  201 </span>    <span class="comment">// 经 `LaunchedEffect(imported)` 自动重启 —— 不需要任何消费者感知旋转。</span>
-<span class="lineno">  202 </span>    <span class="keyword">var</span> pristineDecoded by remember { mutableStateOf&lt;DecodedImage?>(<span class="keyword">null</span>) }
-<span class="caretline"><span class="lineno">  203 </span>    <span class="keyword">var</span> rotationQuarterTurns by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  204 </span>    <span class="comment">// v0.8.0 自由裁剪：矩形在 **pristine（未旋转）空间**（与旋转解耦：转图不动裁剪框）。</span>
-<span class="lineno">  205 </span>    <span class="comment">// 预览/导出全部经会话几何重推导自动一致；null = 未裁剪。</span>
-<span class="lineno">  206 </span>    <span class="keyword">var</span> cropRect by remember { mutableStateOf&lt;CropRect?>(<span class="keyword">null</span>) }
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:220</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
+<span class="lineno">  217 </span>    <span class="comment">// 旋转从 pristine 重推导（零累积损失），替换 imported ⇒ 渲染/ML/缩略图/对比全链路</span>
+<span class="lineno">  218 </span>    <span class="comment">// 经 `LaunchedEffect(imported)` 自动重启 —— 不需要任何消费者感知旋转。</span>
+<span class="lineno">  219 </span>    <span class="keyword">var</span> pristineDecoded by remember { mutableStateOf&lt;DecodedImage?>(<span class="keyword">null</span>) }
+<span class="caretline"><span class="lineno">  220 </span>    <span class="keyword">var</span> rotationQuarterTurns by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  221 </span>    <span class="comment">// v0.8.0 自由裁剪：矩形在 **pristine（未旋转）空间**（与旋转解耦：转图不动裁剪框）。</span>
+<span class="lineno">  222 </span>    <span class="comment">// 预览/导出全部经会话几何重推导自动一致；null = 未裁剪。</span>
+<span class="lineno">  223 </span>    <span class="keyword">var</span> cropRect by remember { mutableStateOf&lt;CropRect?>(<span class="keyword">null</span>) }
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:211</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  208 </span>    <span class="keyword">val</span> history = remember { EditHistory() }
-<span class="lineno">  209 </span>    <span class="comment">// v0.7.3（审计 P3-5）：历史变更的可观察计数 —— 撤销/重做结构等值时 params 等不变化，</span>
-<span class="lineno">  210 </span>    <span class="comment">// 无它则持久化位置与丝带都会停留在旧值。所有历史入口都推进它。</span>
-<span class="caretline"><span class="lineno">  211 </span>    <span class="keyword">var</span> historyRev by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  212 </span>    <span class="keyword">var</span> params by remember { mutableStateOf(EditParams()) }
-<span class="lineno">  213 </span>    <span class="comment">// 对象作用域图层（批次 5，`docs/OBJECT_TONE_DESIGN.md` §4）：每作用域至多一层，</span>
-<span class="lineno">  214 </span>    <span class="comment">// 唯一性由 `upsert` / `without` 保证。与 `params` / `retouch` **并列** ——</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:228</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
+<span class="lineno">  225 </span>    <span class="keyword">val</span> history = remember { EditHistory() }
+<span class="lineno">  226 </span>    <span class="comment">// v0.7.3（审计 P3-5）：历史变更的可观察计数 —— 撤销/重做结构等值时 params 等不变化，</span>
+<span class="lineno">  227 </span>    <span class="comment">// 无它则持久化位置与丝带都会停留在旧值。所有历史入口都推进它。</span>
+<span class="caretline"><span class="lineno">  228 </span>    <span class="keyword">var</span> historyRev by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  229 </span>    <span class="keyword">var</span> params by remember { mutableStateOf(EditParams()) }
+<span class="lineno">  230 </span>    <span class="comment">// 对象作用域图层（批次 5，`docs/OBJECT_TONE_DESIGN.md` §4）：每作用域至多一层，</span>
+<span class="lineno">  231 </span>    <span class="comment">// 唯一性由 `upsert` / `without` 保证。与 `params` / `retouch` **并列** ——</span></pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:337</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  334 </span>    <span class="keyword">var</span> loading by remember { mutableStateOf(<span class="keyword">false</span>) }
-<span class="lineno">  335 </span>    <span class="keyword">val</span> exportCancelled = remember { AtomicBoolean(<span class="keyword">false</span>) }
-<span class="lineno">  336 </span>    <span class="keyword">val</span> renderMutex = remember { Mutex() }
-<span class="caretline"><span class="lineno">  337 </span>    <span class="keyword">var</span> renderStamp by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  338 </span>
-<span class="lineno">  339 </span>    <span class="comment">// 「按住看原图」的对比基准 = **零编辑渲染图**（不是解码预览图）。</span>
-<span class="lineno">  340 </span>    <span class="comment">// 为什么必须是它、而不是 `src.bitmap`，见 `EditorScreen` 的 compareBase 文档。</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:354</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
+<span class="lineno">  351 </span>    <span class="keyword">var</span> loading by remember { mutableStateOf(<span class="keyword">false</span>) }
+<span class="lineno">  352 </span>    <span class="keyword">val</span> exportCancelled = remember { AtomicBoolean(<span class="keyword">false</span>) }
+<span class="lineno">  353 </span>    <span class="keyword">val</span> renderMutex = remember { Mutex() }
+<span class="caretline"><span class="lineno">  354 </span>    <span class="keyword">var</span> renderStamp by remember { <span class="warning">mutableStateOf</span>(<span class="number">0</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  355 </span>
+<span class="lineno">  356 </span>    <span class="comment">// 「按住看原图」的对比基准 = **零编辑渲染图**（不是解码预览图）。</span>
+<span class="lineno">  357 </span>    <span class="comment">// 为什么必须是它、而不是 `src.bitmap`，见 `EditorScreen` 的 compareBase 文档。</span></pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:365</span>: <span class="message">Prefer <code>mutableFloatStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  362 </span>    <span class="comment">// P1b-4：人像精修状态（tonal 的 EditParams 之外的附加层）</span>
-<span class="lineno">  363 </span>    <span class="keyword">var</span> retouch by remember { mutableStateOf(RetouchState()) }
-<span class="lineno">  364 </span>    <span class="keyword">var</span> retouchTool by remember { mutableStateOf(<span class="string">"none"</span>) }
-<span class="caretline"><span class="lineno">  365 </span>    <span class="keyword">var</span> brushRadius by remember { <span class="warning">mutableStateOf</span>(<span class="number">0.04f</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  366 </span>    <span class="keyword">var</span> brushStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
-<span class="lineno">  367 </span>    <span class="keyword">var</span> inpaintRadius by remember { mutableStateOf(<span class="number">0.01f</span>) }
-<span class="lineno">  368 </span>    <span class="keyword">var</span> inpaintStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:382</span>: <span class="message">Prefer <code>mutableFloatStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
+<span class="lineno">  379 </span>    <span class="comment">// P1b-4：人像精修状态（tonal 的 EditParams 之外的附加层）</span>
+<span class="lineno">  380 </span>    <span class="keyword">var</span> retouch by remember { mutableStateOf(RetouchState()) }
+<span class="lineno">  381 </span>    <span class="keyword">var</span> retouchTool by remember { mutableStateOf(<span class="string">"none"</span>) }
+<span class="caretline"><span class="lineno">  382 </span>    <span class="keyword">var</span> brushRadius by remember { <span class="warning">mutableStateOf</span>(<span class="number">0.04f</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  383 </span>    <span class="keyword">var</span> brushStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
+<span class="lineno">  384 </span>    <span class="keyword">var</span> inpaintRadius by remember { mutableStateOf(<span class="number">0.01f</span>) }
+<span class="lineno">  385 </span>    <span class="keyword">var</span> inpaintStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:367</span>: <span class="message">Prefer <code>mutableFloatStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
-<span class="lineno">  364 </span>    <span class="keyword">var</span> retouchTool by remember { mutableStateOf(<span class="string">"none"</span>) }
-<span class="lineno">  365 </span>    <span class="keyword">var</span> brushRadius by remember { mutableStateOf(<span class="number">0.04f</span>) }
-<span class="lineno">  366 </span>    <span class="keyword">var</span> brushStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
-<span class="caretline"><span class="lineno">  367 </span>    <span class="keyword">var</span> inpaintRadius by remember { <span class="warning">mutableStateOf</span>(<span class="number">0.01f</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  368 </span>    <span class="keyword">var</span> inpaintStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
-<span class="lineno">  369 </span>    <span class="comment">// 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——</span>
-<span class="lineno">  370 </span>    <span class="comment">// 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:384</span>: <span class="message">Prefer <code>mutableFloatStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
+<span class="lineno">  381 </span>    <span class="keyword">var</span> retouchTool by remember { mutableStateOf(<span class="string">"none"</span>) }
+<span class="lineno">  382 </span>    <span class="keyword">var</span> brushRadius by remember { mutableStateOf(<span class="number">0.04f</span>) }
+<span class="lineno">  383 </span>    <span class="keyword">var</span> brushStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
+<span class="caretline"><span class="lineno">  384 </span>    <span class="keyword">var</span> inpaintRadius by remember { <span class="warning">mutableStateOf</span>(<span class="number">0.01f</span>) }&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  385 </span>    <span class="keyword">var</span> inpaintStrokes by remember { mutableStateOf(emptyList&lt;Pair&lt;Float, Float>>()) }
+<span class="lineno">  386 </span>    <span class="comment">// 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——</span>
+<span class="lineno">  387 </span>    <span class="comment">// 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，</span></pre>
 
 <span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/settings/SettingsScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/settings/SettingsScreen.kt</a>:103</span>: <span class="message">Prefer <code>mutableIntStateOf</code> instead of <code>mutableStateOf</code></span><br /><pre class="errorlines">
 <span class="lineno"> 100 </span>    <span class="keyword">var</span> showAbout by remember { mutableStateOf(<span class="keyword">false</span>) }
@@ -1256,61 +1256,61 @@ Dismiss</button>            </div>
 <span class="lineno"> 1086 </span>      <span class="keyword">val</span> data = FloatArray(side * side)
 <span class="lineno"> 1087 </span>      <span class="keyword">var</span> i = <span class="number">0</span></pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt</a>:168</span>: <span class="message">Use the KTX extension function <code>String.toUri</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno"> 165 </span>        sessionThumb = <span class="keyword">if</span> (uri == <span class="keyword">null</span>) {
-<span class="lineno"> 166 </span>            <span class="keyword">null</span>
-<span class="lineno"> 167 </span>        } <span class="keyword">else</span> {
-<span class="caretline"><span class="lineno"> 168 </span>            loadSessionThumb(context, <span class="warning">Uri.parse(uri)</span>)?.asImageBitmap()&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 169 </span>        }
-<span class="lineno"> 170 </span>    }
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt">../../src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt</a>:151</span>: <span class="message">Use the KTX extension function <code>String.toUri</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno"> 148 </span>        sessionThumb = <span class="keyword">if</span> (uri == <span class="keyword">null</span>) {
+<span class="lineno"> 149 </span>            <span class="keyword">null</span>
+<span class="lineno"> 150 </span>        } <span class="keyword">else</span> {
+<span class="caretline"><span class="lineno"> 151 </span>            loadSessionThumb(context, <span class="warning">Uri.parse(uri)</span>)?.asImageBitmap()&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 152 </span>        }
+<span class="lineno"> 153 </span>    }
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:512</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno">  509 </span>                        <span class="comment">// 旧的那块**不手动回收**：它可能刚离开画面、合成器仍持有它，</span>
-<span class="lineno">  510 </span>                        <span class="comment">// 而这个分支一张图最多走一次（约 11MB）—— 丢掉交 GC，</span>
-<span class="lineno">  511 </span>                        <span class="comment">// 与 `src.bitmap` 同一个口径（见 `onBack` 的说明）。</span>
-<span class="caretline"><span class="lineno">  512 </span>                        <span class="warning">Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  513 </span>                    }
-<span class="lineno">  514 </span>                    <span class="comment">// 单帧渲染耗时（诊断用，零风险）：真机上「滑参数卡不卡」需要的是一条**数字**，</span>
-<span class="lineno">  515 </span>                    <span class="comment">// 不是感觉。它跟着这一批走（见 `RenderBatch.ms`），出锁后连同 stamp 一起打点。</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:529</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno">  526 </span>                        <span class="comment">// 旧的那块**不手动回收**：它可能刚离开画面、合成器仍持有它，</span>
+<span class="lineno">  527 </span>                        <span class="comment">// 而这个分支一张图最多走一次（约 11MB）—— 丢掉交 GC，</span>
+<span class="lineno">  528 </span>                        <span class="comment">// 与 `src.bitmap` 同一个口径（见 `onBack` 的说明）。</span>
+<span class="caretline"><span class="lineno">  529 </span>                        <span class="warning">Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  530 </span>                    }
+<span class="lineno">  531 </span>                    <span class="comment">// 单帧渲染耗时（诊断用，零风险）：真机上「滑参数卡不卡」需要的是一条**数字**，</span>
+<span class="lineno">  532 </span>                    <span class="comment">// 不是感觉。它跟着这一批走（见 `RenderBatch.ms`），出锁后连同 stamp 一起打点。</span></pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:976</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno">  973 </span>  <span class="comment">// 直接判 false ⇒ 基线恒为 null ⇒ RAW 静默退回解码占位图（正是要修的缺陷）。</span>
-<span class="lineno">  974 </span>  <span class="keyword">val</span> w = dec.linear?.width ?: dec.bitmap.width
-<span class="lineno">  975 </span>  <span class="keyword">val</span> h = dec.linear?.height ?: dec.bitmap.height
-<span class="caretline"><span class="lineno">  976 </span>  <span class="keyword">val</span> target = <span class="warning">Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno">  977 </span>  <span class="keyword">val</span> cancelled = { rotationEpoch.get() != rotEpoch || imageEpoch.get() != imgEpoch }
-<span class="lineno">  978 </span>  <span class="keyword">val</span> ok = <span class="keyword">if</span> (dec.linear != <span class="keyword">null</span>) {
-<span class="lineno">  979 </span>      EditEngine.renderIntoLinear(target, dec.linear, EditParams(), isCancelled = cancelled)
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:993</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno">  990 </span>  <span class="comment">// 直接判 false ⇒ 基线恒为 null ⇒ RAW 静默退回解码占位图（正是要修的缺陷）。</span>
+<span class="lineno">  991 </span>  <span class="keyword">val</span> w = dec.linear?.width ?: dec.bitmap.width
+<span class="lineno">  992 </span>  <span class="keyword">val</span> h = dec.linear?.height ?: dec.bitmap.height
+<span class="caretline"><span class="lineno">  993 </span>  <span class="keyword">val</span> target = <span class="warning">Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno">  994 </span>  <span class="keyword">val</span> cancelled = { rotationEpoch.get() != rotEpoch || imageEpoch.get() != imgEpoch }
+<span class="lineno">  995 </span>  <span class="keyword">val</span> ok = <span class="keyword">if</span> (dec.linear != <span class="keyword">null</span>) {
+<span class="lineno">  996 </span>      EditEngine.renderIntoLinear(target, dec.linear, EditParams(), isCancelled = cancelled)
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:1139</span>: <span class="message">Use the KTX extension function <code>String.toUri</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno"> 1136 </span>        scope.launch {
-<span class="lineno"> 1137 </span>            loading = <span class="keyword">true</span>
-<span class="lineno"> 1138 </span>            status = EditorStatus(StatusKind.Info, <span class="string">"正在恢复上次的编辑会话…"</span>)
-<span class="caretline"><span class="lineno"> 1139 </span>            <span class="keyword">val</span> uri = <span class="warning">Uri.parse(record.srcUri)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 1140 </span>            <span class="keyword">val</span> dec = <span class="keyword">try</span> {
-<span class="lineno"> 1141 </span>                Decoder.decodeToProxy(context, uri, profile.proxyLongEdge)
-<span class="lineno"> 1142 </span>            } catch (c: CancellationException) {
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:1156</span>: <span class="message">Use the KTX extension function <code>String.toUri</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno"> 1153 </span>        scope.launch {
+<span class="lineno"> 1154 </span>            loading = <span class="keyword">true</span>
+<span class="lineno"> 1155 </span>            status = EditorStatus(StatusKind.Info, <span class="string">"正在恢复上次的编辑会话…"</span>)
+<span class="caretline"><span class="lineno"> 1156 </span>            <span class="keyword">val</span> uri = <span class="warning">Uri.parse(record.srcUri)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 1157 </span>            <span class="keyword">val</span> dec = <span class="keyword">try</span> {
+<span class="lineno"> 1158 </span>                Decoder.decodeToProxy(context, uri, profile.proxyLongEdge)
+<span class="lineno"> 1159 </span>            } catch (c: CancellationException) {
 </pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:1785</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno"> 1782 </span>               <span class="comment">// 所以「建层」必须排在 `renderIntoSrgb` 之前。</span>
-<span class="lineno"> 1783 </span>               <span class="keyword">val</span> fw = fullBase.bitmap.width
-<span class="lineno"> 1784 </span>               <span class="keyword">val</span> fh = fullBase.bitmap.height
-<span class="caretline"><span class="lineno"> 1785 </span>               fullTarget = <span class="warning">Bitmap.createBitmap(</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 1786 </span>                   fw, fh, Bitmap.Config.ARGB_8888
-<span class="lineno"> 1787 </span>               )
-<span class="lineno"> 1788 </span>               <span class="comment">// v0.9.x：回执尺寸 = 实际导出位图尺寸（已含旋转与裁剪）</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:1802</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno"> 1799 </span>               <span class="comment">// 所以「建层」必须排在 `renderIntoSrgb` 之前。</span>
+<span class="lineno"> 1800 </span>               <span class="keyword">val</span> fw = fullBase.bitmap.width
+<span class="lineno"> 1801 </span>               <span class="keyword">val</span> fh = fullBase.bitmap.height
+<span class="caretline"><span class="lineno"> 1802 </span>               fullTarget = <span class="warning">Bitmap.createBitmap(</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 1803 </span>                   fw, fh, Bitmap.Config.ARGB_8888
+<span class="lineno"> 1804 </span>               )
+<span class="lineno"> 1805 </span>               <span class="comment">// v0.9.x：回执尺寸 = 实际导出位图尺寸（已含旋转与裁剪）</span></pre>
 
-<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:2160</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
-<span class="lineno"> 2157 </span>): Map&lt;String, Bitmap> {
-<span class="lineno"> 2158 </span>    <span class="keyword">if</span> (base.width &lt;= <span class="number">0</span> || base.height &lt;= <span class="number">0</span>) <span class="keyword">return</span> emptyMap()
-<span class="lineno"> 2159 </span>    <span class="keyword">val</span> side = PRESET_THUMB_PX
-<span class="caretline"><span class="lineno"> 2160 </span>    <span class="keyword">val</span> square = <span class="warning">Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-<span class="lineno"> 2161 </span>    <span class="keyword">val</span> crop = min(base.width, base.height)
-<span class="lineno"> 2162 </span>    <span class="keyword">val</span> left = (base.width - crop) / <span class="number">2</span>
-<span class="lineno"> 2163 </span>    <span class="keyword">val</span> top = (base.height - crop) / <span class="number">2</span></pre>
+<span class="location"><a href="../../src/main/java/com/hifn/pixelcake/MainActivity.kt">../../src/main/java/com/hifn/pixelcake/MainActivity.kt</a>:2197</span>: <span class="message">Use the KTX function <code>createBitmap</code> instead?</span><br /><pre class="errorlines">
+<span class="lineno"> 2194 </span>): Map&lt;String, Bitmap> {
+<span class="lineno"> 2195 </span>    <span class="keyword">if</span> (base.width &lt;= <span class="number">0</span> || base.height &lt;= <span class="number">0</span>) <span class="keyword">return</span> emptyMap()
+<span class="lineno"> 2196 </span>    <span class="keyword">val</span> side = PRESET_THUMB_PX
+<span class="caretline"><span class="lineno"> 2197 </span>    <span class="keyword">val</span> square = <span class="warning">Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+<span class="lineno"> 2198 </span>    <span class="keyword">val</span> crop = min(base.width, base.height)
+<span class="lineno"> 2199 </span>    <span class="keyword">val</span> left = (base.width - crop) / <span class="number">2</span>
+<span class="lineno"> 2200 </span>    <span class="keyword">val</span> top = (base.height - crop) / <span class="number">2</span></pre>
 
 <span class="location"><a href="../../src/main/java/com/hifn/pixelcake/core/ml/MlFaceProvider.kt">../../src/main/java/com/hifn/pixelcake/core/ml/MlFaceProvider.kt</a>:82</span>: <span class="message">Use the KTX extension function <code>Bitmap.scale</code> instead?</span><br /><pre class="errorlines">
 <span class="lineno">  79 </span>       <span class="keyword">if</span> (t.scaledW == src.width &amp;&amp; t.scaledH == src.height) {
