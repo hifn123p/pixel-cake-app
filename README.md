@@ -83,7 +83,7 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 🪄 对象作用域调色 | **批次 5**：同一套调色参数可作用在「整图」或识别到的对象（8 个作用域 = 模型原生 6 类 + 2 个派生），图层栈可叠加 |
 | 🤖 端侧 ML | LiteRT `CompiledModel`（GPU→CPU 级联、永不崩的降级链）：6 类人体分割染色蒙版 + 人脸框/关键点，模型随包内置 |
 | 📸 **系留出片 v2** | 连接 Sony A7C II → 仪表盘（电量/存储/曝光）→ **拍摄到达流**（轮询新对象→自动下载→套默认修图参数→导出相册，3s 轮询）→ 会话批量 |
-| 📷 相机直连 | Sony USB PTP 探测、浏览、下载（256KB 流式分块）；单张导入 + 批量套预设导出，导完即删 |
+| 📷 相机直连 | **全屏取景页**：Sony 远程扩展（PC Remote 模式）下实时取景画面 + 遥控快门；机身照片缩略图栏（RAW / 精修 / 已出片标记）→ 单张导入精修或批量套预设导出。⚠ 真机 USB 链路尚未验证，详见 `ENGINEERING_NOTES.md` §31 |
 | 💾 导出 | JPEG / PNG（可选画质）；**可取消**（逐带检查点，取消不留幽灵文件）；**最小 EXIF 回写**（机身/拍摄参数 + 方向恒正）；RAW 全分辨率分带渲染，非 RAW 按设备档位选分辨率；导出成功后按钮切换形态 |
 | 📊 工具 | 曲线编辑器（黑场/中间调/白场锚点）+ **RGB 三通道直方图**（明暗页，叠加显示） |
 | 🐞 调试日志 | 结构化端侧日志（`files/debug/log_<session>.txt`），可通过系统分享导出 |
@@ -132,8 +132,8 @@ com.hifn.pixelcake
 │   │   └── retouch/  磨皮 / 液化 / 祛瑕 / 追色 + RetouchLayer 分带编排
 │   ├── ml/        LiteRT 皮肤/对象分割与人脸检测；FloatGrid / 掩码 / Provider 与降级链
 │   └── camera/    TetherProcessor（系留轮询纯逻辑状态机，K1/K2/K3 可测）
-├── camera/        USB PTP（PtpProtocol/PtpData/PtpTransport）、长会话、批量处理
-├── ui/            shell（2-Tab 外壳）· home（调色台/相机面板）· editor（编辑器 + 生命周期）
+├── camera/        USB PTP（PtpProtocol/PtpData/PtpTransport）、Sony 远程扩展（SonyRemote）、长会话、批量处理
+├── ui/            shell（2-Tab 外壳）· home（调色台）· camera（全屏取景页：连接页 / 会话页 / 三个循环）· editor（编辑器 + 生命周期）
 │                  · nav（AppScreen + NavStack）· components · settings（含模型中心）· theme
 └── diag/          DebugLog（结构化日志 + 导出分享）
 ```
@@ -173,7 +173,8 @@ com.hifn.pixelcake
 | **UI v2.0** | 玻璃化的工作台外壳与五段式编辑器 | ✅ |
 | **UI v2.1** | 预览缩放/平移/双击 + 调色菜单重排（7→6）+ RGB 直方图 + 尺寸回调 | ✅ |
 | **UI 3.0** | **「Aperture」全量改版**（One-Surface / 双通道 / 点哪修哪 / 强度环 / 自动增强 / 历史丝带 / 分割对比 / 导出回执 / 曲线本体 / 系留出片 v2） | ✅ |
-| **P2** | Sony USB PTP 传输与批量预设处理 | ✅（真机兼容性 / liveview 仍需验证） |
+| **P2** | Sony USB PTP 传输与批量预设处理 | ✅（真机兼容性待验证） |
+| **v0.9.7 候选** | **相机直连全屏取景页**（`ENGINEERING_NOTES.md` §31）：Sony 远程扩展实时取景 + 遥控快门 + 传输层加固；拔线即关会话、已授权机身开页即连 | ⚠ 未发版（分支 `camera-liveview`，真机未验证） |
 | **v0.8.0** | **自由裁剪**（pristine 空间矩形 × 旋转复合；RAW 带级窗口；三管线一致） | ✅ |
 | **v0.9.0** | **3D cube LUT 电影感调色**（形态 B：自制 PCB3 二进制表 + 三线性采样） | ✅ |
 | **P3** | NAS Docker 化 + HTTP API，单张/批量后台修图 | 🔜 |
