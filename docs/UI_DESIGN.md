@@ -1,42 +1,35 @@
-# PixelCake UI 设计规范（v1.0 · 已落地）
+# PixelCake UI 设计规范
 
-> ## ⚠️ 2026-11-01：本文件已被 `docs/UI3.0.html` 取代 —— 改尺寸/色值前必读这一段
+> ## 先读这一段：什么还算数
 >
-> **`UI3.0.html`（134KB）是 UI 3.0 的唯一真值来源**，`:root` 里是色板、CSS 里是尺寸。
-> 本文件的 §4.0.1~§4.0.11 记录的是 **v2.x 时期的历史值**（字阶 24/16/14/12/11、圆角 14/22/40），
-> 这些数值**已经作废**，照抄会得到一版旧界面。
+> **界面真值 = `docs/UI3.1.html`**（尺寸/色值以它的 `:root` 与 CSS 为准）。
+> 本文件**不是**逐像素规范，而是**设计语言与编号锚点**：代码 KDoc 按节号引用它，所以节号稳定优先。
 >
-> 但本文件**没有整体作废**，以下内容 UI 3.0 未覆盖，仍然有效：
-> §1 竞品基线 · §2 设计语言五支柱 · §5 动效规范 · §6 无障碍与降级 · §8 设计决策点。
+> **仍然有效**：§1 竞品基线 · §2 设计语言五支柱 · §3 信息架构 · §4 编辑器结构（含 §4.0.10 缩放/重排）
+> · §5 动效 · §6 无障碍与降级 · §8 设计决策点 · §10 已知偏离。
 >
-> 最小真值集（与 `ENGINEERING_NOTES.md` §9.1 同表，改 token 前先对这张）：
+> **已归档**（2026-12-12）：§4.0.1~§4.0.9、§4.0.11 的逐轮真机反馈台账，以及旧的落地顺序 / 文件地图 /
+> UI3.0 落地对照。它们记录的是「当时怎么改的」，数值早已被 UI 3.0/3.1 覆盖；
+> 需要追溯时查本机归档（不入库）：`docs/archive/UI_DESIGN_v1_pre-2026-12-12.md`。
 >
-> | 类 | UI 3.0 真值 |
+> **最小真值集**（改 token 前先对这张）：
+>
+> | 类 | 真值 |
 > |---|---|
 > | 表面 | canvas `#121211` / surface `#191917` / deck `#20201E` / raised `#2A2A27` / 纸 `#F4F1EA` |
 > | 琥珀 | `#FFB454`（深档 `#F09A28`，纸档 `#B8791A`）；选中底 14%；描边 45% |
 > | 文字 | Ink `#F0EEE9` / Ink-2 `#A5A29A` / Ink-3 `#6B6963`（Ink-3 **禁写操作说明**） |
 > | 语义 | 成功 `#4CC38A` / 警告 `#E8B34B` / 错误 `#E5645C` / 信息 `#6FB3FF` |
 > | 字阶 | display `28/36 Bold` · title `20/28 SemiBold` · body `15/22` · label `13/18 Medium` · caption `11/16` · HUD `46/300 Mono` |
-> | 间距 | **只有 4 / 8 / 12 / 16 / 24 / 32 / 48 七档** |
+> | 间距 | **只有 4 / 8 / 12 / 16 / 24 / 32 / 48 七档**（`ui/theme/Spacing.kt` 是唯一实现） |
 > | 圆角 | chip `12` / deck `20` / sheet `28` / pill `99` |
-> | 结构 | One-Surface：顶栏 → 直方图条 → 照片 → Deck → Rail；Rail 58dp 六工具；Deck 高度以「当前分组的内容预算」为准（S≈248 / L≈344，见下段），「永不滚动」**已不是硬约束**（Q3 改写） |
+> | 结构 | One-Surface：顶栏 → 直方图条 → 照片 → Deck → Rail；Rail 58dp 六工具；Deck 高度以「当前分组内容预算」为准（S≈248 / L≈344） |
 >
-> ⚠️ **Deck S=168 目前落不了地**：本项目单个分组最多 7 个滑块，紧凑式仍是约 46dp/条 ⇒
-> 3 条就要 ~232dp，168 装不下。当前取 248dp + 滚动兜底，**根因是分组没有拆细**，
-> 不是数值抄错（详见 `ENGINEERING_NOTES.md` §9.3-A / §9.6）。改之前先看那段账。
+> **Deck S=168 落不了地**：单个分组最多 7 个滑块、紧凑式约 46dp/条，3 条就要 ~232dp。
+> 当前取 248dp + 滚动兜底；根因是分组没拆细，不是数值抄错（见 §10 已知偏离）。
 >
-> 状态：**UI 3.0 的结构与设计语言已全部落地**；16 个屏的逐屏进度、缺口与已知偏离
-> 见本文 **§11「UI 3.0 落地对照」**（2026-11-01 实测核对）。
-> 其下的 §2~§8 是 v2.x 时期的设计骨架（**仍然有效**）；§4.0.1~§4.0.11 是逐轮真机反馈的
-> 修正记录（逻辑仍可参考，**数值已作废**）。
-> 目标：为 PixelCake 建立一套「iOS 26 Liquid Glass 观感 + Android 原生实现」的界面语言，
-> 以 美图秀秀 / Snapseed / 醒图 为对标基线，同时守住本 App 的专业向定位。
->
-> **阅读提示**：正文里的 Token 值以「当前值」为准；**尺寸若与旧稿冲突，一律以交付序号最大的
-> §4.0.x 修正表为准**（例如顶栏高度：§4.0.3 写 44dp，§4.0.4/§4.0.8 之后实为
-> `Spacing.controlHeight = 48dp`）。工程纪律与布局陷阱的完整清单见
-> [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) §2。
+> 目标：建立「iOS 26 Liquid Glass 观感 + Android 原生实现」的界面语言，对标 美图秀秀 / Snapseed / 醒图，
+> 同时守住专业向定位。布局硬约束与踩坑清单见 [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) §2。
 
 ---
 
@@ -461,242 +454,10 @@ VSCO 的护城河也不是社交，是 `A4 / C1 / G3` 这些代号构成的**一
 **固定高度永远会在某块屏幕上错**，因为屏幕高度不是我们能控制的常量。
 权重对还有第二个好处：切分类时参数个数变化**不再让面板整体跳动**。
 
-### 4.0.1 2026-09-22 真机反馈修正清单（六项）
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 首页大面积空白，加号挤在左侧一长条，和右上角的加号重复 | 展示位缺 `fillMaxWidth()`（`weight` 只给高度）+ 顶栏多余「＋」 | 补宽度 + 删顶栏「＋」+ 补一行动作标签 |
-| 2 | 渲染窗口大小和图片大小不一致，有黑边 | 预览 `Box` 填满 + `ContentScale.Fit` ⇒ 必然留白，且垫了黑底放大观感 | 用 `fitContentRect` 反算矩形，内层 Box 按该矩形定尺 ⇒ 黑边不存在 |
-| 3 | 导出按钮颜色/大小/位置/背景都很奇怪，不协调 | M3 实心 `Button`：`primary` 过饱和 + **默认 4dp 圆角** + 默认高度，夹在一堆玻璃胶囊中间 | 改玻璃胶囊（与 TabBar/工具条同一材质），只用 `primary` 染文字；其余动作改紧凑 ghost 按钮避免窄屏溢出 |
-| 4 | 底部所有菜单栏都挤到了一起完全无法使用 | 面板固定 `320dp` + 工具条 44 + 顶栏 56，矮屏上吃光预览 | 预览/参数改权重对 + 新增可拖分隔条（见上表） |
-| 5 | 未做任何修改，按住预览窗口图片已有变动（曝光和拉伸） | 对比基准用的是**解码预览图**，而 `rendered` 走内部管线（RAW 走 16-bit 线性）⇒ 曝光曲线与长宽口径天然不同 | 对比基准改**零编辑渲染图**（首次渲染后留副本），同管线同口径比较 |
-| 6 | 已导出后底部按钮还是「导出」，容易误触重复导出 | 按钮**完全不读** `status`，只有状态行文字变了（弱信号） | 成功后按钮换文案「再导一次」+ 降级为描边 + 补说明；换格式时清掉成功态 |
-
-### 4.0.2 2026-09-22 第二轮修正（自审落地，非真机反馈）
-
-来源是 §4.0.1 之后的「已知未修」三条自审项逐条坐实。**不含新增功能**，全部是
-「实现与本文档已经对不上的地方」——包括一个会崩、两个会让人以为「App 有 bug」。
-
-| # | 问题 | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 拖滑块时画面会跳两下 | 顶栏走 `AnimatedVisibility` **收高度**，而预览区高度是 `weight(previewFraction)` ⇒ 分母变大一个顶栏高（当时 56dp）、照片跟着放大，松手又缩回 | 顶栏改**只降 `alpha`、不收高度**，与工具条 / 分隔条统一口径：拖动期间**布局完全静止**，只有透明度在变 |
-| 2 | 已淡出的顶栏 / 工具条仍然点得中 | `alpha = 0` 只影响**绘制**，命中测试照旧 ⇒ 一张全透明的「重置」也能点，且用户看不见自己在点什么 | 新增 `Modifier.inertUnless(enabled)`（`EditorScreen`）：在 `PointerEventPass.Initial` 消费事件 ⇒ 整棵子树变哑；分隔条的 `draggable` 同步传 `enabled`；`inertUnless` 必须排在 `padding` **之前**，否则只盖住内边距以内的部分 |
-| 3 | 退出编辑器可能与在途渲染撞车 | `onBack` 在主线程直接 `recycle()`，而渲染协程正在 `Dispatchers.Default` 上往同一张位图写像素（**拖完滑块立刻点返回**是最常见的触发路径）⇒ native 层 use-after-free，Java 兜不住 | 三道保护：① 新增**图片代次** `imageEpoch`（`AtomicInteger`），在途批次出锁后核对代次、不匹配整批丢弃；② 回收动作进 `renderMutex` 与所有像素写入串行化；③ 代理图（`src.bitmap`）**读者不唯一**（预览 / 缩略图 / 导出 / ML 推理）⇒ 不再手动回收，交 GC |
-| 4 | 设置键改了语义会静默出错 | 无版本戳 ⇒「磁盘上躺的是旧格式还是新格式」无法区分，新代码会把旧值**当成新格式**读，症状是「用户设置自己变了」且没有任何日志 | 新增 `CURRENT_SETTINGS_VERSION` + `migrateSettings()`：逐段迁移、`commit()` 一次性落盘、`init` 块排在本类**第一行**（属性初始化器按声明顺序执行，迁移排在后面等于白跑） |
-
-**这两轮共同暴露的一条规律**（已并入 §4 的硬约束）：**凡是要隐藏一块 UI，先想清楚「命中的那半」**。
-`alpha` 管绘制、`AnimatedVisibility` 管存在、`weight` 管尺寸 —— 三者互不代管，
-所以「视觉上不见了」和「布局上不占了」和「点不到了」是三件独立的事，必须各自落实。
-
-### 4.0.3 2026-09-22 第三轮修正（`v0.3.0` 真机反馈三项）
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 顶栏过于明显，因为上下距离过大 | `TOP_BAR_HEIGHT = 56dp`，而栏内动作（返回 / 导出等）实高仅 36dp ⇒ 上下各留 ~10dp 空隙，整条栏读起来像「压在照片上的一条色带」，而不是一条工具行 | 顶栏高度改 **44dp**（= `Spacing.controlHeight`），与工具条/分隔条同一高度阶梯；`ExportPill` 40dp → **36dp** 与栏内 ghost 动作齐平 |
-| 2 | 调色栏下面的所有参数菜单全部挤在一起，无法使用 | **两个独立根因叠加**：① `SPLIT_DEFAULT = 0.62` 把 62% 的「预览+参数」高度给了预览，但照片是**宽约束**定尺（3:2 横片在 6.8" 屏只需 ~285dp 高）⇒ 预览区 ~489dp 里 **~204dp 是纯空气**，参数区只剩 ~260dp 却要装 500–900dp 内容；② `GroupLabel` 用 `labelMedium` + `onSurfaceVariant` —— 与滑块右侧**数值**完全同款，面板里唯一表达层级的东西没了 | ① `SPLIT_DEFAULT` 0.62 → **0.45**、`SPLIT_MIN` 0.28 → **0.22**（矮屏也要留够面板）；② `GroupLabel` 改 **`titleMedium` + `onSurface`**，与全 App 的 `SectionHeader` 规范统一 |
-| 3 | 预览窗口圆角过大，丢失边缘细节 | 预览容器沿用了容器级圆角 `Radius.shell`（**40dp**），而 40dp 是给「大面板/整表」的；照片是**内容**，不该被容器半径啃掉四角（边角常带有效信息） | 预览 `clip` / `border` 改**最小梯级** `Radius.chip`（**14dp**） |
-
-> ⚠️ **2026-10-04 尺寸回调（详见 §4.0.8）**：上表第 1 条的「顶栏改 **44dp**」在 UI v2.0 之后
-> **已不再是当前值** —— 当时 `Spacing.controlHeight = 44.dp`，本轮把它提升到 **48dp**，
-> 顶栏/工具条/分隔条同阶梯绑 `Spacing.controlHeight`，因此现在读到的是 **48dp**。
-> 代码里**不要**再出现写死的 `44.dp`：一律引用 `Spacing.controlHeight`。
-
-**规律**：**圆角梯级 = 内容小、容器大**。内容（照片 / 缩略图）用最小档 `chip`(14dp)，
-卡片用 `card`(22dp)，面板/整表用 `shell`(40dp)。给内容套容器半径，等于用装饰吃掉信息。
-
-**规律**：`weight` 的分母是「**剩余**高度」，所以**给预览区多分的高度不一定会变成照片的像素** ——
-只要照片是宽约束定尺，多分的高度就只是空气，代价是从参数区抢走的。**当子内容不随权重缩放时，
-权重对就不再是「按比例分配可用空间」，而是「按比例分配浪费」**。此时正确做法是让预览区
-「内容多高就多高」（`wrapContentHeight` 语义），参数区吃掉剩余 —— 这与 §4 的硬约束并不冲突：
-硬约束反对的是**写死 dp**，而这里给的是「跟随内容」的第三个选项。
-
-> ⚠️ **2026-09-25 补记**：上表第 2 条只诊断到了「面板太矮 + 层级丢失」这**一半**。
-> 「所有参数菜单全部挤在一起」还有更硬的一半根因 —— `Crossfade` 的内容容器是一个 `Box`，
-> 而参数面板输出的是一串**纵向兄弟节点**，于是它们被叠在**同一个位置**（详见 §4.0.4）。
-> 当年那两处修改（默认占比 / `GroupLabel` 层级）本身是对的、也应当保留，
-> 但它们**不足以**治好这个现象 —— 这一点在第四轮真机反馈里得到了确认（同一句话被再报了一次）。
-
-### 4.0.4 2026-09-25 第四轮修正（`v0.4.1` 真机反馈三项）
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 人像，下面的所有菜单和进度条全部挤在一行上，相互覆盖 | `Crossfade` 的内容容器是 **`Box`**（`Transition.Crossfade` 的收尾就是 `Box(modifier) { … }`，**没有**「不带动画时直接输出内容」的提前返回 —— 已对 `compose-animation:1.9.5`（本工程 BOM 实际解析出的版本）源码逐一核实），而 `ParamPanel` 输出的是一串**纵向兄弟节点**（分组标题 / chip 行 / 每个滑块各一个）⇒ 全部落在面板左上角互相覆盖。回归自 **UI-1b**（`ca5410b`，引入 `Crossfade` 的那一刻；此前参数是直接挂在滚动 `Column` 里的） | `ParamPanel` **自带一层 `Column`** —— 它输出的本来就是一条纵向序列，容器该由它自己负责（`ParamScopeBar` 一直是这么写的）；原先「对象作用域下 `return` 提前退出」的分支同步改成 `else`（非内联 lambda 里不允许非局部返回） |
-| 2 | 拖动过程中，预览窗口有一根横线，上下颜色不一致，还会闪动 | 预览渲染**原位改写正在显示的那张位图**：`EditEngine` 分带写、每带一次 `Bitmap.setPixels` 就推进一次 generation id，合成器据此**重新上传纹理** ⇒ 屏幕上出现一张**只写了一半**的图，当前带的边界就是那根横线；每批渲染又从顶部重扫一遍，所以拖动时持续闪动。写入还发生在 `Dispatchers.Default` 上，与主线程绘制并发 | 预览位图改**双缓冲**：`rendered`（前台，对渲染协程只读）↔ `renderSpare`（写入目标）互相轮换，算完**一次性交换**；`onBack` 把备用块与前台块同口径退役。稳态**零额外分配**，所以当年「为省 11MB/批 的 GC 而复用同一块」这个理由不再成立 |
-| 3 | 最下面有一个开发的功能描述也和所有进度条、功能菜单覆盖，挤在一起 | 与第 1 条**同一根因**：层头部的 `Hint`（「层强度 0% = 临时停用…」）也是 `ParamPanel` 输出的节点之一，自然一起叠进那个 `Box` | 同上（第 1 条的修法一并解决）—— 这一条值得单独记：**新增文案最容易暴露的往往不是文案本身的问题，而是它落进了一个早就错了的容器** |
-
-**规律**：**`Crossfade` / `AnimatedContent` 的内容必须是「一个」布局节点**。
-两者都用 `Box` 承载内容，而 `Box` 会把多个子节点**叠在同一个位置** —— 多节点内容不会被纵向排开，
-而是直接盖成一堆。判据只有一条：**只要输出是一串兄弟节点，就必须自己包一层 `Column`**。
-（副作用提醒：这类「内容塌成一堆」的现象在真机上会先被读成「参数太挤」，从而把排查引向
-高度 / 间距 / 字号 —— §4.0.3 就是这么偏掉的。**先怀疑容器，再怀疑尺寸**。）
-
-**规律**：**正在被显示的位图是只读的**。分带渲染的每一次 `setPixels` 都会推进 generation id，
-合成器据此重传纹理 —— 往「屏幕上正在显示的那一张」里写像素，用户看到的一定是一张写了一半的图
-（撕裂横线）。要逐帧重渲就至少两块缓冲：**写一块、显一块**。
-
-### 4.0.5 2026-09-25 第五轮修正（`v0.4.1` 真机反馈：底部 TabBar 的涟漪）
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 底部调色台和设置，点击按钮时，两个按钮中间有一条分割线 | `GlassTabBar` 的分段项只写 `selectable(selected, onClick)` ⇒ **静默落到「取 `LocalIndication`」的那个重载**（`foundation:1.9.5` 的 `selection/Selectable.kt:140`，实现体写死 `useLocalIndication = true`），按下时画出 M3 涟漪。相邻两格的矩形**共用一条边**，那条边正好在两按钮中间 | 改走 `selectable(selected, interactionSource, indication, …)` 重载并**显式传 `indication = null`**（全 App 其余 6 处可点区域本来就是这么写的 —— 这是**漏改**，不是新需求） |
-| 2 | 而且对应的按钮背景变为灰色 | 同一条根因：灰色是**涟漪的颜色**，不是本项目的强调色选中块（选中态一直由 `segmentIndicator` 承载，从来没坏） | 同上 |
-| 3 | 两端为直角，与圆角边框冲突 | 同一条根因：涟漪的**边界是矩形**，而外层玻璃条是 `Radius.pill`。`glassSurface` 虽然 `.clip(shape)`，但格位被 `padding(horizontal = Spacing.xs)` 内缩 8dp ⇒ 圆角只被剪掉极端处一点点，整块读起来仍是直角 | 同上 |
-
-**一条根因、三个现象** —— 看到「灰底 + 直角 + 中缝」不必分头查，那是同一个默认涟漪。
-
-**规律**：**`selectable` / `clickable` / `toggleable` 必须走「带 `interactionSource` + `indication`」的重载，
-并显式传 `indication = null`。** 只写 `selectable(selected, onClick)` **既不报错也不警告** ——
-它会静默落到「用 `LocalIndication`」的那个重载，而**那个重载压根没有 `indication` 参数**，
-所以「我明明没写 `indication`」这句话自证不了任何东西（写不出参数 ≠ 没有涟漪）。
-**判据：按下时只要出现灰色矩形，就是漏传了 `indication`。**
-
-**规律（配套）**：**不做按下缩放的可点区域，`interactionSource` 也一并传 `null`**。
-没有消费者就不必分配 `MutableInteractionSource`；且 `indication == null` 时
-`clickableWithIndicationIfNeeded` 走 `Clickable.kt:697` 的「no need for indication」快路径 ——
-既不进 `composed`、也不会创建指示节点（因此 `Clickable.kt:1533` 那句 `interactionSource!!`
-永远不可达），还省一次分配。**分段项刻意不加 `pressScale`**：它的可见内容只有一行文字，
-缩放它读起来是「文字抖了一下」，而承载选中态的指示块是它的**兄弟**节点、不会跟着缩，反而更怪。
-
-> ⚠️ **同一形状在仓库里写了两遍**：`GlassSegmentedBar`（编辑器一级工具条）与 `AppShell.GlassTabBar`
-> （底部 TabBar）是**两份代码**，可 `GlassSegmentedBar` 的 KDoc 原先写着「底部 TabBar 与编辑器的
-> 一级工具条**共用同一个控件**」—— 这句话是**错的**，而它正是没人顺手去查 TabBar 的原因。
-> 本轮两处同时修，并把该 KDoc 改成事实（含「**改一处必须同步查另一处**」）。
-> 两者尚未统一的视觉差异有三处：指示块是否内缩 `Spacing.xs`、有无 `navigationBarsPadding`、
-> 内容区有无纵向内边距 —— **合并前不要只改一处**。
-> 这属于审计 L3「两套近似实现」的**残余**：UI-6（`71fc0ba`）只收敛了指示块的**材质**，
-> 交互/布局那两套仍在。
-
-### 4.0.6 2026-10-01 第六轮修正（`v0.4.2` 真机反馈：面板文字消失）
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 底部调色工具栏菜单进度条**没有对应的文字** | `ParamSlider` 的 label 是编辑页里**唯一**「既没写 `color`、又不在任何 `Surface` 之内」的用户可见文字 ⇒ 它去取 `LocalContentColor`，而编辑页的 `LocalContentColor` 来自**外层**主题（详见下方规律）⇒ App 处于浅色主题时拿到 `Ink #1B1B1F`，压在 `ContainerDark #1B1B22` 的卡片上，对比度≈1 : 1 ⇒ **文字消失**。而 `GroupLabel` / `Hint` / 右侧数值都显式写了 `color`，所以面板里只剩标题与数值 | ① 根因：`PixelCakeWorkspaceTheme` 补 `LocalContentColor provides WorkspaceColors.onSurface`；② 该 label 另显式写 `color = onSurface`，与面板内其他 `Text` 同口径 |
-| 2 | 进度条、菜单选项**像素过大**，与预览图占比不合适，不美观 | **一半是第 1 条的后果**：标签消失后每个滑块只剩「右上角一个数值胶囊 + 一条 4dp 轨道」，而行高仍是 76dp（标签行 20 + M3 `Slider` 触控区 48 + 上下留白 4+4）⇒ 读成「一堆巨大的空条」。剩余部分是**客观密度**：影调页 7 个滑块 ≈ 652dp 内容 vs 视口 ≈ 366dp ⇒ 一屏只看得到约 4.8 个 | 本轮**刻意不改尺寸**：先把文字修回来再看观感（48dp 是拖拽触控区，不能为紧凑压掉）。若仍嫌密，诚实的杠杆只有「缩行上下留白 + 分组标题间距」或「调 `SPLIT_DEFAULT`」，属独立决策 |
-
-**规律**：**`LocalContentColor` 只有 `Surface` 会提供，嵌套 `MaterialTheme` 不下发它。**
-`material3` 里 `LocalContentColor` 的默认值就是 `Color.Black`（`ContentColor.kt:33` 原文
-"Defaults to `Color.Black` if no color has been explicitly set"），`Surface.kt:98-109` 才 `provide` 它；
-而 `MaterialTheme(colorScheme, shapes, typography, content)` 只换 colorScheme / typography / shapes /
-motionScheme（见其实现体），**一个 `LocalContentColor` 都不碰**。
-⇒ **任何「自己换 `colorScheme` 的自定义主题」都必须同时补 `LocalContentColor`**，
-否则该子树里所有没写 `color` 的 `Text` 都会继承**外层**主题的值 —— 内外深浅相反时就是「文字消失」。
-判据：**主题只换 `colorScheme` 而没 provide `LocalContentColor`，就是一个待爆的雷。**
-
-**规律（排查姿态）**：**「某个控件没文字」先怀疑颜色，不要先怀疑布局。**
-本轮最省时的一步是把全仓**没写 `color` 的 `Text`** 一次扫出来（**38 处**），再按「它在不在
-`Surface` 里面」分类 —— 最后只有 **1 处**是用户可见的漏网之鱼。
-⚠️ **但同一份清单不能直接当结论用**：M3 的 chip 看上去也是「没写 color」，可它内部就是
-`Surface` + `ChipContent` 里的 `CompositionLocalProvider(LocalContentColor provides labelColor, …)`
-⇒ **chip 文案一直是显式的、从来没坏**。**先分类（在不在 `Surface` 内），再定性。**
-
-> ⚠️ **同一个根因，当年只修了一半。** `EditorScreen` 铺底那段注释早就写着「外层 `Surface` 位于
-> `PixelCakeWorkspaceTheme` **之外**，用的是普通主题的 surface（浅色模式下是浅灰）」——
-> 当年照它修了**底色**（自己 `background` 铺深色），却漏了**文字颜色**。
-> 教训：**「记下了一个根因」不等于「把它的所有面都修了」**。一个「外层 X 在主题之外」的事实，
-> 至少要顺着 `background` / `contentColor` / `LocalDarkTheme` / 系统栏图标**四条**各查一遍
-> （后两条本来就各有一处修复记录，前一条本轮补上）。
-
-### 4.0.7 2026-10-01 第七轮修正（真机反馈：预览闪动 / 拖参数卡 / 扫描条纹）
-
-三个现象**同一个根因**，所以先给结论再拆：**「渲染被中途取消」的半成品位图，被当成成品提交上屏了。**
-
-`EditEngine.renderIntoLinear` 的协作取消是「在下一个分带边界 `return false`」——这个 `false` 的含义是
-**「这张位图只写到了第 k 带」**。而 `MainActivity` 的调用点写的是 `{ !renderJob.isActive }`，
-**返回值被直接丢掉**；出锁后唯一的丢弃判据是 `batch.epoch`（**图片**代次），拖参数时它一次都不会变
-⇒ 每一帧被取消的半成品都顺利通过检查、被换到前台。缝在第 k 带，而 k 每帧不同。
-
-| # | 现象（用户原话） | 根因 | 修法 |
-|---|---|---|---|
-| 1 | 预览窗口**闪动** | 半成品上屏：缝的两侧一边是本帧已算完的像素、另一边还是**上一张照片**的像素；k 每帧不同 ⇒ 缝的位置每帧上下跳 | ① `RenderBatch` 增 `completed`，出锁判据改为 `!batch.completed \|\| batch.epoch != imageEpoch.get()` —— **没画完的一律不提交**；② `.conflate().collectLatest` → `.conflate().collect` |
-| 2 | 滑动参数时**渲染速度**要优化 | **算力全被浪费**：拖滑块时 UI 以 60~120Hz 连发快照，`collectLatest` 对**每一次**都取消在跑的那一帧 ⇒ 一帧 100~300ms 的重渲几乎永远跑不到一半，「启动 → 被砍」的循环吃掉全部 CPU，完整帧一张都出不来。所以「卡」不是渲染慢，是**没有一个渲染被允许跑完** | 同上②。`conflate()` 只保留**最新**一次快照（不排队、不积压），而**已经在跑的那一帧一定跑完**。重渲吞吐从「~60 次/秒、全部作废」变成「~1/单帧耗时、次次有效」 |
-| 3 | 不要出现**按行按列扫描的条纹** | 同第 1 条：分带渲染每 32 行 `setPixels` 一次，被取消时只写满前 k 带，边界就是那条「上下颜色不一致的横线」；拖动时它从下往上扫 ⇒ 看着像扫描条纹 | 同第 1 条。⚠️ **「带内并行」已洗清嫌疑**：`runBand` 在 `setPixels` 之前 `jobs.forEach { it.get() }` **同步等齐**所有分片，所以列方向不可能出现半成品 |
-
-**规律**：**「协作取消」是一个必须被消费的返回值，不是背景噪音。**
-`renderIntoLinear` 被取消时是**正常返回 `false`**（不抛异常、不 throw），所以「忘了接返回值」这件事
-在语法、类型、lint 三层上**全都看不出来**。
-推论：**任何「分带/分块写进一块会被别人读的缓冲」的算子，都必须把「写完了没有」显式带出来**，
-不能让调用方用「这一批有没有被取消」去反推。
-
-**规律**：**「图片代次」与「这一批画完了没有」是两个正交的量。**
-`imageEpoch` 跟踪的是「用户还在不在看这张图」（换图 / 退出编辑器）；拖参数它**一次都不会变**。
-把它单独当「这一批还算数」的判据，等于默认「没人换图 ⇒ 这一批一定画完了」——
-而这个假设在拖动期间**每帧都假**。
-
-**规律（排查姿态）**：**「只在拖动时出现的画面缺陷」优先怀疑「半成品被提交」，而不是「算法有问题」。**
-判据很省事：缺陷若是**一条位置每帧变化的直线/接缝**（不是重影、色偏、糊），且**手指一停就消失**，
-几乎一定是「写一半的缓冲被读」。
-反之，要洗清「分带/并行」的嫌疑只需要一处证据：**写回前有没有等齐所有分片**。
-
-**本轮改动的边界（诚实记录）**：
-- **`EditEngine.kt` 一行未改**，`BAND_ROWS = 32`、`PARALLEL_THRESHOLD`、线程池全部原样 ——
-  三重症状都不需要动分带参数，动它反而是拿内存换一个没被证实的原因。
-- `renderIntoSrgb`（JPEG 路径）本来就不可取消、必定跑完，所以**这条路径过去没有这个 bug**；
-  受影响的只有 RAW 线性路径（`renderIntoLinear`），也就是 A7C2 的日常路径。
-- 顺手加了诊断：每帧的 `render done` 日志新增 `ms`（**完整帧**的单帧耗时）与 `layers`，
-  真机上「滑参数卡不卡」因此是一条**数字**，可直接回读，不必再靠感觉描述。
-- ⚠️ 改 `.collect { }` 时**不能只删 import**：`collect { }` 的 lambda 重载定义在
-  `kotlinx.coroutines.flow` 包里，`import ...flow.collectLatest` 必须**换成** `import ...flow.collect` ——
-  删掉就是编译错（`Flow.collect` 的 lambda 形参是顶层扩展函数，不是 `Flow` 的成员）。
-
-### 4.0.8 2026-10-04 全局尺寸回调（UI v2.0，原 `UI_REDESIGN.md` 并入）
-
-> 本节由独立的 `docs/UI_REDESIGN.md` 合并而来（该稿已在合并后移除，需要原文可用
-> `git show <合并前的提交>:docs/UI_REDESIGN.md` 取回）。
-> 它是一次**全局 Token 回调**，不是某个页面的修补；与 §4.0.1~§4.0.7 一样，**后出现的覆盖先出现的**。
-
-| 项 | 旧 → 新 |
-|---|---|
-| 字号阶梯（`Type.kt`） | 严格 5 级：`displaySmall` 24 → **28sp**、`titleMedium` 16 → **18sp**、`bodyMedium` 14 → **15sp**、`labelMedium` 12 → **13sp**、`labelSmall` 11 → **12sp** |
-| 品牌色（`Color.kt`） | Seed `0xFF7C5CFF` → **`0xFF8B6FFF`**；SeedOnDark `0xFF9C86F7` → **`0xFFA894FF`**（同色相 252） |
-| 滑块拇指（`ParamSlider.kt`） | 24dp → **20dp**（**保留** M3 `Slider` 的 48dp 拖拽触控热区）；移除整行上下额外留白 |
-| 间距（`Spacing.kt`） | `xl` 24 → **20dp**、`xxl` 32 → **28dp**、`controlHeight` 44 → **48dp** |
-| 编辑器面板（`EditorScreen.kt`） | 垂直间距 `Spacing.s` → **`Spacing.m`** |
-| 参数面板（`ParamPanel.kt`） | `GroupLabel` 间距同步；`Hint` 改 `bodySmall` + `Spacing.m` |
-| 玻璃 TabBar（`AppShell.kt`） | 高度 56 → **64dp** |
-| 玻璃 SegmentedBar | 选中项增加水平 padding（⚠️ 此后又因 §4.0.5 去掉了 chip 的 `padding(horizontal = Spacing.xs)`） |
-| Chip 行（`GlassChipRow.kt`） | 改为**按可用宽度自动换行**（行间距 `Spacing.xs`），模板与选项不再需要横向寻找 |
-
-**导出面板（`ExportSheet.kt`）** 的功能覆盖：基础（曝光 / 对比度 / 高光 / 阴影 / 白色 / 黑色 / 高光恢复 / WB）、
-氛围（自然饱和度 / 饱和度 / 去雾 / 曲线 / HSL / 彩色分级 / LUT）、细节（晕影 / 颗粒 / 锐化 / 降噪 / 清晰度 / 纹理）、
-人像（皮肤笔刷 / 瑕疵移除 / 美颜 / 追色 / 预设）。导出成功后按钮形态切换（实心 → 描边 + 文案变「再导一次」+
-说明文字），防止重复导出 RAW 全分辨率。
-
-> ⚠️ 三条**跨节提醒**（都以本节为准）：
-> 1. **`controlHeight = 48dp`** —— §4.0.3 里那个「顶栏 44dp」是**当年**的值，不要再照抄；
-> 2. **`GlassChipRow` 的换行会改变面板高度** —— 这与 §4.3「横向滚动换行会让高度跳变」的原始决策相反，
->    是**有意**改的（详见 `ENGINEERING_NOTES.md` §2.1 的边界说明：真正会变高的只有预设缩略图行，
->    二级分组项数 ≤4，任何手机都不会换行）；
-> 3. **分段项不加 `pressScale`**（只有一行文字，会读成「文字抖一下」）—— 口径与 §4.0.5 一致。
-
-### 4.0.9 2026-10-25 全局尺寸回调（回到 §2.1 标尺 + CameraPanel 视觉迁移）
-
-> §4.0.8 曾整体抬高字号与收紧间距（28/18/15/13/12 + page 20dp），真机结论是
-> 「**小字层三档几乎同大、层次被压平；Sheet 标题过于吵；页边距被吃掉**」——
-> 字号全体 +1 的净效果是「全 App 变大、层次不变」，那是膨胀不是可读性。
-> 本轮把两级 token 整体回调回 §2.1 的原始标尺，并完成 §4.0.8 留下的最后一个
-> 「独立待办」（CameraPanel 的视觉迁移）。与 §4.0.8 同级：**全局 Token 回调，覆盖前者**。
-
-| 项 | §4.0.8 值 → §4.0.9 值 | 理由 |
-|---|---|---|
-| `displaySmall` | 28sp → **24sp**（行高 36→32） | 28sp 的 Sheet 标题在 6.7 寸屏上喧宾夺主；24 与 title 的级差回到 1.5 倍 |
-| `titleMedium` | 18sp → **16sp**（行高 26→24） | 16sp 是 M3 title 档的规范值，卡片标题不需要更大 |
-| `bodyMedium` | 15sp → **14sp**（行高 22→20） | 正文回到规范值；面板一行能容纳的字符数回升 |
-| `labelMedium` | 13sp → **12sp**（行高 18→16，字距 0.5→0.4） | 与 labelSmall 拉开真实级差，chip / 数值更收敛 |
-| `labelSmall` / `bodySmall` | 12sp → **11 / 12sp** | labelSmall 回到 caption 定位；bodySmall 维持「= labelMedium」的别名约定 |
-| `Spacing.xl`（= `page`） | 20dp → **24dp** | 20 不在标尺上，且把页面边距拖离 §2.1 写死的 24dp；「留白 +30%」回来了 |
-| `Spacing.xxl` | 28dp → **32dp** | 28 同样不在标尺上 |
-| `CameraPanel` | `OutlinedCard` + 29 处裸 dp → **`GlassCard` 实心容器 + 全量 token** | 全 App 最后一块 v2.0 之前的视觉；§2.3 反面清单第 1 条（到处描边框）的最后一个实例清零 |
-
-**保持不变**（§4.0.8 的正确部分）：`controlHeight = 48dp`、滑块拇指 20dp（含 48dp 热区）、
-TabBar 64dp、`GlassChipRow` 换行、分段项不加 `pressScale`。
-
-**本轮核过的账**：
-- 全 App 字号分布（73 处）：labelSmall 24 / bodyMedium 22 / bodySmall 10 / titleMedium 7 /
-  labelMedium 5 / displaySmall 5 —— 回调后「正文 14 / 标签 12、11」的层次重新成立；
-- 间距硬编码清零：`ui/` 里除 theme/ 外再无 `padding(4|8|12|16|20|28|32.dp)` 一类裸值
-  （组件自身尺寸如 spinner 20dp、进度条 3dp 不属「间距」，保留字面量）；
-- 预设缩略图 64dp（192px @3x）与展示位 72dp 圆维持：两者同属「大件」档，页边距回到
-  24dp 后四周呼吸感更足，无需再动。
+> **历史修订台账（§4.0.1 ~ §4.0.9、§4.0.11）已归档。** 它们是 2026-09-22 ~ 10-30 共 11 轮真机反馈的
+> 逐轮记录；**仍然生效的结论已提炼进本节上方的硬约束**与 `ENGINEERING_NOTES.md` §2。
+> 需要追溯某一轮的原始现象与根因时，查本机归档（不入库）：`docs/archive/UI_DESIGN_v1_pre-2026-12-12.md`
+> 或 `git show v0.9.6:docs/UI_DESIGN.md`。
 
 ### 4.0.10 2026-10-25 预览缩放 + 调色菜单按功能重排
 
@@ -736,50 +497,6 @@ TabBar 64dp、`GlassChipRow` 换行、分段项不加 `pressScale`。
 工作流顺序不变：**主体（人像）→ 光（明暗）→ 色（颜色/曲线）→ 收尾（细节）→ 风格（预设）**；
 一级 6 个 < 上限 7（宽度推导见 `EditorToolbar` KDoc），还留 1 个名额。
 对象作用域映射同步：`明暗/颜色/曲线` 可分层，`细节`（含暗角/颗粒）整幅专属，`人像/预设` 不适用。
-
-### 4.0.11 2026-10-30 真机反馈：固定行吃掉参数区，直方图被挤出屏幕
-
-用户原话：「每个功能下面的选项按钮较多，字体和排版存在，导致直方图等调节按钮被压缩到了最下面和手机以外的区域，只有拖动小横线，把图片预览缩小才能使用下面调节的按钮」。
-
-#### 根因（三条叠加，任何一条单独调都修不好）
-
-| # | 根因 | 实测代价（6.7 寸，竖屏） |
-|---|---|---|
-| 1 | 预览区按 `weight(0.45)` 给高度，**但照片是按宽度贴合的** ⇒ 框里的高度有相当一部分是空气 | 框 375px，照片仅约 245px，**130px 是空的** |
-| 2 | 两行 chip 钉在滚动之外，**按宽度换行**（`FlowRow`）：作用域 9 项排 3 排、二级 3~5 项排 2 排 | 常驻 **约 290px** |
-| 3 | `GlassChipRow` 的 `Text` **没写字号** ⇒ 继承 `FilterChip` 的 `labelLarge`（14sp），而 Token 规定 chip 是 `labelMedium`（12sp） | 每个双字 chip 宽出约 8dp，一行少放一个 |
-
-三项合计的结果：参数区 555px − 290px（固定行）− 48px（卡片内边距）≈ **200px 内容区**，
-扣掉直方图 64dp 就只剩一个滑块。
-
-#### 修改
-
-| 项 | 改动 |
-|---|---|
-| `SPLIT_DEFAULT` | 0.45 → **0.34**。算式：可用高度约 835px，3:2 横构图按宽度贴合只需约 287px，`287/835 ≈ 0.34` —— 这才是「刚好装得下照片」的比例，0.45 多出来的都是空气 |
-| `SPLIT_MIN` / `SPLIT_MAX` | 0.22 → **0.18** / 0.78 → **0.72**（上限同样会把参数区压到装不下直方图） |
-| `GlassChipRow.singleRow` | **新增**。面板里的 chip 行改单行 + 横向滚动，高度恒为一行，任何项数都不再侵占内容区 |
-| `GlassChipRow.compact` | **新增**。label 左右内边距 `Spacing.m` → `Spacing.s`，同样宽度多放 1~2 个 |
-| `GlassChipRow` 字号 | 显式 `labelMedium`（12sp），不再继承 chip 默认的 14sp |
-| `ParamScopeBar` | `singleRow = true, compact = true`（9 项从 3 排 → 1 排，省约 130px） |
-| `ParamSubBar` | 同上（5 个分支统一，从 2 排 → 1 排，省约 50px） |
-| `PresetThumbRow` | 固定 64dp 方块 → **用 `size` 当最小单元估列数，再按可用宽度反算边长**，整行精确铺满、格子随屏幕变宽；不再出现「右侧一条空白 / 比例变了格子不动」 |
-
-净效果：内容区 200px → **约 370px**（直方图 + 4 个滑块），**不必再拖分隔条**。
-
-#### 教训（写给下一次改这里的人）
-
-- ⚠️ **`SPLIT_DEFAULT` 不是「预览占比」，而是「照片高度 ÷ 可用高度」的上限**。
-  照片高度由**宽度**决定、与屏幕高度无关，所以这个常量必须跟着**照片长宽比**推，不能凭观感调。
-  竖构图（3:2 竖）需要约 0.78 才铺满 ⇒ 已超出 `SPLIT_MAX`，那类照片就是会比横构图小，
-  这是「参数区优先」的自觉取舍，不是 bug。
-- ⚠️ **钉在滚动之外的每一行都在向内容区收税**。加任何一行常驻 UI 之前，先算
-  「面板高度 − 固定行 − 卡片内边距 ≥ 直方图 + 2 个滑块」还能不能成立。
-- ⚠️ **`FilterChip` / `Button` 这类 M3 组件的 label 字号由组件内部 provide**，
-  不写 `style` 就等于接受它的默认值（chip 是 14sp）。**Token 纪律只对写了 `style` 的 Text 生效。**
-- 本轮只改常量与控件能力、**未动布局结构**（预览区仍按 `weight` 分配），
-  「预览高度 == 照片高度 + 余量」这种自动收缩需要把根布局改成
-  `BoxWithConstraints` + 显式高度，属独立一轮，暂不做。
 
 ### 4.1 对现有控件的替换关系
 
@@ -960,99 +677,10 @@ TabBar 64dp、`GlassChipRow` 换行、分段项不加 `pressScale`。
 
 ---
 
-## 7. 落地顺序（2026-09-13 定稿）
+## 7. 落地顺序（已归档）
 
-用户决策：**先 UI 后能力** —— 第一轮把**所有页面的 UI 一次做完**，再做细节与动效，最后做渲染性能；
-「预设库」（§1.5 的 B 档）排在这三件事之后，**单独立阶段**。
-
-| 阶段 | 范围 | 状态 |
-|---|---|---|
-| **UI-1 基础层** | `ui/theme/` 新增 `Spacing` / `Radius` / `Motion` / `Glass`；`Color.kt` 补灰阶与工作台深色；`Type.kt` 补 caption 11sp；`Theme.kt` 加 `PixelCakeWorkspaceTheme`；`ui/components/GlassCard.kt`。**零业务改动** | ✅ 已提交 `ca22e91` |
-| **UI-2 外壳与页面** | `ui/shell/AppShell.kt`（2 Tab：调色台 / 设置 + 玻璃 TabBar + 转场）；调色台首页（空态即导入）；`ui/settings/SettingsScreen.kt` + 关于 Sheet；`ui/components/GlassSegmentedBar.kt`（TabBar 与编辑器工具条共用） | ✅ 已落地 |
-| **UI-3 编辑器** | 五段式布局（顶栏 / 预览 / 分隔条 / 悬浮工具条 / 参数卡）；三级工具条；各 Sheet | ✅ 已落地（范围有调整，见 §7.2；分隔条与真机修正见 §4.0.1） |
-| **UI-4 细节与动效** | §5 动效表逐项落地 + 无障碍降级（`Motion.reduceMotion()`） | ✅ 已落地（见 §7.3） |
-| **UI-5 渲染性能** | 静态模糊底图、列表稳定 key、真机（一加15）帧率实测与降级 | 🔄 底图已落地；真机帧率实测待做 |
-| （后续）预设库 | §1.5 的 B 档：`Presets` 由 `object` 改为可扩展库 + 持久化，编辑成果可喂批量 / NAS | ⏸ 排后 |
-
-> **范围提醒**：UI-1 ~ UI-3 **只动 `ui/**` 与 `MainActivity`**；`core/edit/**`、`core/camera/**`、`ml/**`
-> 一律不碰 —— 保护已绿 CI 的 P1p-2c 与待真机验收的 P2 / P1p-1c。
-> 唯一例外是 `gradle/libs.versions.toml` + `app/build.gradle.kts` 新增
-> `androidx.compose.animation:animation` 依赖（动效需要，BOM 管版本）。
-
-### 7.1 UI-1 实际交付的文件
-
-| 文件 | 内容 |
-|---|---|
-| `ui/theme/Spacing.kt` | 7 档间距 token + 语义名（`page` / `cardInner` / `cardGap` / `sectionGap` / `controlHeight`） |
-| `ui/theme/Radius.kt` | 4 档圆角阶梯 `chip`/`card`/`sheet`/`shell` + `pill` |
-| `ui/theme/Motion.kt` | 时长档 `fast`/`base`/`slow`、`easingOut`/`easingIn`、`springSoft`/`springSnappy`、`pressedScale`、`reduceMotion()`、`durationFor()`、`Modifier.pressScale()` |
-| `ui/theme/Glass.kt` | `GlassTint`、`Glass.of()`、`Modifier.glassSurface()`、`LocalLowTransparency` |
-| `ui/theme/Backdrop.kt` | `blurredBackdrop()`：静态模糊底图（见 §7.4） |
-| `ui/theme/Color.kt` | 工作台深色 3 值 + 灰阶 6 级 + 玻璃描边/底色 |
-| `ui/theme/Theme.kt` | `PixelCakeWorkspaceTheme`（编辑页恒深色） |
-| `ui/theme/Type.kt` | `labelSmall` 11sp —— 字号封顶 5 级 |
-| `ui/components/GlassCard.kt` | `GlassCard` / `SectionHeader` / `CapsuleNote` |
-| `ui/components/GlassSegmentedBar.kt` | 泛型分段玻璃条（TabBar 与编辑器一级工具条共用） |
-| `ui/components/GlassChipRow.kt` | 自适应换行 chip 组（统一 `Radius.chip`） |
-| `ui/components/ParamSlider.kt` | 参数滑块 + 拖动状态上报 |
-| `ui/components/ActionTile.kt` | 动作卡（按下缩放，替代实心 Button） |
-
-### 7.2 UI-3 与原计划的偏差（刻意缩小范围）
-
-| 原计划 | 实际做法 | 理由 |
-|---|---|---|
-| 导出 · LUT · 曲线 · 相机连接 **四个 Sheet** | **只做导出 Sheet**。曲线 / LUT 直接作为分类的面板内容；相机连接保持调色台上的卡片 | 曲线与 LUT 属于「分类的内容」（§4.3），再弹一层 Sheet 是同一概念套两层壳；相机面板已有可用实现，改成 Sheet 属于纯搬运。判据是「内容量够不够独占一屏」，不是「概念上够不够独立」<br>⚠️ **2026-09-23 修订**：LUT 已从一级分类**降为「颜色」的二级** —— 它是「给画面着色」，与 HSL 混色、彩色分级同级；单独占一个一级分类是概念层级错位<br>⚠️ **2026-10-25 修订（§4.0.10）**：LUT 现挂在**「预设 → 滤镜」**（不再在「颜色」下）—— 「预设」重定义为「风格 / 滤镜」，LUT 与胶片风预设同属「整体观感」。「降为二级」的结论不变，宿主分类换了 |
-| 抽 `EditorUiState`（§4.2） | **未做**，`AppRoot` 状态保持原样 | 用户定的顺序是「先 UI 后能力」，状态收敛是**架构**不是 UI；且它要动 `MainActivity` 里那条已通过真机验收的渲染协程，风险与收益不成比例。留在 UI 之后的独立阶段 |
-| `GlassToolbar.kt` | 落到 `ui/editor/EditorToolbar.kt` + 共用 `GlassSegmentedBar` | 一级工具条与 TabBar 行为完全一致，分成两个文件必然漂移 |
-| 气泡滑块（跟着拇指飘） | 数值做成**标签行右侧的胶囊**，拖动时变强调色 + 轻微放大 | 跟着拇指走要依赖 Material3 `Slider` **未公开**的轨道内边距才能对齐，一改版就偏位。见 `ParamSlider` 文件头 |
-
-### 7.3 UI-4 实际落地项
-
-| 动效 | 落地位置 |
-|---|---|
-| 拖动时隐藏非参数 UI | `EditorScreen`：顶栏 `AnimatedVisibility` 收起（把高度让给预览）；工具条**只做透明度淡出**（收掉高度会让参数面板下移 44dp，手指按着的滑块会在拖动中跑掉）<br>⚠️ **2026-09-22 修订**：顶栏「收高度」已废除 —— 它会让预览区的权重分母变化、照片在拖动中跳两次（§4.0.2 #1）。现为顶栏 / 分隔条 / 工具条**统一只降 `alpha`**，并各自挂 `inertUnless` 保证淡出即不可点 |
-| 参数值变化反馈 | `ParamSlider`：拖动中数值变强调色 + `1.12×` 放大 + 胶囊底 |
-| 分类切换淡换 | `EditorScreen`：`Crossfade(tween(Motion.durationFor(base)))` |
-| Tab 转场 | `AppShell`：淡入 + 轻放大（**不做左右推** —— 左右推是层级导航语意，用在平级 Tab 上会让人「迷路」） |
-| 指示块滑动 | `GlassSegmentedBar` / `GlassTabBar`：`animateDpAsState` + `springSpatial` |
-| 按下缩放 | `Modifier.pressScale()`（0.97）+ `indication = null`（避免缩放与涟漪两层反馈叠加） |
-| 无障碍降级 | `Motion.reduceMotion()` 读 `ValueAnimator.areAnimatorsEnabled()`（API 26+，minSdk 36） |
-| 状态说明不再占面板 | `CapsuleNote` 浮在预览上，3.2s 后自动淡出（`autoMaskNote` / `liquifyNote`） |
-
-### 7.4 UI-5 静态模糊底图（已落地）
-
-**做法**：照片 → 缩到 28px 宽（`Canvas` 画进**全新**位图，避免 `createScaledBitmap` 在尺寸相同时返回同一实例而就地改掉用户照片）→ 两轮半径 1 的**可分离盒式模糊**（边缘 clamp，否则四周出现黑边）→ 拉伸铺满（`FilterQuality.Low`，约 38× 放大，双线性本身就完成了大部分「模糊」）。
-
-**为什么这不是「实时 backdrop blur」**：整条链只在 `remember(original)` 里跑一次 —— 换图才算一次，拖动 / 滚动 / 切分类**零重算**。28×19 的小图，两轮模糊共约 6k 次运算。
-
-**不透明度 0.26**：底图的作用是给玻璃层提供可透出的色彩信息，不是当壁纸；调高会让界面自身变彩色，与「照片是唯一彩色主体」冲突。
-
-**顺带修掉的一个真 bug**：编辑页原来**没有自己铺底**——外层 `Surface` 位于 `PixelCakeWorkspaceTheme` **之外**，浅色模式下会在编辑页背后画浅灰底，出现「照片周围一圈浅色」。现在 `EditorScreen` 自己 `background(colorScheme.background)`（在 Workspace 主题内 = `WorkspaceBg`）。
-
-**待办（真机）**：一加15 上实测帧率；若大面积区域掉帧，把参数面板降级为实心（`GlassCard` 默认已是实心容器；玻璃浮层可由 `LocalLowTransparency` 一键切换）。
-
-### 7.5 UI-4b 趋势对齐（弹簧分族 / 深色强调色 / 玻璃收敛）
-
-在 UI-4 之后追加的一轮，内容与理由见 §1.6.1。落地清单：
-
-| 文件 | 改动 |
-|---|---|
-| `ui/theme/Motion.kt` | 删 `springSoft` / `springSnappy`；新增 `springSpatialFast` / `springSpatial` / `springEffects`；`pressScale` 改走 `springSpatialFast` |
-| `ui/theme/Color.kt` | 新增 `SeedOnDark`；`NeutralSurface` 调为 `#F0F0F3`（拉开卡片明度差）；新增容器色阶 5 档 × 2 主题 + 容器描边 2 值；删除已被容器色阶取代的 `WorkspaceSurface` / `WorkspaceSurfaceHigh` |
-| `ui/theme/Glass.kt` | 新增 `ContainerLevel` + `ContainerLevel.containerColor()` + `Modifier.containerSurface()`；实心降级档改用 `ContainerDarkHigh` |
-| `ui/theme/Theme.kt` | 深色 / 工作台 `primary` → `SeedOnDark`；surface 家族 → 容器色阶 |
-| `ui/components/GlassCard.kt` | 新增 `CardMaterial` 枚举，**默认实心容器**；移除 `opaque` 参数 |
-| `ui/components/ParamSlider.kt` | 颜色 → `springEffects`；缩放 → `springSpatialFast`；`Seed` → `colorScheme.primary` |
-| `ui/components/GlassSegmentedBar.kt` | 指示块 → `springSpatial`；`Seed` → `colorScheme.primary` |
-| `ui/components/ActionTile.kt` | `Seed` → `colorScheme.primary` |
-| `ui/shell/AppShell.kt` | 缩放 / 指示块 → `springSpatial`；`Seed` → `colorScheme.primary`；2 处 `tween` 补 `durationFor` |
-| `ui/editor/EditorScreen.kt` | 5 处 `tween` 补 `durationFor`（修「系统关了动画 App 仍在动」） |
-| `ui/home/HomeScreen.kt` | 展示位光晕 → `colorScheme.primary`；状态卡显式 `CardMaterial.Glass` |
-| `ui/settings/SettingsScreen.kt` | 6 张卡自动落到实心容器（**无需改调用点**）；注释同步 |
-
-> 这一轮的 diff **仍然只落在 `ui/**`**，`core/edit/**`、`core/camera/**`、`ml/**` 零改动。
-
----
+> UI-1 ~ UI-5 的逐项交付记录（2026-09-13 定稿、含每次落地实际改了哪些文件）属历史，
+> 已移入 `docs/archive/UI_DESIGN_v1_pre-2026-12-12.md`。现行界面以 `docs/UI3.1.html` 为真值。
 
 ## 8. 设计决策点（结论已全部采纳）
 
@@ -1071,64 +699,10 @@ TabBar 64dp、`GlassChipRow` 换行、分段项不加 `pressScale`。
 
 ---
 
-## 9. 文件地图（实际改动，✅ 全部已落地）
+## 9. 静态预览
 
-```
-app/src/main/java/com/hifn/pixelcake/
-├── ui/theme/
-│   ├── Spacing.kt         [新增] 7 档间距 + 语义名
-│   ├── Radius.kt          [新增] 圆角阶梯常量
-│   ├── Glass.kt           [新增] 玻璃材质 + 实心容器（ContainerLevel / containerSurface）+ LocalLowTransparency + LocalDarkTheme（生效主题）
-│   ├── Backdrop.kt        [新增] 静态模糊底图（缩略 + 盒式模糊 + 拉伸）
-│   ├── Motion.kt          [新增] 弹簧分族（springSpatialFast / springSpatial / springEffects）+ tween 档 + pressScale
-│   ├── Color.kt           [修改] 工作台深色 + 灰阶 6 级 + 玻璃色 + SeedOnDark + 容器色阶 5×2
-│   ├── Theme.kt           [修改] PixelCakeWorkspaceTheme（恒深色）+ 两个主题均下发 LocalDarkTheme
-│   └── Type.kt            [修改] 11sp caption；bodySmall 别名到 caption
-├── ui/components/
-│   ├── GlassCard.kt        [新增] 通用卡片（默认实心容器，CardMaterial 可切玻璃）/ SectionHeader / CapsuleNote
-│   ├── GlassSegmentedBar.kt[新增] 泛型分段玻璃条（TabBar 与工具条共用）
-│   ├── GlassChipRow.kt     [新增] 自适应换行 chip 组
-│   ├── PresetThumbRow.kt   [新增] 预设缩略图组（A 档：真实缩略图，选中态 2px 强调描边）
-│   ├── GlassCircleButton.kt[新增] 圆形玻璃按钮（参数面板的归零按钮等）
-│   ├── ImportSheet.kt      [新增] 「＋」唤起的开始 Sheet（相册 / ARW / 相机）
-│   ├── ParamSlider.kt      [新增] 参数滑块 + 拖动状态上报
-│   └── ActionTile.kt       [新增] 动作卡（按下缩放，替代实心 Button）
-├── ui/shell/
-│   └── AppShell.kt         [新增] 2-Tab 外壳 + 玻璃 TabBar + 页面转场
-├── ui/editor/
-│   ├── EditorScreen.kt     [重构] 五段式布局 + 静态模糊底图 + 拖动隐藏 + 可拖分隔条
-│   ├── EditorToolbar.kt    [新增] 一级工具条（复用 GlassSegmentedBar）
-│   ├── ParamPanel.kt       [新增] 按分类渲染的参数卡（预设分类走 PresetThumbRow 缩略图）
-│   └── ExportSheet.kt      [新增] 导出 Sheet
-├── ui/settings/
-│   ├── SettingsScreen.kt   [新增] 设置页（六组：外观 / 导出 / AI 与性能 / 存储 / 关于 / 高级）
-│   ├── AppSettings.kt      [新增] 设置模型（SharedPreferences 持久化 + mutableStateOf 可观察 + 版本戳/迁移）
-│   └── AboutSheet.kt       [新增] 关于 Sheet（含开源组件署名）
-├── ui/home/
-│   ├── HomeScreen.kt       [重构] 「调色台」：极简（展示位即唯一入口）
-│   ├── CameraSheet.kt      [新增] 相机面板的模态容器
-│   └── CameraPanel.kt      [未动] P2 直连逻辑，token 迁移是独立待办
-└── MainActivity.kt         [修改] 接入 AppShell（2 Tab），编辑器全屏置于外壳之外；主题模式 + AppSettings；零编辑对比基线；渲染监听含半径参数；图片代次 `imageEpoch` + `renderMutex` 回收纪律（§4.0.2 #3）
-```
-
-**没有落地的两项**（刻意，见 §7.2）：`ui/editor/EditorUiState.kt`（状态收敛属「能力」阶段）、
-`GlassToolbar.kt`（并入 `EditorToolbar.kt` + 共用 `GlassSegmentedBar`）。
-
-**约束**：本次改造**只动 UI 层**，`core/edit/**`、`core/camera/**`、`ml/**` 一律不碰，
-以免影响已通过 CI 的 P1p-2c 与待真机验收的 P2/P1p-1c。
-
-> **v2.0 之后增补的文件**（不在上表，属后续批次）：`ui/components/ParamSlider.kt` 的拇指尺寸回调、
-> `core/edit/ToneCurve.kt` + `core/edit/Histogram.kt`（曲线锚点换算与直方图统计）。
-> ⚠️ **2026-10-25 更正**：直方图的 UI 入口**不在「曲线」分类**——§4.0.10 把调色拆成
-> 「明暗/颜色」后，RGB 直方图挂在**「明暗」页**（`ParamPanel` 的 `HistogramView`，
-> 与曝光/对比度同页），曲线页只管锚点换算。上表其余条目仍然准确。
-
----
-
-## 10. 静态预览
-
-- **`docs/UI3.0.html`**（134KB）——**当前规范的唯一真值来源**，16 个屏的完整 mock（A~N + J′/L′ 横屏），
-  `:root` 是色板、CSS 是尺寸。改任何 token 前先在这份里查。
+- **`docs/UI3.1.html`** —— **当前规范的唯一真值来源**（`UI3.0.html` 为被取代的上一版设计稿，
+  两者都入库、都要改 token 前对照；冲突时以 UI3.1 为准）。
 - `docs/app_icon.svg` —— 应用图标源文件（自适应三层）。
 - `UI2.0.html`（UI 3.0「Studio」备选稿）已于 2026-11-07 移入本地 `docs/archive/`（不入库），取回方式见其 README。
 - ⚠️ `ui_preview.html` **不是归档，是删除**：提交 `8784274`（2026-11-06）把它从 `docs/` 移除，
@@ -1136,71 +710,11 @@ app/src/main/java/com/hifn/pixelcake/
 
 ---
 
-## 11. UI 3.0 落地对照（2026-11-01 实测核对 · **历史快照**）
+## 10. 已知偏离（有账、暂不修）
 
-> 本节只回答一个问题：**规范里那 16 个屏，代码到底做到哪了。**
-> 判据是真机逐屏核对 + 代码检索，**不是按文档推断**（这个项目已经吃过一次「docs 说做完了、
-> 代码其实没有」的亏，见 `ENGINEERING_NOTES.md` §9.1）。
->
-> ⚠️ **本节是 2026-11-01（v0.6.2 之后）的时点快照，不是当前状态**。此后 v0.6.6
-> （用户预设库 / 强度环）、v0.7.0（模型中心 N、导航层）、v0.7.1（Q5 手动旋转）又推进了多项。
-> 当前功能状态以 `README.md` 版本历史 + `DEV_PLAN.md` §0 + `ENGINEERING_NOTES.md` §15~§17 为准；
-> 下面逐屏标注**保留原时点结论**，供追溯「当时差在哪」。
-> **真机逐屏验收仍未闭环**（`DEV_PLAN.md` §10），因此下面的 ✅ / ⚠️ / ❌ 标记不要当作现行验收结论。
->
-> 状态：✅ 已落地 · ⚠️ 部分（有明确缺口） · ❌ 未做
+> 下列偏离是**算过账的取舍**，不是待修清单。规范真值见 `docs/UI3.1.html`；
+> 2026-11-01 的三次落地核对记录已归档到 `docs/archive/UI_DESIGN_v1_pre-2026-12-12.md`。
 
-| 屏 | 状态 | 实际实现 / 缺口 |
-|---|---|---|
-| **A 首页** | ✅ | `ui/home/HomeScreen.kt`：hero 三入口 + 作品/设置 tab。「最近编辑」规范**自标 P4**（允许延后）；光圈徽标按下旋转未做 |
-| **B 编辑器默认** | ⚠️ | 五段齐（顶栏 / 直方图条 / 照片 / Deck / Rail）。**顶栏比规范多「撤销 · 重做」两项**（规范 6 项里没有撤销/重做，它把「回到之前」交给历史）；「自动」规范标注为**预留位**，不算缺口 |
-| **C 手势调节** | ✅ | `EditorScreen.previewGestures` 单协程状态机（捏合 / 平移 / 双击 / 长按 / 单指涂抹互不冲突） |
-| **D 点哪修哪** | ⚠️ | **2026-11-02 地基已就位、UI 未接线**：`ObjectMasks.scopeAt(u, v)` 命中测试（读 6 类原始概率 argmax，零网格构建）+ `previewGestures(onPick)` 手势钩子（默认 null ⇒ 现有行为零变化）。缺：`MainActivity` 持有 `ObjectMasks` 并传下来、调用点传 lambda、**琥珀蒙版轮廓描边**（尚未开始） |
-| **E 曲线** | ✅ | **2026-11-01 补齐**：`ui/components/CurveEditor.kt` —— 可拖三锚点 + **分段线性**曲线（与 `buildLumaLut` 同构）+ 直方图垫底 |
-| **F 预设 + 强度环** | ⚠️ | 缩略图 / 风格 / 滤镜 ✅。「**强度环**」未做（要按强度对 81 项参数栈插值，是新算法）；「**另存预设**」未做（预设目前是内置常量，无持久化层） |
-| **G 分割对比** | ✅ | **2026-11-01 落地**：`Canvas` 双绘 + `clipRect(right = w·pos)`，44dp 手柄；与「长按看原图」互斥 |
-| **H 自适应亮档** | ✅ | **2026-11-01 落地**：`PaperChromeColors` + `ChromeSkin(light)`。判据 = 直方图亮度重心（归一化不影响重心）+ 双阈值滞回 0.66/0.58。**只覆盖 `.tb / .histstrip`**，Deck / Rail 不切纸色 |
-| **I 导出回执** | ✅ | **2026-11-01 落地**：回执卡（已导出 / 相册 / 格式·质量 / 尺寸 / 预设 / 分享·完成）。`Uri != null` 即成功判据 |
-| **J 相机仪表盘** | ⚠️ 待核 | `ui/home/CameraPanel.kt` 存在，但仪表盘形态未逐项比对 |
-| **J′ 系留仪表盘 · 横屏** | ❌ | 无横屏双栏布局 |
-| **K 拍摄 → 自动出片流** | ❌ | `camera/CameraBatch.kt` **数据层已存在**，缺整块 UI |
-| **L 会话历史 · 批量** | ❌ | 同上 |
-| **L′ 会话批量 · 横屏** | ❌ | — |
-| **M 设置** | ✅ | `ui/settings/SettingsScreen.kt` |
-| **N 端侧模型中心** | ⚠️ | **2026-11-02 降级实现**：状态内联在「设置 → AI 与性能」卡片 —— 加速器 / 熔断状态 / OOM 计数 / 概率缓存 + 手动刷新。规范要的是独立页面，开导航层留到相机系留那批一起做 |
-
-**统计**：✅ 7 屏 ｜ ⚠️ 5 屏 ｜ ❌ 4 屏。
-
-### 11.1 顶栏的最终形态（2026-11-01 精简）
-
-```
-←   [撤销] [重做] [历史] [对比原图] [分割对比]        [导出]
-```
-
-- **移除「重置」**：它是低频且破坏性的动作，不该和撤销/重做挤在一起。
-  功能由**历史面板里的「起始（未编辑）」**承担 —— 而且更安全：
-  `history.reset()` 会清空整个栈（不可撤销），「跳到起始」只是往回走，随时能跳回来。
-  ⚠️ 两者**不完全等价**：`onReset` 可能还顺带清画笔蒙版与预设选中态，
-  所以该参数仍保留在 `EditorScreen` 签名里（未接线），不要静默删除。
-- **移除「编辑」标题**：它是这条带子上唯一占宽的长文字（约 40dp）。编辑器是全 App 唯一的
-  编辑界面，照片 + 工具栏已经说明「你在哪」。宽度从约 362dp 降到 288dp（412dp 机型余量 50→124dp）。
-- **图标而非文字**：除「导出」外全部为 24×24 线性图标。「导出」保留文字胶囊是因为它是
-  **全屏唯一的主操作**（琥珀软底），改成图标会混进一排次级图标里、主次消失。
-- ⚠️ 图标必须带 `contentDescription`：`PathIcon` 只画路径、不带语义，
-  `IconAction` 的 `label` 参数此前**从未被使用** ⇒ 6 个图标对读屏全无声。已在
-  `IconAction` 补 `.semantics { contentDescription = label }`（2026-11-01）。
-
-### 11.2 规范未给 mock、但已实现的两个界面
-
-| 界面 | 依据 | 形态 |
-|---|---|---|
-| **历史面板** | §09 文字「历史丝带」 | 居中卡片，列出 `0..depth` 全程，当前步琥珀底 + 「当前」标记，点击跳转；列表 `heightIn(max=360dp)` 可滚 |
-| **导出回执** | §I mock | 底部卡片，点遮罩关闭 |
-
-这两个**没有 mock 可对照**，所以版式是按规范文字 + 现有 token 推的 —— 真机觉得不对可以直接改，
-不构成「偏离规范」。
-
-### 11.3 已知偏离（有账、暂不修）
 
 | 项 | 现状 | 为什么不动 |
 |---|---|---|
@@ -1208,15 +722,3 @@ app/src/main/java/com/hifn/pixelcake/
 | Deck 内容滚动 | 保留 `verticalScroll` 兜底 | Q3 改写：「永不滚动」降级为**意图**而非约束 —— 4 滑块组在 248dp 里放不下是算过的账（chips 36 + 4×46 + hint 30 + padding 28 ≈ 278dp），滚动兜底是**当前正确实现**；拆细分组才是根治路径 |
 | 常驻合成层 | 5 层（照片 / 顶栏 / 直方图条 / Deck / Rail） | 规范要求 ≤4。要省只能合并顶栏与 Rail，属结构决策 |
 | 间距 | 9 处非七档字面值（`10.dp`×3、`6.dp`×2、`96/18/5/3`） | `10` 是顶栏与 Rail 的统一水平内边距（对齐用），`6` 在压直方图条高度。**「偏离七档」不等于错误** |
-
-### 11.4 一句话结论
-
-**2026-11-01 时点结论**：结构与语言已完全落地（One-Surface + 暗房暖石墨 + 琥珀单主体），
-当时缺的是**四条支线**：相机系留支线（J′/K/L/L′）、端侧模型中心（N）、点哪修哪（D）、
-预设强度环（F）。
-
-**后续销账（2026-11-14 复核）**：用户预设库与「另存预设」随 v0.6.6 落地
-（`ENGINEERING_NOTES.md` §15）；模型中心（N）与导航层随 v0.7.0 落地（§16）；
-点哪修哪（D）的拾取模式已有 `EditorScreen.kt:346–348` 的 `pickActive` 接线。
-相机系留 UI 与轮廓描边的**逐屏核对**仍属真机验收范围（`DEV_PLAN.md` §10），未擅自改标。
-⇒ 本节 `✅ 7 ｜ ⚠️ 5 ｜ ❌ 4` 的统计自洽，但**是历史时点数据，不再作为现行完成度依据**。

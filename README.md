@@ -82,7 +82,7 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 🧴 人像精修 | 皮肤画笔与 AI 肤色蒙版、磨皮、美型液化（人脸锚点）、祛瑕、追色 |
 | 🪄 对象作用域调色 | **批次 5**：同一套调色参数可作用在「整图」或识别到的对象（8 个作用域 = 模型原生 6 类 + 2 个派生），图层栈可叠加 |
 | 🤖 端侧 ML | LiteRT `CompiledModel`（GPU→CPU 级联、永不崩的降级链）：6 类人体分割染色蒙版 + 人脸框/关键点，模型随包内置 |
-| 📸 **系留出片 v2** | 连接 Sony A7C II → 仪表盘（电量/存储/曝光）→ **拍摄到达流**（轮询新对象→自动下载→套默认修图参数→导出相册，3s 轮询）→ 会话批量 |
+| 📸 **系留出片 v2** | 连接 Sony A7C II → 仪表盘（电量/存储/曝光）→ **拍摄到达流**（轮询新对象→自动下载→套默认修图参数→导出相册，事件唤醒 + 2.5s 兜底）→ 会话批量 |
 | 📷 相机直连 | **全屏取景页**：Sony 远程扩展（PC Remote 模式）下实时取景画面 + 遥控快门；机身照片缩略图栏（RAW / 精修 / 已出片标记）→ 单张导入精修或批量套预设导出。⚠ 真机 USB 链路尚未验证，详见 `ENGINEERING_NOTES.md` §31 |
 | 💾 导出 | JPEG / PNG（可选画质）；**可取消**（逐带检查点，取消不留幽灵文件）；**最小 EXIF 回写**（机身/拍摄参数 + 方向恒正）；RAW 全分辨率分带渲染，非 RAW 按设备档位选分辨率；导出成功后按钮切换形态 |
 | 📊 工具 | 曲线编辑器（黑场/中间调/白场锚点）+ **RGB 三通道直方图**（明暗页，叠加显示） |
@@ -95,7 +95,7 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 
 - ☁️ **P3**：NAS 后台引擎 —— Docker 化 Rust 服务与任务队列（手机控 NAS、单张/批量后台修图）
 - ⚡ GPU/AGSL 预览管线（当前预览是 CPU 多线程分带管线）
-- 📷 相机「边拍边看」（liveview）评估 —— 需 Sony CRSDK / ScalarWebAPI，当前 PTP 能力以传输照片为主
+- ? **P2 真机验证**：相机直连的 USB 链路（握手 / 取景帧率 / 遥控快门）尚未在真机跑通，见 `ENGINEERING_NOTES.md` §31.6
 
 ---
 
@@ -162,64 +162,30 @@ com.hifn.pixelcake
 
 ## 🗺 路线图
 
-| 阶段 | 目标 | 状态 |
+| 阶段 | 状态 | 说明 |
 |---|---|---|
-| **M0a** | SDK 升 minSdk36 + CI 出首个可装 APK + DebugLog | ✅ |
-| **M0b** | ARW 内嵌预览解码（纯 Kotlin，零 NDK） | ✅ |
-| **P1a** | 最小可用编辑链路 → **首个真机可测 APK**（导入/曝光·曲线·LUT/导出/日志） | ✅ |
-| **P1b** | 人像修图（磨皮/液化/祛瑕/追色）、RAW 全量 16-bit 编辑与预设 | ✅（真机验收持续进行） |
-| **P1+** | LiteRT 自动皮肤蒙版与人脸关键点 | ✅（真机效果仍需验收） |
-| **批次 1~5** | 调色参数体系（81 项）+ 对象作用域图层 | ✅ |
-| **UI v2.0** | 玻璃化的工作台外壳与五段式编辑器 | ✅ |
-| **UI v2.1** | 预览缩放/平移/双击 + 调色菜单重排（7→6）+ RGB 直方图 + 尺寸回调 | ✅ |
-| **UI 3.0** | **「Aperture」全量改版**（One-Surface / 双通道 / 点哪修哪 / 强度环 / 自动增强 / 历史丝带 / 分割对比 / 导出回执 / 曲线本体 / 系留出片 v2） | ✅ |
-| **P2** | Sony USB PTP 传输与批量预设处理 | ✅（真机兼容性待验证） |
-| **v0.9.7 候选** | **相机直连全屏取景页**（`ENGINEERING_NOTES.md` §31）：Sony 远程扩展实时取景 + 遥控快门 + 传输层加固；拔线即关会话、已授权机身开页即连 | ⚠ 未发版（分支 `camera-liveview`，真机未验证） |
-| **v0.8.0** | **自由裁剪**（pristine 空间矩形 × 旋转复合；RAW 带级窗口；三管线一致） | ✅ |
-| **v0.9.0** | **3D cube LUT 电影感调色**（形态 B：自制 PCB3 二进制表 + 三线性采样） | ✅ |
-| **P3** | NAS Docker 化 + HTTP API，单张/批量后台修图 | 🔜 |
+| **P1a / P1b / P1+ / 批次 1~5** | 已完成 | 编辑链路、人像修图、RAW 全量、LiteRT 端侧模型、调色参数体系与对象图层 |
+| **UI 3.0 / 3.1** | 已完成 | 「Aperture」改版与逐屏修订（真机视觉验收仍在进行） |
+| **P2 相机直连** | 传输可用，**真机待验** | USB PTP 传输、批量预设；全屏取景页（Sony 远程扩展）在 `camera-liveview` 分支，见 `ENGINEERING_NOTES.md` §31 |
+| **P3 NAS 后台引擎** | 未启动 | Docker 化服务 + 任务队列（手机控 NAS、单张/批量后台修图） |
+
+> 各阶段的详细目标与判据见 [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md)；这里只区分「已完成 / 在途 / 未启动」。
 
 ### 版本历史
 
 | 版本 | 内容 |
 |---|---|
 | `v0.9.6` | **UI 3.1 全量落地**：首页 / 编辑器 / 相机 / 设置逐屏按新版布局与层级修订稿重做；`ParamSlider` / `GlassCard` 重做，连机会话图库化补齐；`MainActivity` 导入/恢复/缩略图重推导链路整理；修剪直方图与人脸后处理冗余逻辑。新增 `docs/UI3.1.html` 设计稿；383 单测全过，两轮 CI 零红 |
-| `v0.9.5` | **对标正版 UI：连机会话图库化**（`ENGINEERING_NOTES.md` §30）：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
-| `v0.9.4` | **真机连接诊断批**（`ENGINEERING_NOTES.md` §29）：HomeScreen USB 广播/到场探测全上日志（`usb probe {reason, count}`）+ 相机直连入口点击上日志 + 启动快照带 USB 设备计数 + 未检测到提示补一加 OTG 开关项；versionCode 归位（32） |
+| `v0.9.5` | **对标正版 UI：连机会话图库化**：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
+| `v0.9.4` | **真机连接诊断批**：HomeScreen USB 广播/到场探测全上日志（`usb probe {reason, count}`）+ 相机直连入口点击上日志 + 启动快照带 USB 设备计数 + 未检测到提示补一加 OTG 开关项；versionCode 归位（32） |
 | `v0.9.3` | **云端走查加固 + 裁剪覆盖层修复**：P1 裁剪覆盖层被误插进 `if(pickActive)` 块（拾取模式外永不渲染）；走查脚本崩溃加固（bounds None 竞态 / dump 文本当树传 `find_contains`）+ 走查输出落盘进证据 + 导入环节整体重试 ×3 + 重试循环逃逸强化。⚠️ 本版发版漏抬 versionCode（见 v0.9.4） |
 | `v0.9.2` | **审计修复批**：P0 3D LUT 并行带数据竞争（采样 21-bit 定点打包 Long，零共享缓冲）+ P2 出片计数口径 + P3 快门钮读屏语义 |
-| `v0.9.1` | **联机拍摄体验超车**：遥控快门（PTP InitiateCapture）+ 拍后即拉（唤醒轮询，按快门→1~2s 出片）+ 拍摄计数/存储余量 |
-| `v0.9.0` | **3D cube LUT 电影感调色**（DEV_PLAN §3.4 形态 B 落地）：10 张自研公式 PCB3 表（33³，2.1MB，零授权风险）；三线性采样进 PixelProgram 色域级；滤镜页签 + 电影感预设组；CubeLutTest ×6 |
-| `v0.8.1` | **导出尺寸档位**（原始/2048/1080，分享场景出图快；裁剪/旋转按比例缩放）+ **裁剪入口上主工具面**（Rail 第 7 项，动作语义；切类目自动退出）+ 裁剪×分割对比互斥门 + 工作框失配复位 |
-| `v0.8.0` | **自由裁剪**（里程碑号）：pristine 空间矩形与旋转解耦；预览 16-bit 母版重推导；RAW 带级裁剪窗口（暗角/颗粒按裁剪后画幅，三管线逐位一致）；sRGB 位图烘焙；撤销栈/会话存档全链路；EditCropTest ×12 |
-| `v0.7.7` | **收尾批**：性能 P2-2（maskRowSpan 每帧 2.8M 采样→身份缓存）/P3-3（轮廓与直方图 Path 缓存）/P3-5（binder 探测三处移出主线程）/P3-6（Deck 手势动画帧重启）；安全 LOW-3（模型指纹 pin）+ MEDIUM-1 收口（TIFF 魔数预过滤，ArwMagicTest ×6）；T4 尾项；versionName 归位 |
-| `v0.7.6` | **安全+性能专家全量审计**：0C/0H/2M/5L + 1P0/3P1（系留渲染下主线程 ANR、largeHeap、会话恢复 IO 化、系留轮询前台闸门）；多轮 UI 审计遗留全清 |
-| `v0.7.5` | **复测审计批**：视觉 17 项 + 流程 9 项（误触返回保留会话 + 首页「继续上次编辑」、导出回执真实尺寸、预设强度记忆等） |
-| `v0.7.4` | **用户视角 UX 全量审计**：撤销/重做回归顶栏、Deck 三档收起、悬浮直方图胶囊、编辑动作行迁入历史面板 |
-| `v0.7.3` | **三路工具审计**：运行时/视觉/流程全量修复 + 云端复测基建（SAF 轮询、dump 定位探针） |
-| `v0.7.2` | **运行时/视觉全量审计批**：琥珀选中语言统一、CJK 排版、触控目标、暗档自适应 |
-| `v0.7.1` | **Q5 手动旋转**（审计裁决「都要」）：顶栏旋转按钮（顺时针 90° 步进）；**会话级旋转**——从无损原图重推导（零累积损失），预览/对比/ML 蒙版/缩略图全链路同转；导出端烘焙（sRGB 解码预旋转；RAW 渲染后旋转 + RotatedMask 装饰器无损映射蒙版 + 液化锚点逆映射）；旋转进撤销栈；线性母版 16-bit 纯下标重排（零精度损失）+ 2 个旋转测试类（`EditRotationTest` 8 + `LinearImageRotateTest` 5 断言） |
-| `v0.7.0` | **架构与诊断**：**T2 导航层完整化**（sealed AppScreen + NavStack，编辑器内再导图防栈叠层，6 断言单测）；**模型中心页**（UI3.0 §N：分割/人脸模型加载状态、加速器、OOM/缓存只读诊断，设置→高级→模型中心）；**预设导入/导出**（我的预设页：SAF 导入 + FileProvider 分享 `.pcpreset.json`，id 冲突自动重生成）；.gitmodules 去浮动 branch（P3 合规） |
-| `v0.6.6` | **用户预设库**（T1 解锁的首个功能）：编辑器「预设 → 我的」把当前调法存为自定义预设（JSON 原子写 + 坏文件留证 + 9 断言单测），应用/强度环与内置同型；**相机批量与系留默认参数均可选自定义预设**；瑕疵描迹按语义不入预设 |
-| `v0.6.5` | **审计剩余项全量清账**（hy4 阶段 2/3 + Q 决策）：**协议** E1 属性码撞码修正（0x5007/0x5008/0x5009 按 PTP 标准）+ datatype 校验 + 数据阶段事务号校验对称 + E2 SessionID 存档 + E3(b) 诊断上屏 + E5 注释修正；**并发** A4 帧栅栏回收 / A5 进度回调切主线程 / A6 缩略图去锁不堵首帧；**无响应** D1 后台线程释放 USB / D2 busy 进 finally×4 / D3 日志攒批刷盘 / D4 缓存清理进 IO / D5 渲染分片等待加超时；**内存** B1 导出即回收底图+6-8GB 档收敛 / B2 笔刷蒙版网格化（131MB→≤4MB）/ B4 openLinear 内存预算；**质量** M-3 Bayer 有序抖动（16-bit→8-bit）/ M-4 thermal headroom 进日志；**诚实界面** U2 强度 0 禁用修饰量 / U3 分级色相 chip / U6 重置接线 + 磨皮阈值滑块 / 横滑 chips 截断渐隐；**架构** T2 BackHandler（系统返回=安全退出编辑器）+ 生命周期决策可测化 + TetherProcessor 抽取（K1/K2/K3 回归测试）/ **T3 横屏最小可用**（Deck 右侧栏）/ **T4 无障碍语义清单**；**护栏** `catch(Throwable)` CE 闸门进 kotlin_gates.py；Q1/Q2/Q3/Q6 决策落地；死代码清理。+5 组新测试 |
-| `v0.6.4` | **外部审计整改批次**（qwen3.8 + hy4 双审）：P0-2 **EXIF/方向层落地**（解码烘焙 Orientation 矩阵、导出回写最小 EXIF 集）；P1-3 **导出可取消**（sRGB 逐带取消 + 幽灵文件删除 + CE 重抛）；P1-2 **直方图按带累加**（19MB/帧垃圾清零、进 renderMutex、isActive 检查点）；P1-5 **系留健壮化**（开系留播种基线、坏对象记账、位图回收进 finally、renderIntoSrgb 返回值消费）；U4 **空作用域禁用**（`coveredScopes` 判空 + chip 禁用 + 说明）；U1 滤镜强度空转修复；P1-15 悬空 rawCachePath / NotApplicable Hint 矛盾修正；**T1 参数栈 JSON 序列化**（`EditDocument` + 版本迁移骨架，解锁另存预设/项目/P3 契约）+ 3 组新单测 |
-| `v0.6.3` | P0 三项修复（系留 ARW 走 LibRaw 管线、陈旧直方图清位、exifinterface 依赖）+ 两份审计报告入库 |
-| `v0.6.2` | **UI 3.0「Aperture」全量改版**：One-Surface 编辑器 + 双通道调节 + 点哪修哪 + 强度环 + 自动增强 + 历史丝带 + 分割对比 + 导出回执 + 曲线本体 + 系留出片 v2 + 暖石墨琥珀主题 + 自适应图标 |
-| `v0.6.1` | PTP GetDevicePropValue 扩展（电量/ISO/光圈） |
-| `v0.6.0` | UI 3.0 架构 + 版本抬升 |
-| `v0.5.1` | PTP GetDevicePropValue 预备 + 版本号对齐 |
-| `v0.5.0` | **第二轮全量审查**（3 个 P1：`RawLinearSource` 的 use-after-free 互斥、`raw_bridge` 缓冲校验的 32 位截断、ARW 预览候选超限回退；另 12 个 P2 含两个 `Histogram` 真 bug）+ **删除 `ui/editor/curves/` 死代码**（3 文件）+ 3 个新测试；**UI v2.1**：预览缩放（双指 ≤8×/ 双击 2.5× / 按住看原图，单协程手势状态机）、调色菜单 7→6 重排、RGB 三通道直方图、尺寸回调（字阶 28→24 等） |
-| `v0.4.7` | **全量代码审查修复**：21 个 P0（撤销丢对象层、绿/蓝曲线静默跳过、颗粒映射反向、JPEG 与 RAW 阶段顺序不一致、导出 0 字节图、native 句柄竞态、USB close 竞态、PTP 失步、19 个美容滑块无效果等）+ 性能批次（逐像素 64 位除法、900MB 分带垃圾、131MB 无谓重采样）+ UI 规范修复 + 新增 13 条回归断言 |
-| `v0.4.6` | ML 缓存键改为**会话代次**（修「同 URI 更新后误用旧人脸/分割」）+ 渲染提交判据补 `completed`；chip/预设改按宽度换行；控件尺寸回调（一级分类 48dp、滑块拇指 20dp） |
-| `v0.4.5` | 细部位美容 + 44 套分类预设 + 追色 mono 去色 + 曲线/直方图工具 |
-| `v0.4.4` | UI Redesign v2.0 |
-| `v0.4.0` / `v0.4.1` | 调色批次 1~4（81 项）/ 批次 5 对象作用域 |
 
-（`v0.1.0` → `v0.9.6` tag 齐全，Release 页可下载签名 APK；
-当前 `app/build.gradle.kts` 为 `versionCode = 34` / `versionName = "0.9.6"`，与 `v0.9.6` tag（`ba7f901`）一致。）
+> 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
+> 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
+> **当前版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`），Release 页可下载签名 APK。
 
 ---
-
 ## 📱 设备要求
 
 - **Android 16+（API 36）**，targetSdk / compileSdk **36**（暂对齐；CI runner 未发布 `platforms;android-37`，待官方发布后升 37）
@@ -285,13 +251,13 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 | 文档 | 作用 |
 |---|---|
 | [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md) | **开发计划（唯一有效）**：项目介绍 / 功能矩阵 / 核心原理 / 技术路线 / 代码架构 / 设备要求 / 风险 / 文档索引 |
-| [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | **工程笔记（改代码前必读）**：仓库与协作约定、Compose 布局陷阱、渲染/并发纪律、构建与发版、历史审查整改台账（§7~§17）。**每一条都是被真机 bug 逼出来的** |
+| [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | **工程笔记（改代码前必读）**：仓库与协作约定、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）。**每一条都是被真机 bug 逼出来的** |
 | [`docs/UI3.0.html`](docs/UI3.0.html) | **UI 3.0「Aperture」设计稿（当前唯一真值）**：14 屏 + 2 横屏 + 动效系统 + 性能字号审计 + token 真值 |
-| [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §4.0.x 真机反馈修正表（编号被代码 KDoc 引用，数值已由 UI3.0 接管） |
+| [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §10 已知偏离（编号被代码 KDoc 引用，数值真值见 `UI3.1.html`） |
 | [`docs/TONING_DESIGN.md`](docs/TONING_DESIGN.md) | 调色参数体系：参数全表、管线顺序、分批实施与落地记录（批次 1~4） |
 | [`docs/OBJECT_TONE_DESIGN.md`](docs/OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表、数据模型、单趟逐层 lerp、验收方式 |
 | [`docs/ONDEVICE_MODEL_PLAN.md`](docs/ONDEVICE_MODEL_PLAN.md) | **端侧模型规划**：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 |
-| [`docs/Github_CI.md`](docs/Github_CI.md) | **v0.7.0 发版 CI 报告（历史快照）** + v0.7.1 可见失败 run 记录；全绿后覆盖重写 |
+| [`docs/Github_CI.md`](docs/Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 |
 | [`docs/app_icon.svg`](docs/app_icon.svg) | App 图标资产（自适应三层：背景/前景/单色） |
 | `docs/archive/` | **本地历史存档（不入库）**：早期规划稿、UI2.0 备选稿、阶段设计存档（`PHASE_DESIGN_HISTORY.md`，KDoc 编号引用的溯源处）、两份外部审计报告。**被 `.gitignore` 屏蔽 ⇒ 克隆仓库看不到**；入库过的原件可 `git show v0.6.4:docs/<文件名>` 取回 |
 
