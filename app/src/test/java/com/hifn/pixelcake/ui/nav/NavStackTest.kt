@@ -65,4 +65,21 @@ class NavStackTest {
         assertEquals(1, nav.depth)
         assertEquals(AppScreen.Workspace, nav.current)
     }
+
+    @Test
+    fun camera_thenEditor_backReturnsToCamera() {
+        // v0.9.7 拍完即修的动线：Workspace → Camera → Editor；修完返回应回到相机页，
+        // 再返回才回工作台（不能一步跳回首页，也不能卡在相机页）
+        val nav = stack()
+        nav.push(AppScreen.Camera)
+        assertEquals(AppScreen.Camera, nav.current)
+        nav.push(AppScreen.Editor)
+        assertEquals(AppScreen.Editor, nav.current)
+        assertEquals(3, nav.depth)
+        assertTrue(nav.pop())
+        assertEquals(AppScreen.Camera, nav.current)
+        assertTrue(nav.pop())
+        assertEquals(AppScreen.Workspace, nav.current)
+        assertEquals(1, nav.depth)
+    }
 }

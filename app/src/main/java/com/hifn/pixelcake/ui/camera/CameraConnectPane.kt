@@ -82,7 +82,8 @@ internal fun CameraConnectPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                controller.devices.isEmpty() -> NoDeviceCard(onRescan = { controller.scan() })
+                // 「重新检测」也想直接连：已授权的 Sony 机身在场就自动连接，没授权才留给用户点
+                controller.devices.isEmpty() -> NoDeviceCard(onRescan = { controller.scan(autoConnect = true) })
 
                 else -> {
                     for (d in controller.devices) {

@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -81,6 +82,7 @@ import com.hifn.pixelcake.ui.home.ResolutionProfile
 import com.hifn.pixelcake.ui.home.probeCapabilities
 import com.hifn.pixelcake.ui.home.resolutionProfile
 import com.hifn.pixelcake.ui.camera.CameraOpenRequest
+import com.hifn.pixelcake.ui.camera.CameraScreen
 import com.hifn.pixelcake.ui.settings.AppSettings
 import com.hifn.pixelcake.ui.settings.SettingsScreen
 import com.hifn.pixelcake.ui.settings.rememberAppSettings
@@ -165,9 +167,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 识别「插上 USB 设备把本 App 拉起来」的启动 Intent，并给首页发一张开相机页的票。
-     * 票据是一个全局信号（见 [CameraOpenRequest]）：相机页由首页托管，
-     * 从这里到首页隔着主题层与导航层，逐层透传要改三处签名。
+     * 识别「插上 USB 设备把本 App 拉起来」的启动 Intent，并发出开相机页的信号。
+     * 票据是一个全局快照状态（见 [CameraOpenRequest]）：[AppRoot] 在组合里读它、
+     * 看到 nonzero 票号就 push `AppScreen.Camera` —— Intent 只在 Activity 手里，
+     * 从这里到根组合之间没有现成的参数通道。
      */
     private fun openCameraIfUsbLaunch(launch: Intent?) {
         if (CameraOpenRequest.fromIntent(launch)) {
@@ -195,6 +198,20 @@ private fun AppRoot(settings: AppSettings) {
     // 加新页面 = 加枚举值 + push，而不是再发明一个 `xxOpen` 布尔。
     val nav = remember { NavStack<AppScreen>(AppScreen.Workspace) }
     val editorOpen = nav.current == AppScreen.Editor
+    // 全屏相机直连（v0.9.7）：一条**盖在外壳之上**的全屏路由（渲染处在文件末尾的 else 分支）。
+    val cameraOpen = nav.current == AppScreen.Camera
+    // 插相机把本 App 拉起来（清单的 USB_DEVICE_ATTACHED → openCameraIfUsbLaunch → CameraOpenRequest）：
+    // 根组合看到票号就进相机页，用户不用再自己找入口。
+    // 编辑器开着时**不切**（票据留着，退出编辑器后再进）—— 那会把修到一半的编辑页换掉。
+    val cameraTicket = CameraOpenRequest.ticket
+    LaunchedEffect(cameraTicket, editorOpen) {
+        // 票据取走即作废：否则下一次重组 / 回到首页时相机页会再弹一次
+        if (!editorOpen && cameraTicket > 0 && CameraOpenRequest.take(cameraTicket) &&
+            nav.current != AppScreen.Camera
+        ) {
+            nav.push(AppScreen.Camera)
+        }
+    }
     var imported by remember { mutableStateOf<DecodedImage?>(null) }
     // Q5 手动旋转：pristine = 导入原样（**永不旋转**的基准）；imported = 旋转后的会话源。
     // 旋转从 pristine 重推导（零累积损失），替换 imported ⇒ 渲染/ML/缩略图/对比全链路
@@ -1958,25 +1975,45 @@ private fun AppRoot(settings: AppSettings) {
         }
     } else {
         // 外壳：底部 2-Tab + 页面转场。编辑器**不套在这一层**（全屏工作台）。
-        AppShell(current = tab, onSelect = { tab = it }) { currentTab ->
-            when (currentTab) {
-                PixelCakeTab.Darkroom -> HomeScreen(
-                    settings = settings,
-                    onOpenSettings = { tab = PixelCakeTab.Settings },
-                    onResumeSession = { resumeSession() },
-                    onImportPhoto = { photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onImportArw = { arwLauncher.launch(arrayOf("image/*", "application/octet-stream")) },
-                    loading = loading,
-                    // 首屏状态是**纯文案**（无类别取色需求）→ 取 .text 即可。
-                    message = status.text,
-                    // P2：相机直连拉取的缓存文件（file:// 于本进程内可读，ARW 由后缀路由到线性管线）
-                    onOpenLocalFile = { file -> openInEditor(Uri.fromFile(file)) }
-                )
+        // 全屏相机页则**盖在这一层之上**、而不是替换它（v0.9.7）：
+        // ① 它得盖住底部 Tab 条、够到屏幕底边 —— 挂在首页里的全屏层做不到，
+        //    因为首页画在外壳的留白内容区里（走查截图实证：Tab 条压在相机页的吸底操作条上）；
+        // ② 首页在下面保持组合，返回时不重建 —— 否则「接入后自动打开」的到场探测
+        //    发现相机还插着，会把刚关掉的相机页立刻又推回来。
+        Box(modifier = Modifier.fillMaxSize()) {
+            AppShell(current = tab, onSelect = { tab = it }) { currentTab ->
+                when (currentTab) {
+                    PixelCakeTab.Darkroom -> HomeScreen(
+                        settings = settings,
+                        onOpenSettings = { tab = PixelCakeTab.Settings },
+                        onResumeSession = { resumeSession() },
+                        onImportPhoto = { photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onImportArw = { arwLauncher.launch(arrayOf("image/*", "application/octet-stream")) },
+                        loading = loading,
+                        // 首屏状态是**纯文案**（无类别取色需求）→ 取 .text 即可。
+                        message = status.text,
+                        onOpenCamera = {
+                            if (nav.current != AppScreen.Camera) nav.push(AppScreen.Camera)
+                        }
+                    )
 
-                // 设置页直接持有 `AppSettings`：读写都走同一份状态，写即持久化。
-                // 逐项展开成参数的话，每加一个设置项都要改三处（AppRoot / 签名 / 调用点），
-                // 而它们之间没有任何语义差别 —— 属于会被遗忘的机械改动。
-                PixelCakeTab.Settings -> SettingsScreen(settings = settings)
+                    // 设置页直接持有 `AppSettings`：读写都走同一份状态，写即持久化。
+                    // 逐项展开成参数的话，每加一个设置项都要改三处（AppRoot / 签名 / 调用点），
+                    // 而它们之间没有任何语义差别 —— 属于会被遗忘的机械改动。
+                    PixelCakeTab.Settings -> SettingsScreen(settings = settings)
+                }
+            }
+
+            if (cameraOpen) {
+                CameraScreen(
+                    settings = settings,
+                    // 出片长边与编辑器导出同口径：AppRoot 这份 profile 正是为此探测的
+                    longEdge = profile.fullResLongEdge,
+                    // P2：相机直连拉取的缓存文件（file:// 于本进程内可读，ARW 由后缀路由到线性管线）
+                    onOpenLocalFile = { file -> openInEditor(Uri.fromFile(file)) },
+                    // 返回键（含断开后再返回）：弹掉相机路由；栈底保护由 NavStack 负责
+                    onDismiss = { if (nav.current == AppScreen.Camera) nav.pop() }
+                )
             }
         }
     }

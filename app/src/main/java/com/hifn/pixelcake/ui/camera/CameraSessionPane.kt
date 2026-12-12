@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -138,12 +139,13 @@ internal fun CameraSessionPane(
                 AutoExportRow(controller)
                 Spacer(Modifier.height(Spacing.m))
                 DiagnosticsCard(title = "会话诊断", lines = controller.diagLines)
-                // 吸底操作条盖在滚动内容之上：末尾留出它的高度（含系统导航条），滚到底不被遮。
-                // 顺序不能反：`navigationBarsPadding` 在外，高度才会在 112dp 之上再加导航条高度。
+                // 吸底操作条盖在滚动内容之上：末尾留出它的高度（渐变 16 + 进度行 + 按钮 48 +
+                // 内边距 24，含系统导航条），滚到底不被遮。
+                // 顺序不能反：`navigationBarsPadding` 在外，高度才会在 128dp 之上再加导航条高度。
                 Spacer(
                     Modifier
                         .navigationBarsPadding()
-                        .height(112.dp)
+                        .height(128.dp)
                 )
             }
         }
@@ -453,7 +455,19 @@ private fun FilmStrip(controller: CameraController, gateway: CameraGateway, onOp
             }
         }
     )
+    val listState = rememberLazyListState()
+    // 新片插在最前时把视口拉回去：LazyRow 按 key 锚定「原来排第一的那张」，
+    // 不拉的话新片会落在视口左侧外面 —— 拍完反而看不到自己刚拍的（走查截图实证）。
+    val newest = photos.firstOrNull()?.handle
+    LaunchedEffect(newest) {
+        if (newest != null &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        ) {
+            listState.animateScrollToItem(0)
+        }
+    }
     LazyRow(
+        state = listState,
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         contentPadding = PaddingValues(vertical = Spacing.xs)
@@ -660,6 +674,10 @@ private fun AutoExportRow(controller: CameraController) {
 /**
  * 吸底操作条：[导入精修]（选中恰好 1 张时可用）+ [批量出片 N 张]。
  * 批量进行中换成「进度 + 取消」—— 取消只在**文件边界**生效，按钮文案如实说明。
+ *
+ * 两层底色：按钮坐在**实心底**上，上沿只留一小段渐变让滚动内容淡入。
+ * 早先整条铺渐变（透明 → 0.94），操作条本身很矮，透明的上半段正好压在按钮下面 ——
+ * 下面的预设芯片、开关文字从按钮四周透出来（走查截图实证）。
  */
 @Composable
 private fun BoxScope.ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
@@ -667,65 +685,74 @@ private fun BoxScope.ActionBar(controller: CameraController, onOpen: (File) -> U
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.3f to WorkspaceBg.copy(alpha = 0.94f),
-                    1f to WorkspaceBg
-                )
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = Spacing.page, vertical = Spacing.m)
     ) {
-        if (controller.batchRunning) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = Spacing.s),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = controller.progressText ?: "批量出片中…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Spacing.l)
+                .background(
+                    Brush.verticalGradient(
+                        0f to WorkspaceBg.copy(alpha = 0f),
+                        1f to WorkspaceBg
+                    )
                 )
-                TextButton(onClick = { controller.cancelBatch() }) {
-                    Text("取消（当前照片处理完即停）")
+        )
+        Column(
+            modifier = Modifier
+                .background(WorkspaceBg)
+                .navigationBarsPadding()
+                .padding(horizontal = Spacing.page, vertical = Spacing.m)
+        ) {
+            if (controller.batchRunning) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = Spacing.s),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = controller.progressText ?: "批量出片中…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { controller.cancelBatch() }) {
+                        Text("取消（当前照片处理完即停）")
+                    }
+                }
+            } else {
+                controller.progressText?.let { hint ->
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = Spacing.s)
+                    )
                 }
             }
-        } else {
-            controller.progressText?.let { hint ->
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = Spacing.s)
-                )
-            }
-        }
 
-        val single = controller.selectedPhotos.singleOrNull()
-        val count = controller.selectedHandles.size
-        val idle = !controller.busy && !controller.batchRunning
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            OutlinedButton(
-                onClick = { single?.let { controller.importToEditor(it, onOpen) } },
-                enabled = single != null && idle,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(Spacing.controlHeight)
-            ) {
-                Text(if (single != null) "导入精修" else "导入精修（选 1 张）")
-            }
-            Button(
-                onClick = { controller.exportSelected() },
-                enabled = count > 0 && idle,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(Spacing.controlHeight)
-            ) {
-                Text(if (count > 0) "批量出片 $count 张" else "批量出片")
+            val single = controller.selectedPhotos.singleOrNull()
+            val count = controller.selectedHandles.size
+            val idle = !controller.busy && !controller.batchRunning
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                OutlinedButton(
+                    onClick = { single?.let { controller.importToEditor(it, onOpen) } },
+                    enabled = single != null && idle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(Spacing.controlHeight)
+                ) {
+                    Text(if (single != null) "导入精修" else "导入精修（选 1 张）")
+                }
+                Button(
+                    onClick = { controller.exportSelected() },
+                    enabled = count > 0 && idle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(Spacing.controlHeight)
+                ) {
+                    Text(if (count > 0) "批量出片 $count 张" else "批量出片")
+                }
             }
         }
     }
