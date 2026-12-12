@@ -936,8 +936,11 @@ private fun AppRoot(settings: AppSettings) {
     // `rederiveSession`，每趟都重跑一次预览级渲染（≈11MB + 几百毫秒）纯属浪费。
     // 用 `AtomicReference` 而不是快照状态：它只是控制位，不需要驱动重组。
     val baselineToken = remember { java.util.concurrent.atomic.AtomicReference<Bitmap?>(null) }
-    val launchZeroEditBaseline: (DecodedImage) -> Unit = { dec ->
-        if (baselineToken.get() === dec.bitmap && compareBase != null) return@launchZeroEditBaseline
+    // ⚠️ 写成**局部函数**而不是 `val ... : (DecodedImage) -> Unit = { … }`：
+    // 赋给属性的 lambda 没有隐式标签，`return@launchZeroEditBaseline` 编译不过
+    // （CI run 47663381577 实证：`Unresolved label`）。
+    fun launchZeroEditBaseline(dec: DecodedImage) {
+        if (baselineToken.get() === dec.bitmap && compareBase != null) return
         baselineToken.set(dec.bitmap)
         val rotEpoch = rotationEpoch.get()
         val imgEpoch = imageEpoch.get()
