@@ -410,16 +410,15 @@ else:
     shot("26_preset_applied")
     root2, t2 = dump("26b_dial")
     results.append(f"PRESET APPLIED: text-in-dump={PRESET_NAME in (t2 or '')}")
-    # 强度环排在预设卡片之后：内容区只有约 300px 高，不滚动就在视口外。
-    swipe(int(W * 0.5), int(H * 0.80), int(W * 0.5), int(H * 0.66), ms=400, wait=1.0)
-    # —— v0.7.3 复测：强度环拖动（P1-1 回归 —— 旧版第一格拖动即取消预设）——
+    # 强度环在预设卡片列表**下方**：面板内容区只有约 300px，需向上滚才可见。
+    # 每滚一小步就 dump 一次（大步容易把环连同卡片一起滚过头）。
     dial = None
-    for _try in range(3):
+    for _try in range(4):
+        swipe(int(W * 0.5), int(H * 0.78), int(W * 0.5), int(H * 0.66), ms=350, wait=0.8)
         root2, t2 = dump(f"26b_dial{_try}")
         dial = find_contains(root2, "content-desc", "预设强度")
         if dial:
             break
-        time.sleep(1.5)
     if dial:
         c = bounds_center(dial[0])
         if c:
