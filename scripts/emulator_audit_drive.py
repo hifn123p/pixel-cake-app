@@ -642,13 +642,29 @@ swipe(int(W * 0.5), int(H * 0.70), int(W * 0.5), int(H * 0.30), ms=500, wait=1.0
 shot("65b_model_center_stats")
 root, mt = dump("65c_model_stats")
 results.append(f"MODEL STATS ROW: {'推理次数' in mt} SHA ROW: {'SHA-256' in mt}")
-back()
+# 模型中心是一个 ModalBottomSheet：一下返回即关。**不能连按两下** —— 第二下落在工作台
+# 根上，App 直接退到桌面，后面「恢复默认 → 回调色台 → tiny.jpg」整段全部 NOT FOUND
+# （两连 back 是 v0.7.2 时写的；截图 66 里一直是系统桌面，这段动线等于从没被走查过）。
 back()
 shot("66_settings_back")
-# 恢复默认（确认弹窗出现 → 取消）
-tap("text", "恢复", "67_reset_tap", wait=1.5, allow_missing=True)
+if PKG not in foreground():
+    # 自愈：Sheet 的返回行为再变（又退出了 App）也别让尾段空转 —— 拉回来重开设置页并滚到底
+    results.append("SETTINGS: app left foreground after model center -> relaunch + reopen")
+    wake_and_start_app()
+    tap("text", "设置", "66b_reopen_settings", wait=2.0)
+    for _ in range(2):
+        swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
+# 恢复默认（确认弹窗出现 → 取消）：「恢复」在设置页最底下的「高级」组，不在视口就再滚一屏
+if not tap("text", "恢复", "67_reset_tap", wait=1.5, allow_missing=True):
+    swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
+    tap("text", "恢复", "67b_reset_tap", wait=1.5, allow_missing=True)
 shot("68_reset_confirm")
+root, rt = dump("reset_confirm")
+results.append(f"SETTINGS RESET DIALOG: {'恢复全部默认设置' in (rt or '')}")
 tap("text", "取消", "69_reset_cancel", wait=1.0, allow_missing=True)
+root, rt2 = dump("reset_cancelled")
+results.append(f"SETTINGS RESET CANCELLED: {'恢复全部默认设置' not in (rt2 or '')} "
+               f"on-settings={'相机直连' in (rt2 or '')}")
 
 # ———— L. 边界：tiny.jpg ————
 tap("text", "调色台", "70_back_darkroom", wait=1.5, contains=True, allow_missing=True)
