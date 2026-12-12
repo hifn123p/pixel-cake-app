@@ -311,62 +311,67 @@ shot("21_dual_channel_drag", delay=0.3)
 # ———— E. 曲线拖动（切到曲线，拖中锚点）————
 tap("text", "曲线", "22_rail_curve", wait=2.0)
 shot("23_curve_deck")
-# —— v0.7.4 复测：Deck 三档收起（用户痛点 1/2：预览被固定背景遮挡）——
-# 上拖手柄 → Deck 吸附收起为 44dp 单行 → 预览面积 +148dp。
-# 复测修正：手柄坐标用 dump 定位（估算坐标会打在 Deck 内容上）。
-root, hDump = dump("23a_handle")
-handle = find_contains(root, "content-desc", "调整参数面板高度")  # v0.9.2：hDump 是文本，曾错传杀整轮
-if handle:
-    c = bounds_center(handle[0])
-    if c:
-        # v0.7.5 复测修正：**下拖** = Deck 变矮（上拖是变高）—— 旧方向反了
-        run(["shell", "input", "swipe", str(c[0]), str(c[1]),
-            str(c[0]), str(c[1] + int(H * 0.30)), "500"])
-    else:
-        results.append("HANDLE: zero-size bounds (race snapshot) -> estimated swipe")
-        run(["shell", "input", "swipe", str(int(W * 0.5)), str(int(H * 0.45)),
-            str(int(W * 0.5)), str(int(H * 0.25)), "500"])
+# —— Deck 高度手柄 ——
+# ⚠️「拖手柄收起面板」是 v0.7.4 的交互，早已不成立：手柄现在是**三档高度**的拖拽
+#（默认 ↔ 最大），收起只由「双指捏合放大 >1.5×」和进裁剪触发（双指手势本脚本模拟不了）。
+# 所以下拖只做记录；真正断言的是当前存在的行为 —— 点手柄在默认 / 最大高度间切换。
+root0, hDump = dump("23a_handle")
+h0 = find_contains(root0, "content-desc", "调整参数面板高度")  # v0.9.2：hDump 是文本，曾错传杀整轮
+y0 = bounds_center(h0[0])[1] if h0 else None
+if h0 and y0 is not None:
+    run(["shell", "input", "swipe", str(W // 2), str(y0), str(W // 2), str(y0 + int(H * 0.30)), "500"])
+    time.sleep(1.5)
+    results.append("HANDLE DRAG: done (no assertion — drag no longer collapses the deck)")
 else:
     results.append("HANDLE: not found")
-    run(["shell", "input", "swipe", str(int(W * 0.5)), str(int(H * 0.45)),
-        str(int(W * 0.5)), str(int(H * 0.25)), "500"])
-time.sleep(1.5)
-shot("23b_deck_collapsed")
+shot("23b_deck_after_drag")
 root, ct = dump("23c_collapsed_dump")
-results.append("DECK COLLAPSED: " + str("展开参数面板" in ct))
-# 点任意处展开回 S 档
-run(["shell", "input", "tap", str(int(W * 0.5)), str(int(H * 0.85))])
-time.sleep(1.2)
+results.append(f"DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): {'展开参数面板' in ct}")
+if tap("content-desc", "调整参数面板高度", "23d_handle_tap", wait=1.2, contains=True, allow_missing=True):
+    root1, _ = dump("23c_after_toggle")
+    h1 = find_contains(root1, "content-desc", "调整参数面板高度")
+    y1 = bounds_center(h1[0])[1] if h1 else None
+    moved = y0 is not None and y1 is not None and abs(y1 - y0) > 40
+    results.append(f"DECK HEIGHT TOGGLE (handle tap): before_y={y0} after_y={y1} moved={moved}")
+    shot("23e_deck_toggled", delay=0.3)
+    # 复原：再点一次回到默认高度，后面的步骤按默认高度找控件
+    tap("content-desc", "调整参数面板高度", "23d_handle_untoggle", wait=1.2, contains=True, allow_missing=True)
+else:
+    results.append("DECK HEIGHT TOGGLE: handle not found")
 # —— v0.7.4 复测：滑块 ± 步进钮（用户痛点 3：修图不好控制）——
+# 步进钮属于 ParamSlider（描述是「<标签> 加一格」），曲线页没有滑块 —— 旧脚本在这一步
+# 还停在曲线页，于是恒为 not found。先切到明暗页（有曝光 / 对比度滑块）再找。
+tap("text", "明暗", "23e_rail_light", wait=1.5)
 root, st = dump("23d_stepper")
 plus = find_contains(root, "content-desc", "加一格")
 if plus:
+    # 取最靠上的一颗（第一行滑块）；读数来自同一 dump 里步进钮上方/旁边的数值文本
+    plus = sorted(plus, key=lambda n: bounds_center(n)[1])
     c = bounds_center(plus[0])
+    label = (plus[0].get("content-desc") or "").replace(" 加一格", "")
     run(["shell", "input", "tap", str(c[0]), str(c[1])])
     run(["shell", "input", "tap", str(c[0]), str(c[1])])
     time.sleep(1.0)
     root2, st2 = dump("23e_stepper_after")
-    results.append("STEPPER TAPPED x2: value-changed=" + str(st != st2))
+    results.append(f"STEPPER TAPPED x2: label={label} dump-changed={st != st2}")
     shot("23f_stepper_after", delay=0.3)
 else:
     results.append("STEPPER: not found")
 
 # ———— F. 预设应用 + 强度环 ————
 tap("text", "预设", "24_rail_preset", wait=2.0)
-root, _ = dump("preset_deck")
 shot("25_presets")
-# 点第一个预设卡（找 class ImageView 的缩略图）
-if root is not None:
-    imgs = [n for n in root.iter("node") if n.get("class", "").endswith("ImageView")]
-    if imgs:
-        c = bounds_center(imgs[0])
-        if c:
-            run(["shell", "input", "tap", str(c[0]), str(c[1])])
-            results.append(f"preset tap at {c}")
-            time.sleep(2.0)
+# 套一个预设：按**名字**点（uiautomator dump 实测：卡片顺序是「原图」在最前 ——
+# 旧脚本「点第一张 ImageView」点中的是「原图 / 不套用」，预设从没套上，强度环也就从没出现过）
+PRESET_NAME = "青橙对比"
+if not tap("text", PRESET_NAME, "25a_preset_card", wait=2.0, allow_missing=True):
+    results.append(f"PRESET APPLY: card '{PRESET_NAME}' not found")
     shot("26_preset_applied")
-    # —— v0.7.3 复测：强度环拖动（P1-1 回归 —— 旧版第一格拖动即取消预设）——
+else:
+    shot("26_preset_applied")
     root2, t2 = dump("26b_dial")
+    results.append(f"PRESET APPLIED: text-in-dump={PRESET_NAME in (t2 or '')}")
+    # —— v0.7.3 复测：强度环拖动（P1-1 回归 —— 旧版第一格拖动即取消预设）——
     dial = find_contains(root2, "content-desc", "预设强度")
     if dial:
         c = bounds_center(dial[0])
@@ -389,6 +394,9 @@ try:
     tap("text", "青橙对比", "F2_lut_apply", wait=2.0, contains=True)
     time.sleep(1.5)
     shot("24c_lut_applied")
+    # 「滤镜强度」滑块排在 14 个滤镜 chip（三行）之后，而这块内容区只有 300px 高 ——
+    # 不滚动它永远在视口外（旧断言因此恒为 False）。先在面板内上滑一屏再找。
+    swipe(int(W * 0.5), int(H * 0.80), int(W * 0.5), int(H * 0.62), ms=400, wait=1.0)
     t2 = ""
     for attempt in range(3):
         root2, t2 = dump(f"F2_lut_intensity_try{attempt}")
@@ -396,6 +404,7 @@ try:
             break
         time.sleep(2.0)
     results.append("LUT INTENSITY SLIDER: " + str("滤镜强度" in (t2 or "")))
+    shot("24d_lut_intensity", delay=0.3)
     tap("content-desc", "撤销", "F2_lut_undo", wait=1.5, contains=True, allow_missing=True)
 except Exception as e:
     results.append(f"F2 PROBE CRASHED: {e!r}")
@@ -459,32 +468,24 @@ shot("51_export_sheet")
 # 会误选顶栏（首轮走查实测：导出从未发生，后面全卡在 Sheet 上）。用独有文案。
 tap("text", "导出到相册", "52_export_go", wait=1.5, contains=True, allow_missing=True, attempts=6)
 # 轮询回执（导出含全分辨率渲染 + EXIF 写回，数秒～数十秒）。
-# ⚠️ 匹配到的那个 dump 里**顺手取「完成」坐标**：导出后 uiautomator 对该界面
-# 会持续返回竞态快照（实测 6 次重试都缺回执节点），靠后续 dump 点按不可靠。
 receipt = False
-done_coords = None
 for _ in range(14):
     root, t = dump("receipt_poll")
-    if t and ("已导出" in t and "分享" in t):
+    # UI 3.1 的导出面板：导出成功后是「已导出（全分辨率）：…」+「再导一次」，
+    # 旧版的「分享 / 完成」按钮已不存在（旧判据 `"分享" in t` 让回执永远判 False）。
+    if t and "已导出" in t and "再导一次" in t:
         receipt = True
-        dn = find_nodes(root, "text", "完成")
-        if dn:
-            done_coords = bounds_center(dn[0])
         break
     time.sleep(2.5)
-results.append(f"RECEIPT SHOWN: {receipt} done_at={done_coords}")
+results.append(f"RECEIPT SHOWN: {receipt}")
 shot("53_export_receipt")
-if done_coords:
-    run(["shell", "input", "tap", str(done_coords[0]), str(done_coords[1])])
-    results.append(f"receipt 完成 tapped at {done_coords}")
-    time.sleep(1.5)
-else:
-    tap("text", "完成", "54_receipt_done", wait=1.5, allow_missing=True, attempts=6)
-# 兜底：Sheet 还开着（回执未出）就系统返回一次，让后续设置页步骤能走
+# 导出面板是底部 Sheet，自身没有关闭钮 —— 系统返回即收起（回执出没出都一样）
 root, t = dump("after_done")
 if t and "导出到系统相册" in t:
     back()
-    results.append("export sheet still open -> back()")
+    time.sleep(1.0)
+    root, t2 = dump("after_receipt_back")
+    results.append(f"EXPORT SHEET CLOSED: {'导出到系统相册' not in (t2 or '')}")
 
 # ———— J. 退出编辑器 → 首页 ————
 # —— v0.7.3 复测：进程死亡会话恢复 —— 此刻编辑器仍开着、会话已由防抖落盘
@@ -495,10 +496,16 @@ run(["shell", "am", "start", "-n", "com.hifn.pixelcake.debug/com.hifn.pixelcake.
 time.sleep(9.0)
 root, t = dump("61b_session_restore")
 restored = "导出" in t and "撤销" in t
-# v0.9.2：恢复设计 = 首页「继续上次编辑」胶囊（不自动进编辑器）—— 旧预期过时
-restored2 = "继续上次编辑" in (t or "")
-results.append(f"SESSION PILL: {restored2} (editor-open-check={restored})")
+# 冷启动自动恢复：有会话存档就**直接恢复进编辑器**（MainActivity 的冷启动恢复 effect，
+# 顶部提示「已恢复上次的编辑会话」）；首页的「继续上次编辑」胶囊是误触返回之后的另一条入口。
+# 旧判据只认首页胶囊 —— 与自动恢复的实际行为相反，于是永远判 False。
+restored2 = "已恢复上次的编辑会话" in (t or "")
+results.append(f"SESSION RESTORED: editor-open={restored} notice={restored2}")
 shot("61b_session_restored")
+if not restored:
+    # 没恢复进编辑器：可能停在首页 —— 记下首页有没有会话胶囊，供人工判读
+    root, t = dump("61c_home_check")
+    results.append(f"SESSION PILL ON HOME: {'继续上次编辑' in (t or '')}")
 # 退出编辑器用系统返回键：回执已关（showExport=false）⇒ BackHandler 链落到
 # editorOnBack —— 与顶栏「返回」完全同一条路径，且不依赖动画期的 uiautomator dump。
 run(["shell", "input", "keyevent", "4"])
@@ -634,7 +641,10 @@ swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0
 shot("63b_settings_scrolled")
 root, st = dump("settings_scrolled")
 results.append(f"CAMERA GROUP VISIBLE: {'相机直连' in st}")
-results.append(f"MODEL STATS ROW: {'推理次数' in st}")
+# 「推理次数 / SHA-256」在「模型中心」Sheet 里（下面打开后断言），不在设置页首屏。
+# 旧脚本在这里也查一次 —— 必然 False，纯噪声。
+# 设置页相机组文案（v0.9.7 相机改全屏页后与旧「打开面板」口径对齐）
+results.append(f"CAMERA AUTO-OPEN COPY: {'自动打开相机页' in st}")
 tap("text", "查看", "64_model_center", wait=2.0, allow_missing=True, attempts=4)
 shot("65_model_center")
 # 滚动 Sheet 到统计/SHA 行
