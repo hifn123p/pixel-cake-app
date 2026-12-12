@@ -40,7 +40,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** 取景状态（界面只认这几个值，不读散落的布尔）。 */
 sealed interface LiveStatus {
     data object Starting : LiveStatus
-    class Running(val fps: Float) : LiveStatus()
+    // ⚠️ 继承 interface 不能写 `()`（接口没有构造器）：`: LiveStatus()` 编译不过
+    class Running(val fps: Float) : LiveStatus
     data object Paused : LiveStatus
     class Unavailable(val reason: String) : LiveStatus
     class Failed(val reason: String) : LiveStatus
