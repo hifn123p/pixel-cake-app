@@ -40,7 +40,7 @@
     <issue
         id="AndroidGradlePluginVersion"
         severity="Warning"
-        message="A newer version of Gradle than 8.13 is available: 8.14.8"
+        message="A newer version of Gradle than 8.13 is available: 8.14.9"
         category="Correctness"
         priority="4"
         summary="Obsolete Android Gradle Plugin Version"
@@ -81,14 +81,14 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="182"
+            line="184"
             column="24"/>
     </issue>
 
     <issue
         id="GradleDependency"
         severity="Warning"
-        message="A newer version of androidx.compose:compose-bom than 2025.11.01 is available: 2026.11.01"
+        message="A newer version of androidx.compose:compose-bom than 2025.11.01 is available: 2026.12.00"
         category="Correctness"
         priority="4"
         summary="Obsolete Gradle Dependency"
@@ -152,7 +152,7 @@
     <issue
         id="GradleDependency"
         severity="Warning"
-        message="A newer version of com.google.ai.edge.litert:litert than 2.2.0 is available: 2.4.1"
+        message="A newer version of com.google.ai.edge.litert:litert than 2.2.0 is available: 2.4.2"
         category="Correctness"
         priority="4"
         summary="Obsolete Gradle Dependency"
@@ -177,14 +177,14 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="205"
+            line="207"
             column="24"/>
     </issue>
 
     <issue
         id="NewerVersionAvailable"
         severity="Warning"
-        message="A newer version of org.jetbrains.kotlin.android than 2.2.21 is available: 2.4.21"
+        message="A newer version of org.jetbrains.kotlin.android than 2.2.21 is available: 2.5.0"
         category="Correctness"
         priority="4"
         summary="Newer Library Versions Available"
@@ -200,7 +200,7 @@
     <issue
         id="NewerVersionAvailable"
         severity="Warning"
-        message="A newer version of org.jetbrains.kotlin.plugin.compose than 2.2.21 is available: 2.4.21"
+        message="A newer version of org.jetbrains.kotlin.plugin.compose than 2.2.21 is available: 2.5.0"
         category="Correctness"
         priority="4"
         summary="Newer Library Versions Available"
@@ -216,7 +216,7 @@
     <issue
         id="NewerVersionAvailable"
         severity="Warning"
-        message="A newer version of org.jetbrains.kotlin.plugin.serialization than 2.2.21 is available: 2.4.21"
+        message="A newer version of org.jetbrains.kotlin.plugin.serialization than 2.2.21 is available: 2.5.0"
         category="Correctness"
         priority="4"
         summary="Newer Library Versions Available"
@@ -246,6 +246,22 @@
     </issue>
 
     <issue
+        id="ModifierParameter"
+        severity="Warning"
+        message="Modifier parameter should be the first optional parameter"
+        category="Correctness"
+        priority="3"
+        summary="Guidelines for Modifier parameters in a Composable function"
+        explanation="The first (or only) Modifier parameter in a Composable function should follow the following rules:&#xA;- Be named `modifier`&#xA;- Have a type of `Modifier`&#xA;- Either have no default value, or have a default value of `Modifier`&#xA;- If optional, be the first optional parameter in the parameter list"
+        errorLine1="    modifier: Modifier = Modifier"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt"
+            line="572"
+            column="5"/>
+    </issue>
+
+    <issue
         id="ChromeOsAbiSupport"
         severity="Warning"
         message="Missing x86_64 ABI support for ChromeOS"
@@ -259,7 +275,7 @@
         errorLine2="                          ~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="59"
+            line="61"
             column="27"/>
     </issue>
 
@@ -275,7 +291,7 @@
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="1794"
+            line="2078"
             column="31"/>
     </issue>
 
@@ -359,12 +375,12 @@
         priority="3"
         summary="`State&lt;T>` will autobox values assigned to this state. Use a specialized state type instead."
         explanation="Calling `mutableStateOf&lt;T>()` when `T` is either backed by a primitive type on the JVM or is a value class results in a state implementation that requires all state values to be boxed. This usually causes an additional allocation for each state write, and adds some additional work to auto-unbox values when reading the value of the state. Instead, prefer to use a specialized primitive state implementation for `Int`, `Long`, `Float`, and `Double` when the state does not need to track null values and does not override the default `SnapshotMutationPolicy`. See `mutableIntStateOf()`, `mutableLongStateOf()`, `mutableFloatStateOf()`, and `mutableDoubleStateOf()` for more information."
-        errorLine1="    var sessionShots by remember { mutableStateOf(0) }"
-        errorLine2="                                   ~~~~~~~~~~~~~~">
+        errorLine1="    var ticket by mutableStateOf(0)"
+        errorLine2="                  ~~~~~~~~~~~~~~">
         <location
-            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/home/CameraPanel.kt"
-            line="150"
-            column="36"/>
+            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/camera/CameraScreen.kt"
+            line="71"
+            column="19"/>
     </issue>
 
     <issue
@@ -379,7 +395,7 @@
         errorLine2="                                                   ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="386"
+            line="402"
             column="52"/>
     </issue>
 
@@ -395,7 +411,7 @@
         errorLine2="                                            ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="414"
+            line="432"
             column="45"/>
     </issue>
 
@@ -411,7 +427,7 @@
         errorLine2="                                            ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="416"
+            line="434"
             column="45"/>
     </issue>
 
@@ -427,7 +443,7 @@
         errorLine2="                              ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="420"
+            line="438"
             column="31"/>
     </issue>
 
@@ -443,7 +459,7 @@
         errorLine2="                                    ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="421"
+            line="439"
             column="37"/>
     </issue>
 
@@ -459,7 +475,7 @@
         errorLine2="                               ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="472"
+            line="490"
             column="32"/>
     </issue>
 
@@ -475,7 +491,7 @@
         errorLine2="                                 ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="628"
+            line="642"
             column="34"/>
     </issue>
 
@@ -491,7 +507,7 @@
         errorLine2="                                    ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="629"
+            line="643"
             column="37"/>
     </issue>
 
@@ -507,7 +523,7 @@
         errorLine2="                                           ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="180"
+            line="203"
             column="44"/>
     </issue>
 
@@ -523,7 +539,7 @@
         errorLine2="                                 ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="188"
+            line="211"
             column="34"/>
     </issue>
 
@@ -539,7 +555,7 @@
         errorLine2="                                  ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="302"
+            line="337"
             column="35"/>
     </issue>
 
@@ -555,7 +571,7 @@
         errorLine2="                                  ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="319"
+            line="365"
             column="35"/>
     </issue>
 
@@ -571,7 +587,7 @@
         errorLine2="                                    ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="321"
+            line="367"
             column="37"/>
     </issue>
 
@@ -587,7 +603,7 @@
         errorLine2="                                   ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/settings/SettingsScreen.kt"
-            line="104"
+            line="103"
             column="36"/>
     </issue>
 
@@ -603,7 +619,7 @@
         errorLine2="                                     ~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/settings/SettingsScreen.kt"
-            line="105"
+            line="104"
             column="38"/>
     </issue>
 
@@ -619,7 +635,7 @@
         errorLine2="                     ~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/shell/AppShell.kt"
-            line="170"
+            line="181"
             column="22"/>
     </issue>
 
@@ -903,22 +919,6 @@
         priority="6"
         summary="Use KTX extension function"
         explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
-        errorLine1="                                val bmp = Bitmap.createBitmap(decoded.bitmap.width, decoded.bitmap.height, Bitmap.Config.ARGB_8888)"
-        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/home/CameraPanel.kt"
-            line="348"
-            column="43"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        severity="Warning"
-        message="Use the KTX function `createBitmap` instead?"
-        category="Productivity"
-        priority="6"
-        summary="Use KTX extension function"
-        explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
         errorLine1="            val target = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)"
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
@@ -939,8 +939,24 @@
         errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/editor/EditorScreen.kt"
-            line="1027"
+            line="1084"
             column="43"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        severity="Warning"
+        message="Use the KTX extension function `String.toUri` instead?"
+        category="Productivity"
+        priority="6"
+        summary="Use KTX extension function"
+        explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
+        errorLine1="            loadSessionThumb(context, Uri.parse(uri))?.asImageBitmap()"
+        errorLine2="                                      ~~~~~~~~~~~~~~">
+        <location
+            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/ui/home/HomeScreen.kt"
+            line="168"
+            column="39"/>
     </issue>
 
     <issue
@@ -955,8 +971,24 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="460"
+            line="512"
             column="29"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        severity="Warning"
+        message="Use the KTX function `createBitmap` instead?"
+        category="Productivity"
+        priority="6"
+        summary="Use KTX extension function"
+        explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
+        errorLine1="                val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
+            line="976"
+            column="30"/>
     </issue>
 
     <issue
@@ -967,12 +999,12 @@
         priority="6"
         summary="Use KTX extension function"
         explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
-        errorLine1="        val uri = Uri.parse(record.srcUri)"
-        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="            val uri = Uri.parse(record.srcUri)"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="992"
-            column="19"/>
+            line="1139"
+            column="23"/>
     </issue>
 
     <issue
@@ -987,7 +1019,7 @@
         errorLine2="                                                             ^">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="1514"
+            line="1785"
             column="62"/>
     </issue>
 
@@ -1003,7 +1035,7 @@
         errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/MainActivity.kt"
-            line="1876"
+            line="2160"
             column="18"/>
     </issue>
 
@@ -1072,6 +1104,22 @@
     </issue>
 
     <issue
+        id="UseKtx"
+        severity="Warning"
+        message="Use the KTX function `createBitmap` instead?"
+        category="Productivity"
+        priority="6"
+        summary="Use KTX extension function"
+        explanation="The Android KTX libraries decorates the Android platform SDK as well as various libraries with more convenient extension functions available from Kotlin, allowing you to use default parameters, named parameters, and more."
+        errorLine1="        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/src/main/java/com/hifn/pixelcake/camera/gateway/SimCameraGateway.kt"
+            line="221"
+            column="22"/>
+    </issue>
+
+    <issue
         id="UseTomlInstead"
         severity="Warning"
         message="Use version catalog instead"
@@ -1083,7 +1131,7 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="182"
+            line="184"
             column="24"/>
     </issue>
 
@@ -1099,7 +1147,7 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="203"
+            line="205"
             column="24"/>
     </issue>
 
@@ -1115,7 +1163,7 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="/home/runner/work/pixel-cake-app/pixel-cake-app/app/build.gradle.kts"
-            line="205"
+            line="207"
             column="24"/>
     </issue>
 
