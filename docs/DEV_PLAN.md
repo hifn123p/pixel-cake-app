@@ -42,6 +42,10 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > main 轮 `47626866890` 与 tag 轮 `47627586520` 均全绿，零红轮，383 单测通过。
 > 逐版本明细见根 `README.md` 的版本历史表；v0.9.4 / v0.9.5 的工程台账见 `ENGINEERING_NOTES.md` §29 / §30。
 >
+> **在途（未发版、未合入 main，2026-12-12）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门，
+> 传输层加固），分支 `camera-liveview`，走查分支两轮 CI 全绿。**真机 USB 链路尚未验证**。
+> 台账见 `ENGINEERING_NOTES.md` §31。发版时按 §5.2「发版四者同时改」抬版本号。
+>
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
 > | M0a / M0b / P1a / P1b / P1+ / P2 | ✅ | 全部落地（P1a 最小链路 → P1b LibRaw 全量 + 人像算子 → P1+ LiteRT 双模型 → P2 USB PTP 直连与批量）。真机验收持续进行，清单见 §10 |
@@ -103,7 +107,7 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 | 局部调整 + 手动画笔蒙版（CPU `RasterMask` 描迹蒙版；AGSL 未采用） | | ✅ | | |
 | 内置人像预设（**54 套**：参数栈，按分类组织） | | ✅ | | |
 | A7C2 直连（USB PTP 拉图 + 批量套预设导出） | | | ✅ | |
-| 边拍边预览（liveview，需 CRSDK / ScalarWebAPI PoC） | | | 后置 | |
+| 边拍边预览（实时取景 + 遥控快门；Sony 远程扩展，v0.9.7 候选已实现） | | | ⚠ 真机待验 | |
 | NAS 目录控制 / 单张·批量后台修图 | | | | ✅ |
 | ML 自动皮肤蒙版（P1p-1：LiteRT + MediaPipe 皮肤分割；编辑器「自动蒙版」开关，默认开） | | ✅(P1+) | | |
 | ML 人脸检测 / 关键点（P1p-2：喂液化 `centroid`） | | ✅(P1+) | | |
@@ -247,10 +251,12 @@ com.hifn.pixelcake
 │   ├── ArwFullDecoder.kt                   #   全量解码编排 + 缓存（落盘 → LibRaw / releaseCache）
 │   ├── ArwPreviewDecoder.kt                #   内嵌预览解码（秒开占位图）
 │   └── ArwPreviewExtractor.kt              #   预览字节提取（JVM 单测覆盖）
-├── camera/                                 # Sony USB PTP 直连（11 文件）
-│   ├── PtpProtocol / PtpData / PtpTransport#   协议层（事务 / 数据集 / USB 传输）
-│   ├── CameraSession / CameraConnection    #   长会话（列图/拉图/批量复用，I/O 串行化）+ 体检
+├── camera/                                 # Sony USB PTP 直连（10 文件 + gateway/）
+│   ├── PtpProtocol / PtpData / PtpTransport#   协议层（事务 / 数据集 / USB 传输，整包对齐读）
+│   ├── SonyRemote                            #   Sony 远程扩展的纯逻辑：0x9209 属性块解析 / 取景帧 / 遥控开关量
+│   ├── CameraSession / CameraConnection    #   长会话（握手 / 列图 / 拉图 / 取景 / 快门，I/O 串行化）+ 体检
 │   ├── CameraBatch / CameraPhoto(List|Filter) / CameraPtpReport
+│   ├── gateway/                            #   CameraGateway + Real / Sim（界面唯一入口；Sim 供演示模式）
 │   └── CameraProbe / UsbCameraScanner / UsbPermission
 ├── core/
 │   ├── decode/                             # 解码与导出
@@ -365,7 +371,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 |---|---|---|---|
 | LibRaw 接入（NDK + 子模块 + ILCE-7CM2 机型配置） | P1b | **高** | 先在 P1a 只做 JPEG/HEIF 修图、ARW 仅预览；P1b 再接入；CI 编译耗时需评估 |
 | `app/src/main/cpp/third_party/LibRaw` 子模块为空 | P1b | 中 | `git submodule add` 官方 LibRaw，确认版本含 A7C II |
-| 相机 API / liveview 可用性 | P2 | 中 | 先 USB PTP 拉图 PoC；liveview（ScalarWebAPI）待验证，不行则退回"拍完拉图" |
+| 相机 API / liveview 可用性 | P2 | 中 | 取景已按 Sony 远程扩展（PC Remote 模式，`0x92xx` 指令族）实现，`ENGINEERING_NOTES.md` §31；**真机 USB 链路尚未验证**，不行则退回"拍完拉图"（标准 PTP 拉图不受影响） |
 | ONNX → TFLite 模型转换 | P1+ | **低** | **已规避**：改用 MediaPipe 现成 `.tflite` 模型（见 §3.5；模型与降级链实现见 `core/ml/`），转换链降级为可选后置项 |
 | 端侧 GPEN 设备分化 | P1+ | 中 | 设备分级；弱机转 P3 |
 | NAS 算力（i5-8600T + UHD630） | P3 | 中 | INT8 量化 + 低分辨率 + 批量串行 |
@@ -396,6 +402,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
 | [`Github_CI.md`](Github_CI.md) | **v0.9.6 发版 CI 报告**（两轮全绿、383 单测、产物明细）+ 历史回归表 | 想知道上一次 CI 红/绿与原因 |
+| `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7 候选）：分层、传输层加固、取景与遥控快门、验证边界 | 改相机 / USB / PTP 代码之前 |
 | `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 | 追历史决策或审计证据链时（取回命令见其 README） |
 
 ## 10. 当前版本与待验收
