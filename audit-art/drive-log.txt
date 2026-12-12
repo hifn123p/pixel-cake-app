@@ -1,129 +1,137 @@
 screen 1080x2400
-foreground: mCurrentFocus=Window{d5b265a u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}
+foreground: mCurrentFocus=Window{2d4bd64 u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}
 editor open: True
 
 === WALKTHROUGH RESULT ===
-foreground='mCurrentFocus=Window{d5b265a u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}'
-SHOT 01_home ok (279656 bytes)
+foreground='mCurrentFocus=Window{2d4bd64 u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}'
+SHOT 01_home ok (280782 bytes)
 IMPORT ATTEMPT 0
 TAP B0_saf_open: text=文件 ARW at (540, 1528)
 B0: SAF found portrait_test.jpg (try 0)
-B0: SAF tapped portrait_test.jpg at (327, 1060)
+B0: SAF tapped portrait_test.jpg at (327, 1683)
 IMPORT OK on attempt 0
-SHOT 05_editor_first_frame ok (221489 bytes)
+SHOT 05_editor_first_frame ok (209601 bytes)
 EDITOR OPEN: True
-first frame ready after ~2s
-SHOT 05b_editor_first_ready ok (223229 bytes)
+first frame ready after ~0s
+SHOT 05b_editor_first_ready ok (209601 bytes)
 TAP 10_rail_明暗: text=明暗 at (258, 2271)
-SHOT 11_deck_明暗 ok (208833 bytes)
+SHOT 11_deck_明暗 ok (209601 bytes)
 TAP 10_rail_颜色: text=颜色 at (399, 2271)
-SHOT 11_deck_颜色 ok (202177 bytes)
+SHOT 11_deck_颜色 ok (203162 bytes)
 TAP 10_rail_曲线: text=曲线 at (540, 2271)
-SHOT 11_deck_曲线 ok (188434 bytes)
+SHOT 11_deck_曲线 ok (188007 bytes)
 TAP 10_rail_细节: text=细节 at (681, 2271)
-SHOT 11_deck_细节 ok (194311 bytes)
+SHOT 11_deck_细节 ok (193811 bytes)
 TAP 10_rail_预设: text=预设 at (822, 2271)
-SHOT 11_deck_预设 ok (242691 bytes)
+SHOT 11_deck_预设 ok (242340 bytes)
 TAP 10_rail_人像: text=人像 at (117, 2271)
-SHOT 11_deck_人像 ok (218434 bytes)
+SHOT 11_deck_人像 ok (218082 bytes)
 TAP 20_rail_light: text=明暗 at (258, 2271)
-SHOT 21_dual_channel_drag ok (213598 bytes)
+SHOT 21_dual_channel_drag ok (212663 bytes)
 TAP 22_rail_curve: text=曲线 at (540, 2271)
-SHOT 23_curve_deck ok (191480 bytes)
-SHOT 23b_deck_collapsed ok (206822 bytes)
-DECK COLLAPSED: False
-STEPPER: not found
+SHOT 23_curve_deck ok (190229 bytes)
+HANDLE DRAG: done (no assertion — drag no longer collapses the deck)
+SHOT 23b_deck_after_drag ok (205418 bytes)
+DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): False
+TAP 23d_handle_tap: content-desc=调整参数面板高度 at (540, 1665)
+DECK HEIGHT TOGGLE (handle tap): before_y=1219 after_y=1219 moved=False
+SHOT 23e_deck_toggled ok (190239 bytes)
+TAP 23d_handle_untoggle: content-desc=调整参数面板高度 at (540, 1219)
+TAP 23e_rail_light: text=明暗 at (258, 2271)
+STEPPER TAPPED x2: label=曝光 dump-changed=True
+SHOT 23f_stepper_after ok (202771 bytes)
 TAP 24_rail_preset: text=预设 at (822, 2271)
-SHOT 25_presets ok (225550 bytes)
-preset tap at (540, 993)
-SHOT 26_preset_applied ok (225550 bytes)
+SHOT 25_presets ok (255043 bytes)
+TAP 25a_preset_card: text=青橙对比 at (487, 1687)
+SHOT 26_preset_applied ok (253145 bytes)
+PRESET APPLIED: text-in-dump=True
 DIAL: not found (preset not applied?)
-TAP F2_lut_tab: text=滤镜 at (371, 1782)
-SHOT 24b_lut_filter_deck ok (214109 bytes)
+TAP F2_lut_tab: text=滤镜 at (371, 1336)
+SHOT 24b_lut_filter_deck ok (229847 bytes)
 LUT CHIPS: True
-TAP F2_lut_apply: text=青橙对比 at (435, 2096)
-SHOT 24c_lut_applied ok (214503 bytes)
-LUT INTENSITY SLIDER: False
+TAP F2_lut_apply: text=青橙对比 at (435, 1650)
+SHOT 24c_lut_applied ok (229847 bytes)
+LUT INTENSITY SLIDER: True
+SHOT 24d_lut_intensity ok (244002 bytes)
 TAP F2_lut_undo: content-desc=撤销 at (340, 212)
 TAP 30_undo: content-desc=撤销 at (340, 212)
 TAP 31_rotate: NOT FOUND content-desc=旋转 (attempts=1)
-SHOT 32_after_rotate ok (208992 bytes)
+SHOT 32_after_rotate ok (219322 bytes)
 TAP 33_undo_rotate: content-desc=撤销 at (340, 212)
 TAP 34_auto_enhance: content-desc=自动增强 at (830, 212)
-SHOT 35_auto_enhanced ok (223836 bytes)
+SHOT 35_auto_enhanced ok (229227 bytes)
 TAP 36_pick_enter: NOT FOUND content-desc=点选作用域 (attempts=3)
-SHOT 37_pick_mask_contour ok (223247 bytes)
+SHOT 37_pick_mask_contour ok (228481 bytes)
 TAP 38_pick_exit: NOT FOUND content-desc=退出点选作用域 (attempts=3)
 TAP G2_open_history: content-desc=历史 at (572, 212)
-TAP G2_open_crop: content-desc=裁剪 at (927, 943)
-SHOT 30b_crop_mode ok (256869 bytes)
+TAP G2_open_crop: content-desc=裁剪 at (927, 885)
+SHOT 30b_crop_mode ok (261143 bytes)
 CROP MODE UI: True
 TAP G2_crop_aspect: text=1:1 at (214, 1683)
-SHOT 30c_crop_aspect ok (253922 bytes)
+SHOT 30c_crop_aspect ok (257438 bytes)
 CROP ASPECT APPLIED: True
 TAP G2_crop_cancel: text=取消 at (505, 1811)
-SHOT 40_double_tap_zoom ok (239443 bytes)
+SHOT 40_double_tap_zoom ok (245061 bytes)
 TAP 40b_hist_expand: content-desc=RGB 直方图 at (199, 349)
-SHOT 40c_hist_expanded ok (226198 bytes)
+SHOT 40c_hist_expanded ok (231411 bytes)
 TAP 40b_hist_expand: content-desc=RGB 直方图 at (540, 349)
-SHOT 40c_hist_expanded ok (239443 bytes)
+SHOT 40c_hist_expanded ok (245066 bytes)
 TAP 41_zoom_reset: text=复位 at (897, 480)
 TAP 50_open_export: text=导出 at (971, 212)
-SHOT 51_export_sheet ok (223279 bytes)
+SHOT 51_export_sheet ok (220318 bytes)
 TAP 52_export_go: text=导出到相册 at (540, 2190)
-RECEIPT SHOWN: False done_at=None
-SHOT 53_export_receipt ok (200616 bytes)
-TAP 54_receipt_done: NOT FOUND text=完成 (attempts=6)
-export sheet still open -> back()
-SESSION PILL: False (editor-open-check=True)
-SHOT 61b_session_restored ok (233073 bytes)
-focus after back='mCurrentFocus=Window{93990f u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}'
-SHOT 63c_font13_home ok (297278 bytes)
-SHOT 61_home_after_back ok (280053 bytes)
+RECEIPT SHOWN: True
+SHOT 53_export_receipt ok (199386 bytes)
+EXPORT SHEET CLOSED: True
+SESSION RESTORED: editor-open=True notice=True
+SHOT 61b_session_restored ok (232999 bytes)
+focus after back='mCurrentFocus=Window{8cb46db u0 com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity}'
+SHOT 63c_font13_home ok (297880 bytes)
+SHOT 61_home_after_back ok (280407 bytes)
 TAP K2_open_camera: text=相机直连 at (837, 1528)
-SHOT 41b_camera_panel ok (186732 bytes)
+SHOT 41b_camera_panel ok (187109 bytes)
 CAMERA CONNECT PANE: open=True no-device=True demo-entry=True rescan=True pc-remote-hint=True home-tabbar-gone=True
 TAP K2_diag_expand: text=连接诊断 at (173, 1366)
-SHOT 41c_camera_diag ok (190141 bytes)
+SHOT 41c_camera_diag ok (190877 bytes)
 CAMERA DIAG EXPANDED: True
 TAP K2_demo_mode: text=演示模式（不接相机，预览界面） at (367, 1627)
-SHOT 42_camera_liveview ok (361572 bytes)
+SHOT 42_camera_liveview ok (359929 bytes)
 CAMERA LIVEVIEW: frame-desc=True live-badge=True battery=True exposure=True demo-label=True disconnect-btn=True home-tabbar-gone=True
 TAP K2_shutter: content-desc=遥控快门 at (540, 1054)
-SHOT 43_camera_after_shutter ok (381737 bytes)
+SHOT 43_camera_after_shutter ok (383043 bytes)
 CAMERA SHOT: last-shot-card=True exported=True new-thumb=True newest-leftmost=True
 CAMERA SELECT: tapped 照片 DSC04834.ARW at (510, 1648) (visible thumbs=4)
-SHOT 44_camera_selected ok (386554 bytes)
+SHOT 44_camera_selected ok (385237 bytes)
 CAMERA SELECT STATE: batch-1=True import-single=True
 TAP K2_batch: text=批量出片 1 张 at (786, 2242)
-SHOT 45_camera_batch_done ok (396584 bytes)
+SHOT 45_camera_batch_done ok (398958 bytes)
 CAMERA BATCH: notice=True
-SHOT 46_camera_lower ok (351330 bytes)
+SHOT 46_camera_lower ok (352020 bytes)
 CAMERA LOWER: presets=True auto-export=True diag=True action-bar=True
 TAP K2_disconnect: text=断开 at (993, 207)
-SHOT 47_camera_disconnected ok (185990 bytes)
+SHOT 47_camera_disconnected ok (187774 bytes)
 CAMERA DISCONNECT: back-to-connect-pane=True diag-rows=True live-gone=True
 TAP 62_open_settings: text=设置 at (664, 2243)
-SHOT 63_settings ok (183848 bytes)
-SHOT 63b_settings_scrolled ok (223259 bytes)
+SHOT 63_settings ok (185881 bytes)
+SHOT 63b_settings_scrolled ok (209832 bytes)
 CAMERA GROUP VISIBLE: True
-MODEL STATS ROW: False
-TAP 64_model_center: text=查看 at (899, 1999)
-SHOT 65_model_center ok (274247 bytes)
-SHOT 65b_model_center_stats ok (273833 bytes)
+CAMERA AUTO-OPEN COPY: True
+TAP 64_model_center: text=查看 at (899, 1518)
+SHOT 65_model_center ok (275530 bytes)
+SHOT 65b_model_center_stats ok (275104 bytes)
 MODEL STATS ROW: True SHA ROW: True
-SHOT 66_settings_back ok (223259 bytes)
-TAP 67_reset_tap: text=恢复 at (899, 1852)
-SHOT 68_reset_confirm ok (253847 bytes)
+SHOT 66_settings_back ok (209832 bytes)
+TAP 67_reset_tap: text=恢复 at (899, 1371)
+SHOT 68_reset_confirm ok (256952 bytes)
 SETTINGS RESET DIALOG: True
 TAP 69_reset_cancel: text=取消 at (648, 1505)
 SETTINGS RESET CANCELLED: True on-settings=True
 TAP 70_back_darkroom: text=调色台 at (417, 2243)
 TAP 71_saf_open: text=文件 ARW at (540, 1528)
-tiny SAF tap at (742, 1683)
-SHOT 73_tiny_editor ok (133060 bytes)
+tiny SAF tap at (255, 1683)
+SHOT 73_tiny_editor ok (133994 bytes)
 TINY EDITOR OPEN: True
-SHOT 74_drag_during_first_render ok (133060 bytes)
-SHOT 75_after_render_settle ok (123066 bytes)
+SHOT 74_drag_during_first_render ok (149913 bytes)
+SHOT 75_after_render_settle ok (126308 bytes)
 TAP 74_back2: content-desc=返回 at (105, 212)
 === END ===
