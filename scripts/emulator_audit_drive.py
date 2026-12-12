@@ -1,5 +1,8 @@
 """模拟器 UI 全链路走查（黑盒，坐标来自 uiautomator dump 的文本/语义定位）。
 
+动线：首页 → 导入 → 编辑器（六工具 / 手势 / 导出）→ 相机直连（演示模式走完整会话）→
+设置 → tiny 边界。
+
 产出 audit-art/shots/*.png + audit-art/xml/*.xml。每步失败不中断（走查要尽量走完全程），
 但每个关键动作的结果打进 stdout 供 workflow 日志审查。
 
@@ -518,15 +521,89 @@ time.sleep(4.0)
 root, _ = dump("home_after")
 shot("61_home_after_back")
 
-# ———— K2. v0.9.1 相机直连面板（无真机：扫描/未连接态渲染；快门钮需设备才出现）————
+# ———— K2. v0.9.7 相机直连（全屏页）：连接页 → 演示模式 → 取景 / 快门 / 选片 / 出片 → 断开 ————
+# 模拟器上没有 USB 相机：连上之后的状态靠**演示模式**走出来（debug 构建才露出入口，
+# SimCameraGateway 生成画面）。界面、三个循环与出片走的是与真机完全相同的一条链路 ——
+# 这一轮验收的是版式与动线，不是 USB 传输（那只能真机验，见 CAMERA 日志）。
+camera_opened = False
 try:
     tap("text", "相机直连", "K2_open_camera", wait=2.5, contains=True, allow_missing=True, attempts=3)
     time.sleep(1.5)
     root, t = dump("K2_camera_panel")
     shot("41b_camera_panel")
-    # v0.9.2：实测面板文案是「检测 USB 设备 / 连接并握手」（旧关键词是臆测的）
-    results.append("CAMERA PANEL: " + str(("检测 USB 设备" in (t or "")) or ("连接并握手" in (t or ""))))
-    back()
+    camera_opened = "未检测到相机" in (t or "") or "相机直连" in (t or "")
+    results.append(f"CAMERA CONNECT PANE: open={camera_opened} no-device={'未检测到相机' in (t or '')} "
+                   f"demo-entry={'演示模式' in (t or '')} rescan={'重新检测' in (t or '')} "
+                   f"pc-remote-hint={'PC Remote' in (t or '')}")
+    # 诊断卡默认折叠：展开后应显示「暂无记录」（还没连过）
+    tap("text", "连接诊断", "K2_diag_expand", wait=1.2, allow_missing=True)
+    root, t = dump("K2_camera_diag")
+    shot("41c_camera_diag")
+    results.append(f"CAMERA DIAG EXPANDED: {'暂无记录' in (t or '')}")
+
+    if not tap("text", "演示模式（不接相机，预览界面）", "K2_demo_mode", wait=4.0,
+               allow_missing=True, attempts=2):
+        results.append("CAMERA DEMO: entry not found -> skip session walkthrough")
+    else:
+        # 取景循环要跑过第一个 fps 统计窗口（1s）读数才稳定；缩略图逐张让出 USB 节拍后到位
+        time.sleep(3.0)
+        root, t = dump("K2_camera_live")
+        shot("42_camera_liveview")
+        has_frame = bool(find_nodes(root, "content-desc", "取景画面"))
+        results.append(f"CAMERA LIVEVIEW: frame-desc={has_frame} live-badge={'LIVE' in (t or '')} "
+                       f"battery={'电量 78%' in (t or '')} exposure={'1/125s' in (t or '')} "
+                       f"demo-label={'演示相机' in (t or '')} disconnect-btn={'断开' in (t or '')}")
+
+        # 遥控快门：演示模式 350ms 回执 → 状态循环取「刚拍的那张」→ 自动出片（演示不写相册）
+        tap("content-desc", "遥控快门", "K2_shutter", wait=0.5, allow_missing=True)
+        time.sleep(3.0)
+        root, t = dump("K2_camera_after_shot")
+        shot("43_camera_after_shutter")
+        results.append(f"CAMERA SHOT: last-shot-card={'刚拍的' in (t or '')} "
+                       f"exported={'已导出到相册' in (t or '')} new-thumb={'照片 DSC04836.ARW' in (t or '')}")
+
+        # 选片：点第二张缩略图（第一张是刚拍的新片）→ 吸底操作条变成「批量出片 1 张」
+        root, _ = dump("K2_thumb_scan")
+        thumbs = find_contains(root, "content-desc", "照片 DSC0")
+        target = next((n for n in thumbs if n.get("content-desc") == "照片 DSC04834.ARW"),
+                      thumbs[1] if len(thumbs) > 1 else None)
+        if target is not None:
+            c = bounds_center(target)
+            run(["shell", "input", "tap", str(c[0]), str(c[1])])
+            results.append(f"CAMERA SELECT: tapped {target.get('content-desc')} at {c} "
+                           f"(visible thumbs={len(thumbs)})")
+            time.sleep(1.2)
+        else:
+            results.append(f"CAMERA SELECT: no thumbnail found (thumbs={len(thumbs)})")
+        root, t = dump("K2_camera_selected")
+        shot("44_camera_selected")
+        results.append(f"CAMERA SELECT STATE: batch-1={'批量出片 1 张' in (t or '')} "
+                       f"import-single={'导入精修' in (t or '')}")
+
+        # 批量出片（演示模式走同一条出片链路，只是不写相册）：进度 → 完成提示
+        if tap("text", "批量出片 1 张", "K2_batch", wait=0.6, allow_missing=True):
+            time.sleep(0.6)
+            shot("45_camera_batch_done", delay=0.2)
+            root, t = dump("K2_camera_batch")
+            results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
+
+        # 下半页：预设 / 自动出片开关 / 会话诊断（取景框与快门在首屏，滚一屏才看得到）
+        swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.26), ms=500, wait=1.4)
+        root, t = dump("K2_camera_lower")
+        shot("46_camera_lower")
+        results.append(f"CAMERA LOWER: presets={'出片预设' in (t or '')} auto-export={'拍完自动出片' in (t or '')} "
+                       f"diag={'会话诊断' in (t or '')} action-bar={'批量出片' in (t or '')}")
+
+        # 断开：会话释放，回到连接页（诊断里留下本次会话的记录）
+        tap("text", "断开", "K2_disconnect", wait=2.5, allow_missing=True, attempts=3)
+        root, t = dump("K2_camera_disconnected")
+        shot("47_camera_disconnected")
+        results.append(f"CAMERA DISCONNECT: back-to-connect-pane={'未检测到相机' in (t or '')} "
+                       f"diag-rows={'行' in (t or '')} live-gone={'取景画面' not in (t or '')}")
+    if camera_opened:
+        back()
+    else:
+        results.append("CAMERA K2: camera screen never opened -> no back() (avoid leaving the app)")
 except Exception as e:
     results.append(f"K2 PROBE CRASHED: {e!r}")
 

@@ -7,7 +7,8 @@ import com.hifn.pixelcake.camera.PtpObjectInfo
 /**
  * 系留轮询的**纯逻辑状态机**（批 5 可测化，hy4 阶段 2 判据 11）。
  *
- * 从 `CameraPanel` 的 `LaunchedEffect` 里抽出「哪些对象是新的、哪些该记账跳过」的决策，
+ * 从相机页的自动出片循环（`CameraController.runTetherLoop`，原 `CameraPanel`）里抽出
+ * 「哪些对象是新的、哪些该记账跳过」的决策，
  * 让 K1/K2/K3 三条判据各自有一条**会红的 JVM 回归测试**（假设备：句柄与对象信息全用假数据）：
  * - **K2 基线播种**：开系留时卡上已有的对象全部记为已知，绝不把旧片当新片处理；
  * - **K3 坏对象记账**：读不到 Info / 非照片的对象**先记账再跳过** —— 否则它会永远

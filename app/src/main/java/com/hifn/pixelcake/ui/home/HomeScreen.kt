@@ -67,6 +67,8 @@ import com.hifn.pixelcake.core.edit.SessionRecord
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.session.SessionStore
 import com.hifn.pixelcake.ui.settings.AppSettings
+import com.hifn.pixelcake.ui.camera.CameraOpenRequest
+import com.hifn.pixelcake.ui.camera.CameraScreen
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.SeedOnDark
 import com.hifn.pixelcake.ui.theme.Spacing
@@ -105,7 +107,9 @@ import java.util.Locale
  * ## 三个入口直达，不再经过导入 Sheet
  *
  * Sheet 那一跳只是「把同一组选项再念一遍」；入口胶囊本身就是选项。
- * 相机直连仍走 [CameraSheet]（模态：会话必须随面板关闭而释放，理由见其 KDoc）。
+ * 相机直连走**全屏覆盖层** [CameraScreen]（v0.9.7 起不再是底部 Sheet：取景画面要占满一屏）。
+ * 它仍由首页托管、不走导航栈 —— 离开首页（进编辑器 / 返回）即释放 USB 会话，
+ * 会话的生命周期与首页严格对齐，不需要在导航层再记一份状态。
  *
  * ## 这一页保留两处玻璃（§1.6 允许的浮层用法）
  *
@@ -138,6 +142,13 @@ fun HomeScreen(
     }
 
     var showCamera by remember { mutableStateOf(false) }
+    // 插相机把本 App 拉起来（清单的 USB_DEVICE_ATTACHED → MainActivity → CameraOpenRequest）：
+    // 首页看到票号就直接进相机页，用户不用再自己找入口。
+    val cameraTicket = CameraOpenRequest.ticket
+    LaunchedEffect(cameraTicket) {
+        // 票据取走即作废：否则从编辑器返回首页（HomeScreen 重新进入组合）时相机页会再弹一次
+        if (cameraTicket > 0 && CameraOpenRequest.take(cameraTicket)) showCamera = true
+    }
     // v0.9.6（UI 3.1 §02-B）：会话存档在位 ⇒ 成片卡换成会话原图 + 「继续上次编辑」。
     // 存档读取是磁盘 I/O，不在主线程跑。
     var sessionRecord by remember { mutableStateOf<SessionRecord?>(null) }
@@ -231,9 +242,9 @@ fun HomeScreen(
         }
 
         if (showCamera) {
-            CameraSheet(
-                longEdge = profile.fullResLongEdge,
+            CameraScreen(
                 settings = settings,
+                longEdge = profile.fullResLongEdge,
                 onOpenLocalFile = onOpenLocalFile,
                 onDismiss = { showCamera = false }
             )

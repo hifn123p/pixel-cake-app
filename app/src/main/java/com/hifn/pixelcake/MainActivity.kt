@@ -80,6 +80,7 @@ import com.hifn.pixelcake.ui.home.HomeScreen
 import com.hifn.pixelcake.ui.home.ResolutionProfile
 import com.hifn.pixelcake.ui.home.probeCapabilities
 import com.hifn.pixelcake.ui.home.resolutionProfile
+import com.hifn.pixelcake.ui.camera.CameraOpenRequest
 import com.hifn.pixelcake.ui.settings.AppSettings
 import com.hifn.pixelcake.ui.settings.SettingsScreen
 import com.hifn.pixelcake.ui.settings.rememberAppSettings
@@ -131,6 +132,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 内容绘制到系统栏之下，配合主题中的透明状态栏
         enableEdgeToEdge()
+        // 插相机把本 App 拉起来（清单的 USB_DEVICE_ATTACHED）：直接进相机页
+        openCameraIfUsbLaunch(intent)
         setContent {
             // ⚠️ 设置对象必须建在**主题包装之外**：主题模式本身是一个设置项，
             // 主题要读它 ⇒ 它不能是主题的后代（否则「改主题要重组主题」形成循环依赖的写法）。
@@ -152,6 +155,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // App 已在前台时又插了一台设备：系统走 onNewIntent 而不是重建
+        openCameraIfUsbLaunch(intent)
+    }
+
+    /**
+     * 识别「插上 USB 设备把本 App 拉起来」的启动 Intent，并给首页发一张开相机页的票。
+     * 票据是一个全局信号（见 [CameraOpenRequest]）：相机页由首页托管，
+     * 从这里到首页隔着主题层与导航层，逐层透传要改三处签名。
+     */
+    private fun openCameraIfUsbLaunch(launch: Intent?) {
+        if (CameraOpenRequest.fromIntent(launch)) {
+            DebugLog.i(DebugLog.TAG_CAMERA, "launched by usb device attach")
+            CameraOpenRequest.request()
         }
     }
 }

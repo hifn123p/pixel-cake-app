@@ -5,6 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import com.hifn.pixelcake.diag.DebugLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,6 +17,20 @@ import java.io.FileOutputStream
 sealed class CameraSessionResult {
     class Ok(val session: CameraSession) : CameraSessionResult()
     class Failed(val reason: String) : CameraSessionResult()
+}
+
+/**
+ * Sony 远程扩展（SDIO 指令族）的握手结果 —— 这台机身在**当前 USB 模式 / 固件**下认不认
+ * 「取景画面 + 遥控快门」这套扩展。判据是**握手时相机实际回什么**，不是按机型猜：
+ * 同一台机身在 MTP 与 PC Remote 两种 USB 模式下声明的能力并不相同。
+ *
+ * - [Ready]：三段握手走通，机身自报了扩展能力表（取景 / 快门是否声明见 `extInfo`）；
+ * - [Unavailable]：机身没声明或不认。**标准 PTP 会话仍然可用**（列图 / 拉图 / 批量照常），
+ *   只是这一条会话没有取景画面，[reason] 是给用户看的下一步（通常是切 USB 模式）。
+ */
+sealed class SonyLink {
+    class Ready(val extInfo: SonyRemote.ExtInfo) : SonyLink()
+    class Unavailable(val reason: String) : SonyLink()
 }
 
 /**
@@ -38,7 +53,9 @@ class CameraSession private constructor(
     // 可能与请求的 SESSION_ID_DEFAULT 不同 —— 保存它供日志诊断与将来的会话级操作。
     val sessionId: Int,
     val storageIds: List<Int>,
-    val storages: List<PtpStorageInfo>
+    val storages: List<PtpStorageInfo>,
+    /** Sony 远程扩展握手结果（见 [SonyLink]）。 */
+    val sony: SonyLink
 ) : AutoCloseable {
 
     private val io = Mutex()
@@ -49,6 +66,29 @@ class CameraSession private constructor(
 
     /** 每个存储实际使用的句柄查询方式（回退信息对真机排查很重要）。 */
     val handleQueryMode: Map<Int, String> get() = handleModes.toMap()
+
+    /** 远程扩展（取景画面 / 遥控快门）在这条会话上是否可用。 */
+    val remoteReady: Boolean get() = sony is SonyLink.Ready
+
+    /** 机身自报「支持取景」（握手能力表里同时有读属性块与遥控开关量两条指令）。 */
+    val liveViewDeclared: Boolean get() = (sony as? SonyLink.Ready)?.extInfo?.liveViewCapable == true
+
+    /** 远程扩展不可用的原因（给用户看的下一步）；可用时为 null。 */
+    fun remoteUnavailableReason(): String? = (sony as? SonyLink.Unavailable)?.reason
+
+    /**
+     * 会话是否已不可用（已关闭，或 USB 流已失步）。
+     * 取景循环、系留轮询据此**停手并提示重连**，而不是对着一条死会话反复失败。
+     */
+    val isBroken: Boolean get() = closed || transport.isDesynced
+
+    /**
+     * 订阅 USB 事件端点的事件（**在事件线程上回调**，实现方自己转线程；抛出的异常被吞掉）。
+     * `code` = PTP 事件码（0x4002 / 0xC201 = 新增对象，`param` = 对象句柄）。传 null 取消订阅。
+     */
+    fun setEventListener(listener: ((code: Int, param: Int) -> Unit)?) {
+        transport.onEvent = listener
+    }
 
     /** 句柄查询结果 + 走的是哪条路。 */
     data class HandleQuery(val handles: List<Int>, val mode: String)
@@ -135,13 +175,181 @@ class CameraSession private constructor(
     data class CaptureOutcome(val ok: Boolean, val code: Int, val name: String)
 
     /**
-     * v0.9.1 遥控快门：PTP InitiateCapture（0x100E，无数据阶段）。
+     * 标准 PTP 遥控快门：InitiateCapture（0x100E，无数据阶段）。
      * 相机需处于「PC 遥控/联机」模式；否则典型回 RC_ACCESS_DENIED / RC_DEVICE_BUSY，
      * 错误码原样返回给 UI 层（不在此翻译 —— 语境在界面）。
+     *
+     * USB 往返是阻塞调用，必须在 [Dispatchers.IO] 上跑（旧版直接在调用方的调度器上阻塞，
+     * 从主线程调用时会卡住 UI 直到相机回应）。
      */
     suspend fun initiateCapture(): CaptureOutcome = io.withLock {
+        withContext(Dispatchers.IO) { initiateCaptureUnlocked() }
+    }
+
+    private fun initiateCaptureUnlocked(): CaptureOutcome {
         val t = transport.execute(PtpProtocol.OP_INITIATE_CAPTURE, 0, 0, 0)
-        CaptureOutcome(t.ok, t.responseCode, t.responseName())
+        return CaptureOutcome(t.ok, t.responseCode, t.responseName())
+    }
+
+    // ———————————————————————————————————————————————————————————————
+    // Sony 远程扩展：取景画面 / 遥控快门 / 刚拍预览（逻辑见 [SonyRemote]）
+    // ———————————————————————————————————————————————————————————————
+
+    /**
+     * 读一次 Sony 属性块（电量 / 曝光 / 取景状态 / 新片就绪）。
+     * 扩展不可用、相机拒绝或传输失败 → null（**不是错误**，调用方按缺数据处理）。
+     */
+    suspend fun sonyState(): SonyRemote.CameraState? = io.withLock {
+        withContext(Dispatchers.IO) { sonyStateUnlocked() }
+    }
+
+    private fun sonyStateUnlocked(): SonyRemote.CameraState? {
+        if (sony !is SonyLink.Ready) return null
+        val r = transport.transact(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP)
+        if (!r.ok || r.data == null) {
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "sony state failed",
+                mapOf("resp" to (r.failure ?: r.responseName()), "bytes" to (r.data?.size ?: 0))
+            )
+            return null
+        }
+        return SonyRemote.parseStateBlock(r.data)
+    }
+
+    /**
+     * 拉一帧取景（JPEG 字节）。
+     *
+     * 「这一帧没拿到」是常态而不是错误：相机还没出下一帧时回 `AccessDenied` / `DeviceBusy`，
+     * 此时返回 null，调用方直接进下一轮。只有 [isBroken] 为 true 才代表会话真的坏了。
+     *
+     * ⚠️ 每帧前必须先 `GetObjectInfo` 刷新一次 —— Sony 的虚拟对象句柄要求如此，
+     * 在 `AccessDenied` 之后只重复 `GetObject` 可能把整机 USB 传输卡死。
+     */
+    suspend fun liveViewFrame(): ByteArray? = io.withLock {
+        withContext(Dispatchers.IO) {
+            if (sony !is SonyLink.Ready) return@withContext null
+            val info = transport.transact(
+                PtpProtocol.OP_GET_OBJECT_INFO, intArrayOf(SonyRemote.HANDLE_LIVE_VIEW)
+            )
+            if (!info.ok) return@withContext null
+            val frame = transport.transact(
+                PtpProtocol.OP_GET_OBJECT, intArrayOf(SonyRemote.HANDLE_LIVE_VIEW)
+            )
+            val bytes = frame.data
+            if (!frame.ok || bytes == null) return@withContext null
+            val jpeg = SonyRemote.extractJpeg(bytes)
+            if (jpeg == null) {
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "liveview frame has no jpeg",
+                    mapOf("bytes" to bytes.size, "head" to bytes.take(8).joinToString(" ") {
+                        "%02X".format(it.toInt() and 0xFF)
+                    })
+                )
+            }
+            jpeg
+        }
+    }
+
+    /** 遥控快门结果（[message] 是给用户看的一句话）。 */
+    data class ShutterOutcome(val ok: Boolean, val message: String)
+
+    /**
+     * 遥控快门。扩展可用时走 Sony 开关量（半按对焦 → 全按 → 等合焦 ≤1s → 松开），
+     * 否则退回标准 [initiateCapture]。
+     */
+    suspend fun remoteCapture(): ShutterOutcome = io.withLock {
+        withContext(Dispatchers.IO) {
+            if (sony !is SonyLink.Ready) {
+                val outcome = initiateCaptureUnlocked()
+                return@withContext if (outcome.ok) {
+                    ShutterOutcome(true, "快门已触发")
+                } else {
+                    ShutterOutcome(false, outcome.describe())
+                }
+            }
+            sonyShutterUnlocked()
+        }
+    }
+
+    private suspend fun sonyShutterUnlocked(): ShutterOutcome {
+        fun press(control: Int, pressed: Boolean): PtpTransport.Transaction =
+            transport.transact(
+                PtpProtocol.OP_SONY_CONTROL_DEVICE,
+                intArrayOf(control),
+                SonyRemote.buttonPayload(pressed)
+            )
+        val half = press(SonyRemote.CONTROL_HALF_RELEASE, true)
+        if (!half.ok) {
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "sony shutter half-press failed",
+                mapOf("resp" to (half.failure ?: half.responseName()))
+            )
+            return ShutterOutcome(false, half.failureText("半按快门"))
+        }
+        var result = ShutterOutcome(true, "快门已触发")
+        try {
+            delay(SHUTTER_HALF_PRESS_MS)
+            val full = press(SonyRemote.CONTROL_SHUTTER_RELEASE, true)
+            if (!full.ok) {
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "sony shutter full-press failed",
+                    mapOf("resp" to (full.failure ?: full.responseName()))
+                )
+                result = ShutterOutcome(false, full.failureText("快门"))
+            } else {
+                // 等合焦（≤1s）：手动对焦 / 后键对焦时 D213 不会变，所以不能当硬门槛
+                val deadline = System.currentTimeMillis() + FOCUS_WAIT_MS
+                while (System.currentTimeMillis() < deadline) {
+                    val focus = sonyStateUnlocked()?.focusFound
+                    if (focus == 2 || focus == 3) break
+                    delay(FOCUS_POLL_MS)
+                }
+            }
+        } finally {
+            // 无论成败都松开：卡在「按下」状态的机身不会再响应下一次快门
+            press(SonyRemote.CONTROL_SHUTTER_RELEASE, false)
+            press(SonyRemote.CONTROL_HALF_RELEASE, false)
+        }
+        return result
+    }
+
+    /**
+     * 刚拍的那张的 JPEG（机身内存里的片子，用来在手机上**立刻**看到构图与表情）。
+     * 没就绪 / 不支持 / 传输失败 → null。⚠️ 必须等 `D215 ≥ 0x8000` 才能读这个句柄，
+     * 提前读在部分固件上会让机身崩溃 —— 这里先读属性块确认，不赌时序。
+     */
+    suspend fun capturedPreview(): ByteArray? = io.withLock {
+        withContext(Dispatchers.IO) {
+            if (sony !is SonyLink.Ready) return@withContext null
+            val state = sonyStateUnlocked() ?: return@withContext null
+            if (!state.capturedImageReady) return@withContext null
+            val info = transport.transact(
+                PtpProtocol.OP_GET_OBJECT_INFO, intArrayOf(SonyRemote.HANDLE_CAPTURED_IMAGE)
+            )
+            if (!info.ok) return@withContext null
+            val obj = transport.transact(
+                PtpProtocol.OP_GET_OBJECT, intArrayOf(SonyRemote.HANDLE_CAPTURED_IMAGE)
+            )
+            val bytes = obj.data ?: return@withContext null
+            if (!obj.ok) return@withContext null
+            val jpeg = SonyRemote.extractJpeg(bytes)
+            DebugLog.i(
+                DebugLog.TAG_CAMERA, "captured preview",
+                mapOf("payload" to bytes.size, "jpeg" to (jpeg?.size ?: 0))
+            )
+            jpeg
+        }
+    }
+
+    /** 卡内对象的缩略图（`GetThumb`，通常是 JPEG）。相机没给 / 不支持 → null。 */
+    suspend fun thumb(handle: Int): ByteArray? = io.withLock {
+        withContext(Dispatchers.IO) {
+            val r = transport.transact(
+                PtpProtocol.OP_GET_THUMB, intArrayOf(handle), maxDataBytes = THUMB_MAX_BYTES
+            )
+            val bytes = r.data
+            if (!r.ok || bytes == null || bytes.isEmpty()) null else bytes
+        }
     }
 
     /**
@@ -338,12 +546,112 @@ class CameraSession private constructor(
 
         private const val MIN_PER_STORAGE_ITEMS = 8
 
+        /** 半按之后、全按之前的间隔（对焦起动需要一点时间）。 */
+        private const val SHUTTER_HALF_PRESS_MS = 90L
+
+        /** 等合焦的上限。 */
+        private const val FOCUS_WAIT_MS = 1_000L
+        private const val FOCUS_POLL_MS = 50L
+        private const val THUMB_MAX_BYTES = 16 shl 20
+
+        /** `GetExtDeviceInfo` 的重试次数：相机刚握手时可能先回 `DeviceBusy` 或空负载。 */
+        private const val EXT_INFO_ATTEMPTS = 6
+
+        /**
+         * Sony 远程扩展的三段握手。**只在机身自己声明了 `GetExtDeviceInfo` 时才发**
+         * （libgphoto2 同一判据）—— 没声明的机身对这套指令的反应不可预测，
+         * 贸然发出去可能把本来能用的标准会话也拖失步。
+         *
+         * 每一步被拒都只是「扩展不可用」，返回 [SonyLink.Unavailable] 并带回可读原因；
+         * 传输层面的失败（[PtpTransport.isDesynced]）由调用方在握手后检查。
+         */
+        private suspend fun sonyHandshake(
+            transport: PtpTransport,
+            deviceInfo: PtpDeviceInfo?,
+            step: (String) -> Unit
+        ): SonyLink {
+            val advertised = deviceInfo?.hasOperation(PtpProtocol.OP_SONY_GET_EXT_DEVICE_INFO) == true
+            if (!advertised) {
+                step("Sony 扩展：机身未声明 SDIO 指令（USB 连接可能不在 PC Remote 模式）")
+                return SonyLink.Unavailable(
+                    "机身没有开放远程扩展。请把机身的「USB 连接」设为「PC Remote（遥控拍摄）」后重新连接"
+                )
+            }
+            for (phase in intArrayOf(1, 2)) {
+                val connect = transport.transact(PtpProtocol.OP_SONY_CONNECT, intArrayOf(phase, 0, 0))
+                if (!connect.ok) return refused(step, "SDIO_Connect 阶段 $phase", connect)
+            }
+            var extInfo: SonyRemote.ExtInfo? = null
+            var last: PtpTransport.Transaction? = null
+            for (attempt in 1..EXT_INFO_ATTEMPTS) {
+                val info = transport.transact(
+                    PtpProtocol.OP_SONY_GET_EXT_DEVICE_INFO, intArrayOf(SonyRemote.EXT_INFO_VERSION)
+                )
+                last = info
+                if (info.failure != null) break
+                if (info.ok) {
+                    extInfo = info.data?.let { SonyRemote.parseExtInfo(it) }
+                    if (extInfo != null) break
+                }
+                delay(150)
+            }
+            val parsed = extInfo ?: return refused(step, "SDIO_GetExtDeviceInfo", last)
+            if (parsed.version < SonyRemote.EXT_INFO_VERSION) {
+                step("Sony 扩展：协议版本 ${PtpProtocol.hex4(parsed.version)} 低于要求的 ${PtpProtocol.hex4(SonyRemote.EXT_INFO_VERSION)}")
+                return SonyLink.Unavailable(
+                    "机身的远程扩展协议版本过低（${PtpProtocol.hex4(parsed.version)}），暂不支持取景"
+                )
+            }
+            val third = transport.transact(PtpProtocol.OP_SONY_CONNECT, intArrayOf(3, 0, 0))
+            if (!third.ok) return refused(step, "SDIO_Connect 阶段 3", third)
+            step(
+                "Sony 扩展握手成功：协议 ${PtpProtocol.hex4(parsed.version)}，" +
+                    "指令 ${parsed.operations.size} / 事件 ${parsed.events.size} / 属性 ${parsed.properties.size}，" +
+                    "取景能力 ${if (parsed.liveViewCapable) "已声明" else "未声明"}"
+            )
+            // 主机优先：让机身把控制权交给手机。⚠️ 0x9205 在个别机型上会把 USB OUT 管道卡死，
+            // 所以**只在机身自己同时声明了这条属性与这条写指令时**才发，且被拒不影响取景。
+            val canSetPriority = parsed.liveViewCapable &&
+                parsed.properties.contains(SonyRemote.PROP_PRIORITY_MODE) &&
+                parsed.operations.contains(PtpProtocol.OP_SONY_SET_EXT_DEVICE_PROP_VALUE)
+            if (canSetPriority) {
+                val priority = transport.transact(
+                    PtpProtocol.OP_SONY_SET_EXT_DEVICE_PROP_VALUE,
+                    intArrayOf(SonyRemote.PROP_PRIORITY_MODE),
+                    SonyRemote.priorityHostPayload()
+                )
+                step(
+                    if (priority.ok) {
+                        "主机优先（0xD25A = 1）：已设置"
+                    } else {
+                        "主机优先（0xD25A）：机身未接受（${priority.failure ?: priority.responseName()}），不影响取景"
+                    }
+                )
+            }
+            return SonyLink.Ready(parsed)
+        }
+
+        private fun refused(
+            step: (String) -> Unit,
+            what: String,
+            response: PtpTransport.Transaction?
+        ): SonyLink {
+            val detail = response?.failure?.let { "传输失败：$it" }
+                ?: response?.responseName()
+                ?: "无响应"
+            step("Sony 扩展：$what 被拒（$detail）")
+            return SonyLink.Unavailable("$what 被拒（$detail）")
+        }
+
         /**
          * 打开会话：USB 授权 → 打开设备并声明 PTP 接口 → `OpenSession` →
-         * `GetDeviceInfo` → `GetStorageIDs` / `GetStorageInfo`。
+         * `GetDeviceInfo` → `GetStorageIDs` / `GetStorageInfo` → Sony 远程扩展握手。
          *
          * [onStep] 会带上每一步的中文描述（含失败点），既用于 UI，也用于调试报告。
-         * 采样/上报由 [CameraConnection] 负责，本函数只保证「会话可用」。
+         * 每一步都同步进 CAMERA 日志；本函数只保证「会话可用」，列图 / 体检由调用方按需做。
+         *
+         * Sony 扩展握手排在**最后**：它只在机身声明了对应指令时才发，被拒不影响标准会话
+         * （列图 / 拉图照常）；只有它把 USB 流搞失步才让整次打开失败。
          */
         suspend fun open(
             context: Context,
@@ -372,7 +680,8 @@ class CameraSession private constructor(
 
             val transport = PtpTransport.open(manager, device)
                 ?: return@withContext CameraSessionResult.Failed(
-                    "打开设备或声明 PTP 接口失败（见 CAMERA 日志的 openDevice / claimInterface 两条）"
+                    "打开设备或声明 PTP 接口失败。常见原因：系统的 MTP / 文件管理已经占用了这台相机。" +
+                        "可试试把机身「USB 连接」切到「PC Remote」后重新连接（详见 CAMERA 日志的 claim interface）"
                 )
             // ⚠️ 从这里到 `Ok(...)` 之间的任何异常或协程取消，都必须释放这个已 claim 的接口 ——
             // 否则会留下一个「半开」的 UsbDeviceConnection 无人关闭（类注释里抱怨的
@@ -414,6 +723,15 @@ class CameraSession private constructor(
                     step("GetStorageInfo → ${storages.joinToString(" / ") { it.label() }}")
                 }
 
+                // ⚠️ 局部函数当值传必须写 `::step`：裸名会被当成一次调用，编译不过
+                val sony = sonyHandshake(transport, deviceInfo, ::step)
+                if (transport.isDesynced) {
+                    return@withContext CameraSessionResult.Failed(
+                        "Sony 扩展握手时 USB 会话失步——请拔插相机后重试" +
+                            "（${(sony as? SonyLink.Unavailable)?.reason ?: "详见 CAMERA 日志"}）"
+                    )
+                }
+
                 val session = CameraSession(
                     transport = transport,
                     deviceLabel = describeDevice(device),
@@ -421,7 +739,8 @@ class CameraSession private constructor(
                     openSessionCode = open.responseCode,
                     sessionId = sessionId,
                     storageIds = storageIds,
-                    storages = storages
+                    storages = storages,
+                    sony = sony
                 )
                 handedOff = true
                 CameraSessionResult.Ok(session)
@@ -438,3 +757,22 @@ class CameraSession private constructor(
                 device.deviceName.orEmpty()
     }
 }
+
+/** 标准快门（InitiateCapture）被拒时的文案（v0.9.1 口径，界面原样显示）。 */
+private fun CameraSession.CaptureOutcome.describe(): String = when (code) {
+    PtpProtocol.RC_DEVICE_BUSY -> "相机正忙（可能在写卡），稍候再按"
+    PtpProtocol.RC_ACCESS_DENIED -> "相机拒绝：请在机身上开启「PC 遥控/联机」模式后重试"
+    PtpProtocol.RC_OPERATION_NOT_SUPPORTED -> "机身不支持遥控快门——请把「USB 连接」设为「PC Remote」后重连"
+    PtpProtocol.RC_SESSION_NOT_OPEN -> "会话未打开：请重新连接相机"
+    else -> "快门失败：$name"
+}
+
+/** Sony 开关量（ControlDevice）被拒时的文案。传输失败优先于响应码（那时会话多半已失步）。 */
+private fun PtpTransport.Transaction.failureText(what: String): String =
+    failure?.let { "$what：传输失败（$it）" } ?: when (responseCode) {
+        PtpProtocol.RC_DEVICE_BUSY -> "$what：相机正忙（可能在写卡），稍候再按"
+        PtpProtocol.RC_ACCESS_DENIED -> "$what：相机拒绝——请把机身的「USB 连接」设为「PC Remote」后重连"
+        PtpProtocol.RC_OPERATION_NOT_SUPPORTED -> "$what：机身不支持遥控快门"
+        PtpProtocol.RC_SESSION_NOT_OPEN -> "$what：会话未打开，请重新连接相机"
+        else -> "$what 失败：${responseName()}"
+    }
