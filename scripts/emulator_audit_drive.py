@@ -328,9 +328,16 @@ shot("23b_deck_after_drag")
 root, ct = dump("23c_collapsed_dump")
 results.append(f"DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): {'展开参数面板' in ct}")
 if tap("content-desc", "调整参数面板高度", "23d_handle_tap", wait=1.2, contains=True, allow_missing=True):
-    root1, _ = dump("23c_after_toggle")
-    h1 = find_contains(root1, "content-desc", "调整参数面板高度")
-    y1 = bounds_center(h1[0])[1] if h1 else None
+    # ⚠️ 高度切换是动画：dump 早了读到的是**旧位置**（上一轮 before/after 都是 1219 即此因）。
+    # 轮询到位置真的变了再下结论，最多等 3s。
+    y1 = None
+    for _try in range(6):
+        time.sleep(0.5)
+        root1, _ = dump(f"23c_after_toggle{_try}")
+        h1 = find_contains(root1, "content-desc", "调整参数面板高度")
+        y1 = bounds_center(h1[0])[1] if h1 else None
+        if y0 is not None and y1 is not None and abs(y1 - y0) > 40:
+            break
     moved = y0 is not None and y1 is not None and abs(y1 - y0) > 40
     results.append(f"DECK HEIGHT TOGGLE (handle tap): before_y={y0} after_y={y1} moved={moved}")
     shot("23e_deck_toggled", delay=0.3)
@@ -371,8 +378,16 @@ else:
     shot("26_preset_applied")
     root2, t2 = dump("26b_dial")
     results.append(f"PRESET APPLIED: text-in-dump={PRESET_NAME in (t2 or '')}")
+    # 强度环排在预设卡片之后：内容区只有约 300px 高，不滚动就在视口外。
+    swipe(int(W * 0.5), int(H * 0.80), int(W * 0.5), int(H * 0.66), ms=400, wait=1.0)
     # —— v0.7.3 复测：强度环拖动（P1-1 回归 —— 旧版第一格拖动即取消预设）——
-    dial = find_contains(root2, "content-desc", "预设强度")
+    dial = None
+    for _try in range(3):
+        root2, t2 = dump(f"26b_dial{_try}")
+        dial = find_contains(root2, "content-desc", "预设强度")
+        if dial:
+            break
+        time.sleep(1.5)
     if dial:
         c = bounds_center(dial[0])
         if c:
@@ -383,7 +398,7 @@ else:
             results.append(f"DIAL DRAG: before={('预设强度' in t2)} after-desc-changed={t2 != t3}")
             shot("26b_strength_dial_dragged", delay=0.3)
     else:
-        results.append("DIAL: not found (preset not applied?)")
+        results.append("DIAL: not found (rolled but still outside viewport)")
 
 # ———— F2. v0.9.0 滤镜页（3D cube LUT chips + 强度滑块诚实可见）————
 try:
