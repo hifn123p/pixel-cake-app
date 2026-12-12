@@ -35,10 +35,12 @@ android {
         // v0.7.1：Q5 手动旋转 —— 会话级旋转（pristine 重推导，零累积损失）+ 导出烘焙
         // （sRGB 解码预旋转；RAW renderLinearFile 输出后旋转 + RotatedMask 装饰器映射蒙版
         // + 液化锚点逆映射）+ 顶栏旋转按钮（Material rotate-right）。
-        // v0.9.2：审计修复批 —— P0 3D LUT 并行带数据竞争（采样 Long 打包，
-        // 零共享缓冲）+ P2 出片计数语义 + P3 快门钮读屏语义。
-        versionCode = 31
-        versionName = "0.9.2"
+        // v0.9.5：连机会话图库化（对标正版图库页标记体系）—— 星标挑选 +
+        // 筛选 chips + RAW/已拉取/已导出状态徽章。
+        // v0.9.6：UI 3.1 全量落地 —— 首页/编辑器/相机/设置逐屏对齐新 token，
+        // 参数滑块与玻璃卡片重做；同步修剪直方图与人脸后处理的冗余逻辑。
+        versionCode = 34
+        versionName = "0.9.6"
 
         // 刻意**不声明** testInstrumentationRunner（审计 M8）：本项目没有 androidTest 源集、
         // 也没有 androidx.test 依赖，裸声明是死配置 —— 一旦有人加仪器测试会因缺依赖直接红；

@@ -2,6 +2,7 @@ package com.hifn.pixelcake
 
 import android.app.Application
 import com.hifn.pixelcake.diag.DebugLog
+import com.hifn.pixelcake.camera.UsbCameraScanner
 import com.hifn.pixelcake.ui.home.probeCapabilities
 import com.hifn.pixelcake.ui.home.resolutionProfile
 
@@ -39,6 +40,8 @@ class PixelCakeApp : Application() {
                         append(" tier=").append(profile.tier)
                         append(" fullRes=").append(profile.fullResLongEdge)
                         append(" proxy=").append(profile.proxyLongEdge)
+                        // v0.9.4：启动时总线上已有的 USB 设备数（相机先插后启 App 的现场）
+                        append(" usbDevices=").append(UsbCameraScanner.scan(this@PixelCakeApp).size)
                     }
                 )
             }.onFailure {

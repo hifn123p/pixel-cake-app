@@ -41,7 +41,26 @@ data class SessionRecord(
     /** 时间线中「当前态」的下标（= EditHistory.step） */
     val position: Int = 0,
     /** 整条编辑时间线（undo 栈 + 当前 + redo 栈，时间序） */
-    val timeline: List<EditDocument> = emptyList()
+    val timeline: List<EditDocument> = emptyList(),
+    // ———— v0.9.x：把「存档口径」补齐到「编辑口径」 ————
+    //
+    // 画笔蒙版 / 祛瑕描迹 / 预设选中态此前**不入存档** ⇒ 恢复出来的画面与存档前不一致
+    //（蒙版没了、预设高亮没了）。它们是**会话级工具态**，不是「一步编辑」——
+    // 所以它们进本记录（存档），**刻意不进 [EditSnapshot] / [EditDocument]**（撤销栈）：
+    // 项目早已决定画笔描迹不回退（见 `EditModel.EditSnapshot` 的 KDoc），
+    // 把它们塞进快照等于顺手改了撤销语义。
+    //
+    // 全部带默认值 ⇒ 旧存档（无这些键）解码后自然回落到「无蒙版 / 无预设选中」，不会炸。
+    /** 皮肤画笔描迹（归一化坐标，与 MainActivity 的 `brushStrokes` 同型）。 */
+    val brushStrokes: List<Pair<Float, Float>> = emptyList(),
+    /** 画笔半径（占短边比例）。描迹不带半径 ⇒ 蒙版形状会与存档前不同，故一并存档。 */
+    val brushRadius: Float = 0.04f,
+    /** 祛瑕描迹（归一化坐标，与 MainActivity 的 `inpaintStrokes` 同型）。 */
+    val inpaintStrokes: List<Pair<Float, Float>> = emptyList(),
+    /** 祛瑕半径（占短边比例）。 */
+    val inpaintRadius: Float = 0.01f,
+    /** 当前生效的预设 id（UI 高亮用；`"none"` = 未选中）。 */
+    val activePresetId: String = "none"
 )
 
 /**

@@ -2,7 +2,7 @@
 title: 像素蛋糕 App — 开发计划（唯一有效文档 v3.1）
 status: active
 created: 2026-09-05
-updated: 2026-11-14
+updated: 2026-12-06
 project: D:\AI_Project
 replaces: [PLAN.md, FEASIBILITY_REPORT.md, P1_MVP_DESIGN.md, PLAN_REVIEW.md]
 description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划：项目介绍、功能矩阵、核心原理、技术路线、代码架构（当前真实模块树）、设备要求、交付调试与风险、文档索引。历史设计（阶段稿 / UI2.0 备选稿 / 外部审计快照）已移至本地 docs/archive/（不入库），原件可 git show 取回。
@@ -17,10 +17,11 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > `docs/archive/README.md`）、`UI2.0.html` 备选稿、两份外部审计报告（整改结论已沉淀进
 > `ENGINEERING_NOTES.md` §13）。
 > v3.1 相对 v3.0 的关键变更：
-> 1. **进度更新到 v0.7.1**：UI 3.0「Aperture」全量改版（v0.6.2）→ 外部审计整改（v0.6.3~v0.6.4）
+> 1. **进度更新到 v0.9.6**：UI 3.0「Aperture」全量改版（v0.6.2）→ 外部审计整改（v0.6.3~v0.6.4）
 >    → 审计剩余项清账（v0.6.5）→ 用户预设库（v0.6.6）→ 导航层 / 模型中心 / 预设分享（v0.7.0）
->    → Q5 手动旋转（v0.7.1）。逐版本明细见根 `README.md` 的版本历史表；
->    工程台账见 `ENGINEERING_NOTES.md` §13~§17。
+>    → Q5 手动旋转（v0.7.1）→ 自由裁剪（v0.8.0）→ 3D cube LUT 电影感调色（v0.9.0）
+>    → 连机会话图库化（v0.9.5）→ UI 3.1 全量落地（v0.9.6）。逐版本明细见根 `README.md` 的版本历史表；
+>    工程台账见 `ENGINEERING_NOTES.md` §13~§30。
 > 2. **§5.2 代码架构树改为当前真实模块**（v3.0 的「规划未建」占位已全部兑付或删除）。
 > 3. **§9 文档索引只列现行文档**；历史文档的溯源方式集中在 `docs/archive/README.md`。
 >
@@ -31,13 +32,15 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ---
 
-## 0. 当前进度（2026-11-14 核对 · 代码基线 HEAD `f578559` @ 2026-11-11）
+## 0. 当前进度（2026-12-06 核对 · 代码基线 HEAD `0352079` @ 2026-11-29）
 
-> **代码已到 `v0.7.1`**（`versionCode = 23`；`v0.1.0` → `v0.7.0` tag 齐全，5 个 CI job 含 `Publish GitHub Release`）。
-> ⚠️ **`v0.7.1` 尚未打 tag / 发 Release，且仓库内无全绿 run 记录** —— 按 `ENGINEERING_NOTES.md` §5.2
-> 「发版四者必须同时改」，当前 `build.gradle.kts`（23 / 0.7.1）、git tag（v0.7.0）、
-> CI 报告（v0.7.0）三者不一致，是待补的发版动作（是否打 tag 由项目所有人决定）。
-> v0.7.0 发版 CI 报告与 v0.7.1 可见记录见 `docs/Github_CI.md`；逐版本明细见根 `README.md` 的版本历史表。
+> **代码已到 `v0.9.6`**（`app/build.gradle.kts`：`versionCode = 34` / `versionName = "0.9.6"`；
+> `v0.1.0` → `v0.9.6` tag 齐全，5 个 CI job 含 `Publish GitHub Release`）。
+> 按 `ENGINEERING_NOTES.md` §5.2「发版四者必须同时改」，本轮 `build.gradle.kts`（34 / 0.9.6）、
+> git tag（`v0.9.6` @ `ba7f901`）、`AboutSheet`（读 `BuildConfig`，无硬编码版本）、
+> `docs/Github_CI.md`（已覆盖重写为 v0.9.6 两轮全绿报告）**四者已对齐**。
+> main 轮 `47626866890` 与 tag 轮 `47627586520` 均全绿，零红轮，383 单测通过。
+> 逐版本明细见根 `README.md` 的版本历史表；v0.9.4 / v0.9.5 的工程台账见 `ENGINEERING_NOTES.md` §29 / §30。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
@@ -93,17 +96,17 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 | 曝光 / 曲线 / LUT | ✅ | | | |
 | 非破坏编辑栈 + 撤销重做 + 原图对比 | ✅ | | | |
 | 代理图实时预览（CPU 多线程逐像素 band 渲染，分带拉取 16-bit 线性；GPU/RenderEffect/AGSL 后置） | ✅ | | | |
-| 导出到相册（JPEG / PNG 可选；HEIF 需探测） | ✅ | | | |
+| 导出到相册（JPEG / PNG 可选；**不支持 HEIF 导出**） | ✅ | | | |
 | 自适应导出分辨率（按设备档位） | ✅ | | | |
 | 调试日志模块（落盘 + 导出分享） | ✅ | | | |
 | 中性灰磨皮 / 美型液化 / 祛瑕 / 追色 | | ✅ | | |
 | 局部调整 + 手动画笔蒙版（CPU `RasterMask` 描迹蒙版；AGSL 未采用） | | ✅ | | |
-| 内置人像预设（**44 套**：参数栈，按分类组织） | | ✅ | | |
+| 内置人像预设（**54 套**：参数栈，按分类组织） | | ✅ | | |
 | A7C2 直连（USB PTP 拉图 + 批量套预设导出） | | | ✅ | |
 | 边拍边预览（liveview，需 CRSDK / ScalarWebAPI PoC） | | | 后置 | |
 | NAS 目录控制 / 单张·批量后台修图 | | | | ✅ |
 | ML 自动皮肤蒙版（P1p-1：LiteRT + MediaPipe 皮肤分割；编辑器「自动蒙版」开关，默认开） | | ✅(P1+) | | |
-| ML 人脸检测 / 关键点（P1p-2：喂液化 `centroid`） | | 后置 | | |
+| ML 人脸检测 / 关键点（P1p-2：喂液化 `centroid`） | | ✅(P1+) | | |
 | **预览缩放与平移**（双指缩放 ≤8×、双击 2.5×↔1×、按住看原图；UI v2.1） | | ✅ | | |
 | **RGB 三通道直方图**（明暗页叠加显示；UI v2.1） | | ✅ | | |
 
@@ -184,7 +187,7 @@ P1a  最小可用编辑链路 → 首个真机可测 APK
       （ARW 此时仅「可打开预览」，修图暂不支持）
 P1b  完整人像修图 + ARW 全量修图
       LibRaw NDK 全量解码 → 16-bit 管线
-      中性灰磨皮 / 液化 / 祛瑕 / 追色 / 局部 + 内置预设 44 套
+      中性灰磨皮 / 液化 / 祛瑕 / 追色 / 局部 + 内置预设 54 套
 P1+  ML 自动蒙版（LiteRT + MediaPipe 现成 .tflite，UI 零改动）
 ──────────────────────────────────────────────────────
 P2   A7C2 直连（USB PTP 拉图，先 PoC）+ 预设套用 + 边拍边看
@@ -234,7 +237,7 @@ P3   NAS Docker 化 + axum API（注意 API 37 本地网络权限）
 
 > P3 需"去 Tauri 化"：新增 `axum` HTTP 层替换 Tauri IPC，ONNX EP 从 CUDA/DirectML 改为 **OpenVINO / Vulkan / CPU**。
 
-### 5.2 代码架构（当前真实模块树，2026-11-14 复核）
+### 5.2 代码架构（当前真实模块树，2026-12-06 复核）
 
 ```
 com.hifn.pixelcake
@@ -254,31 +257,38 @@ com.hifn.pixelcake
 │   │   ├── Decoder.kt                      #   路由 JPEG/HEIF/ARW + EXIF 方向烘焙（applyExifOrientation）
 │   │   ├── Exporter.kt                     #   相册导出（取消双检查点 + 最小 EXIF 回写）
 │   │   ├── LinearImage.kt / RawLinearSource.kt / RawNative.kt   # 16-bit 线性母版（分带）
-│   ├── edit/                               # 编辑管线（15 文件）
+│   ├── edit/                               # 编辑管线（19 文件）
 │   │   ├── EditModel.kt                    #   EditParams(81 项)/HslMix/ColorGrading（@Serializable）
 │   │   ├── EditEngine.kt                   #   三条渲染入口（sRGB/Linear/LinearFile，分带 + 取消）
 │   │   ├── EditSnapshotJson.kt             #   T1：EditDocument(version+params+retouch+layers) ⇄ JSON
+│   │   ├── SessionPersistence.kt           #   v0.7.2 会话可持久化记录（进程死亡恢复）
 │   │   ├── PixelProgram / ColorMath        #   预编译逐像素程序 + 查表数学
 │   │   ├── DetailPass / DetailApply        #   细节（锐化/降噪/清晰度/纹理）邻域 pass
 │   │   ├── Histogram / ToneCurve           #   直方图 + 曲线锚点
+│   │   ├── CubeLut.kt                      #   v0.9.0 3D cube LUT（自制 PCB3 二进制表 + 三线性采样）
+│   │   ├── EditCrop.kt / EditRotation.kt   #   v0.8.0 裁剪 / Q5 旋转的纯几何层（JVM 可测）
 │   │   ├── Mask / ObjectLayers / RetouchScale / RetouchState / EditLerp / AutoEnhance
-│   │   ├── preset/Presets.kt               #   44 套分类预设（参数栈）
+│   │   ├── preset/Presets.kt               #   54 套分类预设（参数栈）
 │   │   └── retouch/                        #   磨皮/液化/祛瑕/追色（NeutralGray/Beauty/Inpaint/ColorTransfer/RetouchLayer）
-│   └── ml/                                 # LiteRT 端侧推理（13 文件）
-│       ├── MlMaskProvider / MlSkinMask / SkinMaskModel / LiteRtSkinMaskModel / SkinMaskPostProcess
-│       ├── ObjectMasks.kt                  #   6 类分割 → 8 作用域蒙版 + scopeAt 命中 + coveredScopes 判空
-│       └── FaceDetection* / FaceAnchors / MlFaceProvider / Letterbox / FloatGrid
+│   ├── ml/                                 # LiteRT 端侧推理（15 文件）
+│   │   ├── MlMaskProvider / MlSkinMask / SkinMaskModel / LiteRtSkinMaskModel / SkinMaskPostProcess
+│   │   ├── ObjectMasks.kt                  #   6 类分割 → 8 作用域蒙版 + scopeAt 命中 + coveredScopes 判空
+│   │   ├── MaskContour.kt                  #   蒙版等值线（marching squares，拾取可视化虚线轮廓）
+│   │   └── FaceDetection* / FaceDetector / LiteRtFaceDetector / FaceAnchors / MlFaceProvider / Letterbox / FloatGrid
+│   └── camera/TetherProcessor.kt           #   系留轮询纯逻辑状态机（K1/K2/K3 可测）
+├── session/SessionStore.kt                 # 编辑会话记录落盘（v0.7.2 进程死亡恢复，独立于 AppSettings）
 ├── diag/DebugLog.kt                        # 结构化日志落盘 + 导出分享
-└── ui/                                     # （30 文件）
+└── ui/                                     # （34 文件）
     ├── shell/AppShell.kt                   #   2-Tab 工作台外壳
-    ├── home/                               #   HomeScreen（Hero 卡）/ CameraPanel（直连+系留）/ DeviceCapabilities / ResolutionProfile
-    ├── editor/                             #   EditorScreen（One-Surface + 双通道手势 + 拾取）/ ParamPanel / Rail（PathParser 图标引擎）/ ParamAdjust / EditorToolbar / ExportSheet
-    ├── components/                         #   ParamSlider（HUD）/ CurveEditor / GlassCard / GlassChipRow / ActionTile / PresetThumbRow / GlassCircleButton
-    ├── settings/                           #   SettingsScreen / AppSettings（版本化迁移）/ AboutSheet
+    ├── nav/AppNav.kt                       #   AppScreen sealed（Workspace/Editor）+ NavStack（push/pop/replaceTop）
+    ├── home/                               #   HomeScreen（Hero 卡）/ CameraPanel（直连+系留）/ CameraSheet / DeviceCapabilities / ResolutionProfile
+    ├── editor/                             #   EditorScreen（One-Surface + 双通道手势 + 拾取）/ EditorSession（生命周期决策）/ ParamPanel / Rail（PathParser 图标引擎）/ ParamAdjust / EditorToolbar / ExportSheet
+    ├── components/                         #   ParamSlider（HUD）/ CurveEditor / GlassCard / GlassChipRow / ActionTile / PresetThumbRow / GlassCircleButton / StrengthDial
+    ├── settings/                           #   SettingsScreen / AppSettings（版本化迁移）/ AboutSheet / ModelCenterSheet
     └── theme/                              #   Color / Type / Spacing / Radius / Glass / Motion / Theme / Backdrop（暖石墨+琥珀）
 ```
 
-**依赖现状**（2026-11-14 复核）：`androidx.core-ktx` / `activity-compose` / `lifecycle-runtime-ktx` /
+**依赖现状**（2026-12-06 复核）：`androidx.core-ktx` / `activity-compose` / `lifecycle-runtime-ktx` /
 Compose BOM(Material3 + animation) / **`com.google.ai.edge.litert:litert` 2.2.0** /
 **`androidx.exifinterface` 1.3.7（P0-2 EXIF 层）** / **`kotlinx-serialization-json` 1.7.3 +
 `kotlin.plugin.serialization` 编译器插件（T1）** / JUnit(测试)。
@@ -385,15 +395,15 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | [`TONING_DESIGN.md`](TONING_DESIGN.md) | 调色参数体系：参数全表 / 管线顺序 / 批次 1~4 落地记录 | 改 tonal 参数或管线顺序时 |
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
-| [`Github_CI.md`](Github_CI.md) | **v0.7.0 发版 CI 报告（历史快照）** + v0.7.1 可见失败 run 记录；全绿后覆盖重写 | 想知道上一次 CI 红/绿与原因 |
+| [`Github_CI.md`](Github_CI.md) | **v0.9.6 发版 CI 报告**（两轮全绿、383 单测、产物明细）+ 历史回归表 | 想知道上一次 CI 红/绿与原因 |
 | `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 | 追历史决策或审计证据链时（取回命令见其 README） |
 
 ## 10. 当前版本与待验收
 
-- **当前版本**：`v0.7.1`（`versionCode = 23`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **当前版本**：`v0.9.6`（`versionCode = 34`）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。
-  ⚠️ **当前不一致**：git tag 停在 `v0.7.0`、CI 报告停在 `v0.7.0 / 22`，而代码已是 `23 / 0.7.1`
-  ⇒ 按 §5.2 的定义属待补发版动作（见 `ENGINEERING_NOTES.md` §17）。
+  当前 `build.gradle.kts`（34 / 0.9.6）、git tag（`v0.9.6` @ `ba7f901`）、
+  `AboutSheet` 与 CI 报告 `docs/Github_CI.md` **四者已对齐**。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
   A7C2 直连（P2）/ 批次 3 预览↔导出一致性 / 批次 4 锐化必须晚于磨皮 /

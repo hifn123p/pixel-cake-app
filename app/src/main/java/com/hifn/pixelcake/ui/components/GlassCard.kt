@@ -1,18 +1,25 @@
 package com.hifn.pixelcake.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.ui.theme.ContainerLevel
 import com.hifn.pixelcake.ui.theme.GlassTint
 import com.hifn.pixelcake.ui.theme.Radius
@@ -125,20 +132,45 @@ fun SectionHeader(
  *
  * **保留玻璃**：它确实浮在照片之上，是 §1.6 里明确允许的浮层用法。
  * 并且固定走 `opaque = true`：浮在亮照片上时，半透明胶囊的对比度不可控，读不清。
+ *
+ * ## UI3.1 §03：改挂「读数带」右侧
+ *
+ * 原先这些胶囊压在照片上（`PreviewNotes` 钉在预览底部、拾取提示钉在预览顶部），
+ * 现在统一停到顶栏下方的 **40dp 读数带右侧**。读数带是固定高度的横带，胶囊必须
+ * **单行 + 省略号**才不会把带子撑高（撑高 ⇒ 照片保留区顶边下移 ⇒ 照片跳）。
+ *
+ * @param dotColor 非 null 时在文案前画一个 6dp 语义色圆点（`EditorStatus` 的成功 / 失败态
+ *   靠它与普通提示区分；不靠文案字符串判断 —— 审计 M2）。
  */
 @Composable
 fun CapsuleNote(
     text: String,
     modifier: Modifier = Modifier,
-    tint: GlassTint? = null
+    tint: GlassTint? = null,
+    dotColor: Color? = null
 ) {
     val resolved = tint ?: rememberGlassTint(opaque = true)
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = resolved.content,
+    Row(
         modifier = modifier
             .glassSurface(resolved, Radius.pill)
-            .padding(horizontal = Spacing.m, vertical = Spacing.s)
-    )
+            .padding(horizontal = Spacing.m, vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .padding(end = Spacing.xs)
+                    .size(6.dp)
+                    .clip(Radius.pill)
+                    .background(dotColor)
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = resolved.content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }

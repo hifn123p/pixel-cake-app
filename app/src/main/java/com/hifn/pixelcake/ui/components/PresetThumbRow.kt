@@ -55,10 +55,20 @@ import com.hifn.pixelcake.ui.theme.pressScale
  *
  * ## 卡片形态（UI3.0 §03 `.pcard`，v0.7.2 对齐，审计 A-P3-6）
  *
- * - **两列**、`aspect-ratio 1 : 0.8`（横向卡片）：名称叠在图内左下角胶囊，不再占图外一行 ——
- *   旧版「方形小格 + 图下一行字」在几十个预设的场景里信息密度低、行数爆炸；
- * - 选中右上角 18dp 琥珀对勾徽章：选中态从「只看描边」升级为双编码（描边 + 徽章）；
+ * - **三列**（UI3.1 §03 `.pgrid.c3`）、`aspect-ratio 1 : 0.8`（横向卡片）：名称叠在图内左下角胶囊，
+ *   不再占图外一行 —— 旧版「方形小格 + 图下一行字」在几十个预设的场景里信息密度低、行数爆炸；
+ *   三列让 330dp 的 Deck 一屏放得下 **6 个完整缩略图**（两列只有 4 个）；
+ * - 名称胶囊黑底 **68%**（原 55%）：亮图上白字必须达标；
+ * - 选中右上角 18dp 琥珀对勾徽章：选中态从「只看描边」升级为双编码（描边 + 徽章），
+ *   勾色用 `onPrimary`（深棕压琥珀 7.87:1，不再是白字压琥珀的 1.76:1）；
  * - 圆角走 [Radius.chip]（12dp）：规范 14px 不在梯上，取最近档（与直方图条同一决策）。
+ *
+ * ## 为什么不用 `LazyVerticalGrid` / `GridCells.Fixed(3)`
+ *
+ * 本控件被 `ParamPanel` 放在 `EditorScreen` 的 **`verticalScroll` Column** 里
+ * （`docs/UI3.1.html` §06 第 9 条明令：同向嵌套滚动会崩）。`LazyVerticalGrid` 在这里
+ * 会拿到无限高约束 ⇒ 抛异常。所以三列用 `BoxWithConstraints` 算固定列宽 + `FlowRow` 排布
+ * 实现，视觉与 `GridCells.Fixed(3)` 等价（每行恒 3 格），但没有懒加载。
  *
  * ## 与 [GlassChipRow] 的关系
  *
@@ -75,7 +85,7 @@ import com.hifn.pixelcake.ui.theme.pressScale
  * @param items    选项
  * @param selected 当前选中项；传 null 表示「无选中」
  * @param thumb    取缩略图；**返回 null 表示还在生成中**，此时显示占位底色（不是错误态）
- * @param size     单元**最小**宽度的提示（规范固定两列，此参数只下限兜底，超窄屏不挤成一条）
+ * @param size     单格**最小**宽度的兜底（超窄屏不挤成一条）；规范固定三列，不随宽度自适应
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,9 +101,11 @@ fun <T> PresetThumbRow(
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val gap = Spacing.m
-        // 规范固定两列；`size` 退化为最小宽度提示（防超窄屏）。
-        // v0.7.5（视觉审计 V7）：列数自适应 ≥104dp（旧算法在 340dp Deck 里留下死 gutter）
-        val cols = ((maxWidth + gap) / (104.dp + gap)).toInt().coerceAtLeast(2)
+        // UI3.1 §03：固定**三列**（一屏 6 个）。旧版按 ≥104dp 自适应列数，在 340dp Deck 里
+        // 只排得下两列 ⇒ 一屏 4 个、剩下的被底缘裁半。
+        // ⚠️ 不用 `LazyVerticalGrid(GridCells.Fixed(3))`：本控件位于 `verticalScroll` 的
+        // Column 内，同向嵌套滚动会崩（见 KDoc）。
+        val cols = 3
         val cellW = (maxWidth - gap * (cols - 1)) / cols
         val cellH = cellW * 0.8f
         FlowRow(
@@ -163,6 +175,7 @@ private fun PresetThumb(
             )
         }
         // 名称叠在图内左下角（规范 `.pcard .nm`：白字胶囊），替代旧版「图下一行字」。
+        // UI3.1 §03：黑底 55% → **68%** —— 亮图上白字必须达标（55% 在高光缩略图上读不清）。
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -174,7 +187,7 @@ private fun PresetThumb(
                 .padding(6.dp)
                 .widthIn(max = width - 12.dp)
                 .clip(Radius.pill)
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Color.Black.copy(alpha = 0.68f))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
         if (selected) {

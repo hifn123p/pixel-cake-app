@@ -204,10 +204,6 @@ object FaceDetectionPostProcess {
         opt: DecodeOptions,
     ): List<NormFace> = weightedNms(decode(rawBoxes, rawScores, anchors, opt), opt.iouThreshold)
 
-    /** 按面积取最大的一张脸（合照取主体）；无脸返回 `null`。 */
-    fun largest(detections: List<NormFace>): NormFace? =
-        detections.maxByOrNull { it.area }
-
     private fun sigmoid(x: Float): Float = 1f / (1f + exp(-x))
 
     /** `INTERSECTION_OVER_UNION`。 */

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -54,6 +53,9 @@ enum class PixelCakeTab(val label: String, val icon: IconDef) {
 private object Shell {
     /** TabBar 玻璃条高度 */
     val barHeight = 64.dp  // 从 56dp 提升到 64dp，增加触控舒适度
+
+    /** TabBar 玻璃条宽度（UI 3.1 §02：196dp 居中窄胶囊，不再左右各占半屏） */
+    val barWidth = 196.dp
 }
 
 /**
@@ -113,6 +115,12 @@ fun AppShell(
  * 选中指示块用 [animateDpAsState] 在两个等宽格位之间滑动（iOS 观感）；
  * 两个 Tab 等宽，所以不需要测量每个 item 的实际宽度，直接用 `maxWidth / count` 即可。
  *
+ * v0.9.6（UI 3.1 §02）收窄成 196dp 后复核过这条算式：`BoxWithConstraints` 里的
+ * `maxWidth` 是**实际测得的宽**（196dp 减去左右各 4dp 内边距 = 188dp），两个格位
+ * 各 94dp，指示块 `offset(x = itemWidth * index)` + `width(itemWidth)` 与下面
+ * `Row` 里两个 `weight(1f)` 的格子严格重合 —— 算式与宽度无关，收窄不改变正确性。
+ * 窄胶囊里图标 21dp + 11sp 三字标签（≈33dp）仍放得下。
+ *
  * 指示块位移是**空间属性** → 走 [Motion.springSpatial]（阻尼 0.6，滑动到位时轻微回弹）。
  * 强调色一律取 `colorScheme.primary`，不直接写 `Seed` —— 深色主题下 primary 是
  * 降饱和版本，直接写 `Seed` 会既刺眼又对比度不足。
@@ -148,7 +156,10 @@ private fun GlassTabBar(
         modifier = modifier
             .navigationBarsPadding()
             .padding(horizontal = Spacing.xl, vertical = Spacing.l)
-            .fillMaxWidth()
+            // v0.9.6（UI 3.1 §02）：收成 196dp 居中窄胶囊 —— 旧版 `.fillMaxWidth()`
+            // 让两个 Tab 各占半屏，一个两项的切换器占了整条底边，既重又和顶栏重复。
+            // `modifier` 由调用点 `align(Alignment.BottomCenter)` 居中，这里只定宽。
+            .width(Shell.barWidth)
             .height(Shell.barHeight)
             .glassSurface(tint, Radius.pill)
             .padding(horizontal = Spacing.xs),

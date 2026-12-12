@@ -1,9 +1,6 @@
 package com.hifn.pixelcake.ui.editor
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,12 +34,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.core.edit.ColorGrading
 import com.hifn.pixelcake.core.edit.ColorMath
@@ -64,7 +55,6 @@ import com.hifn.pixelcake.ui.components.GlassChipRow
 import com.hifn.pixelcake.ui.components.ParamSlider
 import com.hifn.pixelcake.ui.components.PresetThumbRow
 import com.hifn.pixelcake.ui.components.StrengthDial
-import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 import kotlin.math.abs
 
@@ -532,6 +522,13 @@ private val SCOPE_ITEMS: List<ObjectScope?> = listOf(null) + ObjectScope.entries
  * @param emptyScopes 本图中「没有对象」的作用域（U4）。模型可用但图里没有该类时
  *   单独禁用该 chip —— 姿态是「禁用 + 一句说明」，绝不允许「能操作但无效果」。
  * @param adjusted 该作用域是否已有非中性参数（决定尾随圆点）
+ *
+ * ## ⚠️ 非 inline 分支已删除（死代码）
+ *
+ * 唯一调用点（`EditorScreen` 的 deck-top 合并行）用的是 `inline = true`；非 inline 分支里的
+ * 准星按钮与「灰色作用域」提示行**从来没有被组合过**。准星与提示现在由 `EditorScreen` 的
+ * deck-top 行自己承担（见 `pickAvailable` 那段），所以这里只留 chips 本体，
+ * `inline` / `pickActive` / `onTogglePick` 三个形参一并移除。
  */
 @Composable
 fun ParamScopeBar(
@@ -543,106 +540,25 @@ fun ParamScopeBar(
     // U4：本图「没有对象」的作用域集合（`ObjectMasks.coveredScopes` 算出）。
     // 模型可用 ≠ 每个作用域都有东西 —— 风景照里「面部/衣服」是空蒙版，
     // 让用户点进去调半天一个像素都不动，是「能操作但无效果」的最坏交互。
-    emptyScopes: Set<ObjectScope> = emptySet(),
-    // 「点哪修哪」（UI 3.0 §D）：非 null 时在行尾渲染 36dp 准星按钮；pickActive = 拾取中。
-    pickActive: Boolean = false,
-    onTogglePick: (() -> Unit)? = null,
-    // v0.7.3：inline = 只渲染 chips 本体（deck-top 合并行内用；滚动/准星/提示由 DeckTopBar 承担）
-    inline: Boolean = false
+    emptyScopes: Set<ObjectScope> = emptySet()
 ) {
-    if (inline) {
-        GlassChipRow(
-            items = SCOPE_ITEMS,
-            selected = current,
-            label = { sc ->
-                val base = sc?.label ?: WHOLE_IMAGE_LABEL
-                if (sc != null && adjusted(sc)) "$base •" else base
-            },
-            onSelect = onSelect,
-            itemEnabled = { sc -> sc == null || (available && sc !in emptyScopes) },
-            inline = true,
-            compact = true
-        )
-        return
-    }
-    Column(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.weight(1f)) {
-        GlassChipRow(
-            items = SCOPE_ITEMS,
-            selected = current,
-            label = { sc ->
-                val base = sc?.label ?: WHOLE_IMAGE_LABEL
-                if (sc != null && adjusted(sc)) "$base •" else base
-            },
-            onSelect = onSelect,
-            // 禁用口径（三层，从外到内）：
-            // ① `available = false`（模型没加载）→ 8 个对象 chip 全禁，整图保持可用；
-            // ② U4：该作用域在本图是**空蒙版** → 单独禁 —— 「图里没有这个对象」是物理事实，
-            //    禁用 + 一句说明比「能点但不动」诚实。
-            itemEnabled = { sc -> sc == null || (available && sc !in emptyScopes) },
-            // ⚠️ 2026-10-30：必须单行 + 紧凑。9 个作用域按宽度换行会排成 3 排（约 190dp），
-            // 而这一行钉在滚动之外 ⇒ 直接把参数内容压到只剩一屏装不下。
-            // 单行后高度恒定一行，末尾几项靠横滑（低频决策，横滑比「先缩小预览」便宜）。
-            singleRow = true,
-            compact = true
-        )
-            }
-            if (onTogglePick != null && available) {
-                Box(
-                    modifier = Modifier
-                        .padding(start = Spacing.s)
-                        .size(44.dp)
-                        .clip(Radius.pill)
-                        .background(
-                            if (pickActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else Color.Transparent
-                        )
-                        .border(
-                            1.dp,
-                            if (pickActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outlineVariant,
-                            Radius.pill
-                        )
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClick = onTogglePick
-                        )
-                        // T4 无障碍：准星是纯图标按钮，名称与选中态必须显式给出。
-                        .semantics {
-                            contentDescription =
-                                if (pickActive) "退出点选作用域" else "点选作用域（在照片上点一下要修的对象）"
-                            // v0.7.7（T4 收尾）：选中态对读屏可见（TalkBack 播报「已选中」）。
-                            selected = pickActive
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    PathIcon(
-                        def = AppIcons.Target,
-                        tint = if (pickActive) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        size = 19.dp
-                    )
-                }
-            }
-        }
-        if (!available) {
-            Text(
-                "对象识别不可用，仅支持整图。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
-            )
-        } else if (emptyScopes.isNotEmpty()) {
-            Text(
-                "灰色作用域：本图未检出该对象（模型在这张图里没找到它）。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
-            )
-        }
-    }
+    GlassChipRow(
+        items = SCOPE_ITEMS,
+        selected = current,
+        label = { sc ->
+            val base = sc?.label ?: WHOLE_IMAGE_LABEL
+            if (sc != null && adjusted(sc)) "$base •" else base
+        },
+        onSelect = onSelect,
+        modifier = modifier,
+        // 禁用口径（三层，从外到内）：
+        // ① `available = false`（模型没加载）→ 8 个对象 chip 全禁，整图保持可用；
+        // ② U4：该作用域在本图是**空蒙版** → 单独禁 —— 「图里没有这个对象」是物理事实，
+        //    禁用 + 一句说明比「能点但不动」诚实。
+        itemEnabled = { sc -> sc == null || (available && sc !in emptyScopes) },
+        inline = true,
+        compact = true
+    )
 }
 
 /**

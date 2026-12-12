@@ -1182,7 +1182,7 @@ round-trip / capture 剥离描迹 / asPreset 映射 / 未知键容忍 / Store �
 
 | 能力 | 落点 | 口径 |
 |---|---|---|
-| **T2 导航层完整化** | `ui/nav/AppNav.kt`：`AppScreen` sealed（仅 `Workspace` / `Editor` 两值）+ `NavStack<T>`（`push`/`pop`/`replaceTop`/`resetTo`）；`MainActivity.kt:146` 建栈、`:665–668` 编辑器内再导图走 `replaceTop` 防叠层、`:774` `nav.pop()`、`:819` `BackHandler(enabled = editorOpen)` | 弹层（导出/历史/模型中心）**不进栈**；系统返回键 = 安全退出编辑器 |
+| **T2 导航层完整化** | `ui/nav/AppNav.kt`：`AppScreen` sealed（仅 `Workspace` / `Editor` 两值）+ `NavStack<T>`（生产只用 `push`/`pop`/`replaceTop`）；`MainActivity.kt:146` 建栈、`:665–668` 编辑器内再导图走 `replaceTop` 防叠层、`:774` `nav.pop()`、`:819` `BackHandler(enabled = editorOpen)` | 弹层（导出/历史/模型中心）**不进栈**；系统返回键 = 安全退出编辑器。`resetTo` 只存在于 `NavStack` 实现与单测（KDoc 自述「诊断/测试用；生产路径只有 pop/push」），**无「回到工作台并清栈」的产品需求，不计入交付物** |
 | **模型中心页** | `ui/settings/ModelCenterSheet.kt` + `SettingsScreen.kt:329/:362` | UI3.0 §N 的**只读诊断**（分割/人脸模型加载状态、加速器、OOM 计数、概率缓存）；`ModalBottomSheet`，设置 → 高级进入 |
 | **预设导入 / 导出** | `core/edit/preset/CustomPresets.kt` 的 `decode` / `encode` / `withFreshIdsWhereTaken`；`ParamPanel.kt:1068–1094`；`MainActivity.kt:876–891` | SAF 导入 + FileProvider 分享 `.pcpreset.json`；**仅与已有 id 冲突的条目才重生成 uuid** |
 
@@ -1853,3 +1853,65 @@ v0.9.0/v0.9.1 新代码面（CubeLut/PCB3/PixelProgram LUT 级/遥控快门/唤�
 - **安全**：PCB3 解析 bounds 全检（魔数/版本/尺寸 ≤128/长度）；LutRegistry 路径白名单（`/` `\` `..`）；InitiateCapture 仅 UI 按钮可达；无新权限/IPC/网络。
 - **性能**：LUT 采样每像素 24 次数组读 + 插值，与既有每像素工作量同量级；打包 Long 后逐像素零分配；唤醒轮询 CONFLATED 合并无堆积。
 - **功能**：tetherOn=false 时 receive 阻塞 ≤ 节拍上限后退出；前景恢复积压唤醒即拉（期望行为）；快门/轮询事务经同一 io Mutex 串行无死锁；LUT 与矩阵套色/对象层的先后语义一致（整幅调性先落位）。
+
+### 28.3 补记：模拟器验证基建深挖（2026-11-28）
+
+「全量验证」过程中把走查基建的**假绿根源**全部挖出并修复：
+
+1. **走查脚本中途崩 + `|| true` 吞退出码 = 假绿**。drive-log 落盘进证据后 traceback 直读：
+   真根因是 23a 行把 dump 的**文本**当树传 `find_contains`（str.iter 崩）——历轮走查
+   全死在此处。修复 + `find_*` 入口 str/None 免疫。
+2. **DebugLog 攒批 + force-stop（SIGKILL）丢尾批**：走查末段的日志（恰是排障最需要的）
+   可能永不到文件。间歇性「日志缺行」由此而来——排查日志类结论时必须先确认日志完整性。
+3. **新增三功能探针（裁剪/LUT/相机）+ 视觉验证**：截图人眼读图直接发现
+   **P1 裁剪覆盖层被误插进 if(pickActive) 块**（拾取模式外永不渲染，v0.8.0 起功能不可用）。
+   已搬出修复（结构确定），动态复验因下条竞态挂起。
+4. **SAF/MediaStore 竞态升级**：本轮 Recent/Pictures/相册 三路全空（历轮最坏形态），
+   导入重试 ×3 全败。改进：重试循环逃逸强化（双 back + 强杀重启）+ media-push.log 入证据。
+   后续候选：SAF 兜底导航补「内部存储」根、或改用 MediaStore 直查前置校验。
+
+**P1 修复状态**：构建 + 全部单测绿（fbf845e→d9ea029）；覆盖层搬出为结构性确定修复
+（从条件块移至画布 Box 无条件作用域）。动态视觉复验待 SAF 竞态平息轮次补跑（探针已就位）。
+
+## §29 真机连接诊断批（v0.9.4，2026-11-29）
+
+用户提供一加 PLK110（Android 17）真机日志：「无法连接相机」。日志只有启动 2 行——
+**无 `usb scan`（面板打开必打）** ⇒ 相机面板在该会话从未打开，App 对 USB 事件零感知零日志。
+真机侧三大嫌疑按序：① ColorOS「OTG 连接」开关（部分机型闲置 10 分钟自动关闭——一加机型
+连相机最常见原因）② 机身「USB 连接」= 仅充电/大容量存储 ③ 纯充电线材。
+
+### 29.1 诊断盲区补齐（本批全部落地）
+
+- **HomeScreen USB 接收器/到场探测全上日志**（`usb probe {reason, count}`）——
+  下次导出即可区分「系统没发广播 / 广播发了但总线上没设备」。
+- **相机直连入口点击上日志**（`camera sheet open requested`）。
+- **启动快照带 USB 设备计数**（相机先插后启 App 的现场一目了然）。
+- **未检测到提示**补一加 OTG 开关项（原来只提示仅充电/数据线）。
+
+### 29.2 版本漂移（同类错误第三次）
+
+v0.9.3 发版漏抬 versionCode —— tag v0.9.3 的 APK「关于」页仍显示 0.9.2 (31)。
+v0.9.4 归位（32/0.9.4）。**发版检查单新增一条：打 tag 前先抬 versionName/Code。**
+
+## §30 对标正版 UI：连机会话图库化（v0.9.5，2026-11-29）
+
+通过各种渠道分析正版像素蛋糕（pixcakeai.com 工作区指南）：桌面版四层结构
+（登录/主页/图库/精修/创意），图库页核心 = **标记体系**（RAW/已导出/已编辑 +
+旗标/星标/色标）+ **筛选/排序/AI 挑图** + 批量操作集中呈现。
+
+### 30.1 对标取舍
+
+| 正版模式 | 本项目取舍 |
+|---|---|
+| 图库标记体系（徽章/星标/筛选） | ✅ **移植**——连机会话 = 图库的最小形态 |
+| 一键智能处理（旗舰动作） | 已有等价物（一键增强/预设批量），不重复造 |
+| 云空间/团队/AI 工具箱/选片交付 | ❌ 与「全本地处理」定位冲突 |
+| 创意图层编辑（PS 流） | ❌ 跨出手机编辑器范畴，列为远期 |
+
+### 30.2 落地（CameraPanel 照片列表图库化）
+
+- **状态徽章**：RAW（photo.isRaw）/ 已拉取 / 已导出（本会话追踪：系留轮询与
+  单张导入成功即标记，导出成功单独标记）——描边小 pill（GalleryBadge）。
+- **星标挑选**：每行 ★ 切换 + 「全部 N / ★ N」筛选 chips（amberChipColors 共享选中语言）。
+- 会话切换清空标记（句柄是存储卡口径，跨会话不稳定）。
+- 批量导出的徽章标记列为后续（CameraBatch.run 内逐张回传未接）。

@@ -63,20 +63,12 @@ object AppIcons {
         IconPath("M16,6l4,4 -4,4"),
         IconPath("M20,10h-9.5a5.5,5.5 0 1,0 0,11H14"),
     ))
-    val Reset = IconDef(listOf(
-        IconPath("M20,12a8,8 0 1,1 -2.4,-5.7"),
-        IconPath("M20,3.5V8h-4.5"),
-    ))
     // 历史（UI 3.0 §09 顶栏入口）：时钟 + 回退箭头。指针指到 12 点方向再向右下，
     // 与 `Undo` 的「弧形 + 箭头」同一套画法，两个图标并排时不会读成同一个意思。
     val History = IconDef(listOf(
         IconPath("M3.2,12a8.8,8.8 0 1,0 2.9,-6.5"),
         IconPath("M3,5.2V9.4h4.2"),
         IconPath("M12,7.6V12l3.2,2.1"),
-    ))
-    val Eye = IconDef(listOf(
-        IconPath("M2.5,12S6,5.8 12,5.8 21.5,12 21.5,12 18,18.2 12,18.2 2.5,12 2.5,12Z"),
-        IconPath("M9.2,12a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0Z"),
     ))
     val User = IconDef(listOf(
         IconPath("M8.4,8a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0Z"),
@@ -203,8 +195,8 @@ private fun RailItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // ⚠️ v0.7.5 复测：未选中从 outline(#6B6963，暗底对比仅 ~3.3:1) 升到
-    // onSurfaceVariant(#A5A29A，暗底 ~7:1) —— 用户实测「深色未选中标签看不清」。
+    // ⚠️ v0.7.5 复测 / UI3.1 §06-7：未选中标签从 outline(#6B6963，暗底对比仅 ~2.97:1)
+    // 升到 onSurfaceVariant(#A5A29A，暗底 ~6.4:1) —— 用户实测「深色未选中标签看不清」。
     // 与选中琥珀仍区分明显（亮度差 + 色相差双重编码）。
     val contentColor = if (selected) MaterialTheme.colorScheme.primary
     else MaterialTheme.colorScheme.onSurfaceVariant
