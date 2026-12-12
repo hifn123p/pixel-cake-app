@@ -388,10 +388,22 @@ shot("25_presets")
 # 套一个预设：按**名字**点（uiautomator dump 实测：卡片顺序是「原图」在最前 ——
 # 旧脚本「点第一张 ImageView」点中的是「原图 / 不套用」，预设从没套上，强度环也就从没出现过）
 PRESET_NAME = "青橙对比"
-# 预设页是两列网格：首屏只有卡片顶部一条（52px）露在视口边缘，直接点中心会落空。
-# 先滚一屏让卡片完整可见，再按 content-desc 点。
-swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.60), ms=400, wait=1.0)
-if not tap("content-desc", PRESET_NAME, "25a_preset_card", wait=2.0, allow_missing=True):
+# 预设页是两列网格、内容可滚动：卡片可能只露一条边或已滚出视口。
+# uiautomator 会给出**视口外**的节点 —— 直接点它的中心会落到别的卡片上（实测点中了「胶片褪色」）。
+# 所以只接受「中心落在参数面板可视区内」的那一个；没有就先滚回顶部再找。
+PANEL_TOP, PANEL_BOTTOM = int(H * 0.53), int(H * 0.89)
+applied = False
+for attempt in range(3):
+    _root, _ = dump(f"25a_preset_look{attempt}")
+    cands = find_contains(_root, "content-desc", PRESET_NAME)
+    visible = [n for n in cands
+               if bounds_center(n) and PANEL_TOP < bounds_center(n)[1] < PANEL_BOTTOM]
+    if visible:
+        visible.sort(key=lambda n: bounds_center(n)[1])
+        applied = tap_node(visible[0], "25a_preset_card", wait=2.0)
+        break
+    swipe(int(W * 0.5), int(H * 0.62), int(W * 0.5), int(H * 0.82), ms=400, wait=1.0)
+if not applied:
     results.append(f"PRESET APPLY: card '{PRESET_NAME}' not found")
     shot("26_preset_applied")
 else:
