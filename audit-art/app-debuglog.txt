@@ -1,39 +1,55 @@
-log_20261212_093007.txt
-log_20261212_093416.txt
-log_20261212_093434.txt
-log_20261212_093443.txt
-2026-12-12 09:30:07.218 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_093007.txt}
-2026-12-12 09:30:07.314 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=1833MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
-2026-12-12 09:30:22.711 [INFO] IMPORT: pick {uri=image%3A5}
-2026-12-12 09:30:23.028 [INFO] DECODE: decoded {w=800, h=1000, raw=false, mime=image/jpeg, linear=false}
-2026-12-12 09:30:24.441 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
-2026-12-12 09:30:24.722 [INFO] ML: skin mask model loaded {accel=CPU, side=256, asset=models/selfie_multiclass_256x256.tflite}
-2026-12-12 09:30:26.008 [INFO] EDIT: preset thumbs ready {count=54, px=256}
-2026-12-12 09:30:36.228 [INFO] ML: object masks ready {key=content://com.android.providers.media.documents/document/image%3A5#800x1000#1, side=256, accel=CPU}
-2026-12-12 09:30:36.369 [INFO] ML: object scopes probed {available=true, empty=人物,皮肤,面部,头发,衣服,配饰}
-2026-12-12 09:30:36.525 [INFO] ML: skin mask ready {key=content://com.android.providers.media.documents/document/image%3A5#800x1000#1, grid=256, accel=CPU}
-2026-12-12 09:30:36.675 [DEBUG] EDIT: render done {w=800, h=1000, stamp=1, ms=12502, layers=0}
-2026-12-12 09:31:22.197 [DEBUG] EDIT: render done {w=800, h=1000, stamp=2, ms=390, layers=0}
-2026-12-12 09:31:22.479 [DEBUG] EDIT: render done {w=800, h=1000, stamp=3, ms=177, layers=0}
-2026-12-12 09:31:22.715 [DEBUG] EDIT: render done {w=800, h=1000, stamp=4, ms=163, layers=0}
-2026-12-12 09:31:51.758 [DEBUG] EDIT: render done {w=800, h=1000, stamp=5, ms=150, layers=0}
-2026-12-12 09:31:51.897 [DEBUG] EDIT: render done {w=800, h=1000, stamp=6, ms=119, layers=0}
-2026-12-12 09:32:02.872 [DEBUG] EDIT: render done {w=800, h=1000, stamp=7, ms=162, layers=0}
-2026-12-12 09:32:28.354 [DEBUG] EDIT: render done {w=800, h=1000, stamp=8, ms=90, layers=0}
-2026-12-12 09:32:31.901 [DEBUG] EDIT: render done {w=800, h=1000, stamp=9, ms=37, layers=0}
-2026-12-12 09:32:40.173 [DEBUG] EDIT: render done {w=800, h=1000, stamp=10, ms=41, layers=0}
-2026-12-12 09:32:44.676 [INFO] EDIT: auto enhance {ev=-0.06078434, c=0.0}
-2026-12-12 09:34:16.751 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_093416.txt}
-2026-12-12 09:34:16.821 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=2148MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
-2026-12-12 09:34:18.747 [INFO] EDIT: session restored {steps=3, position=2, rot=0}
-2026-12-12 09:34:19.627 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
-2026-12-12 09:34:43.536 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_093443.txt}
-2026-12-12 09:34:43.554 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=2080MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
-2026-12-12 09:34:52.062 [INFO] CAMERA: camera screen open requested
-2026-12-12 09:34:52.115 [INFO] CAMERA: usb scan {count=0, auto=true}
-2026-12-12 09:35:20.694 [INFO] CAMERA: remote shutter ok {sim=true}
-2026-12-12 09:35:36.536 [INFO] CAMERA: batch done {ok=1, total=1, cancelled=false, ms=225}
-2026-12-12 09:35:47.241 [INFO] CAMERA: usb scan {count=0, auto=false}
-2026-12-12 09:36:40.398 [INFO] IMPORT: pick {uri=image%3A18}
-2026-12-12 09:36:40.598 [INFO] DECODE: decoded {w=200, h=120, raw=false, mime=image/jpeg, linear=false}
-2026-12-12 09:36:41.394 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
+log_20261212_130036.txt
+log_20261212_130443.txt
+log_20261212_130501.txt
+log_20261212_130509.txt
+2026-12-12 13:00:36.923 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_130036.txt}
+2026-12-12 13:00:37.010 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=1899MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
+2026-12-12 13:00:51.300 [INFO] IMPORT: pick {uri=image%3A5}
+2026-12-12 13:00:51.576 [INFO] DECODE: decoded {w=800, h=1000, raw=false, mime=image/jpeg, linear=false}
+2026-12-12 13:00:52.823 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
+2026-12-12 13:00:53.128 [INFO] ML: skin mask model loaded {accel=CPU, side=256, asset=models/selfie_multiclass_256x256.tflite}
+2026-12-12 13:00:53.939 [INFO] EDIT: preset thumbs ready {count=54, px=256}
+2026-12-12 13:01:05.378 [INFO] ML: object masks ready {key=content://com.android.providers.media.documents/document/image%3A5#800x1000#1, side=256, accel=CPU}
+2026-12-12 13:01:05.886 [INFO] ML: object scopes probed {available=true, empty=人物,皮肤,面部,头发,衣服,配饰}
+2026-12-12 13:01:06.027 [INFO] ML: skin mask ready {key=content://com.android.providers.media.documents/document/image%3A5#800x1000#1, grid=256, accel=CPU}
+2026-12-12 13:01:06.183 [DEBUG] EDIT: render done {w=800, h=1000, stamp=1, ms=13756, layers=0}
+2026-12-12 13:01:50.159 [DEBUG] EDIT: render done {w=800, h=1000, stamp=2, ms=227, layers=0}
+2026-12-12 13:01:50.420 [DEBUG] EDIT: render done {w=800, h=1000, stamp=3, ms=189, layers=0}
+2026-12-12 13:01:50.683 [DEBUG] EDIT: render done {w=800, h=1000, stamp=4, ms=168, layers=0}
+2026-12-12 13:01:50.856 [DEBUG] EDIT: render done {w=800, h=1000, stamp=5, ms=151, layers=0}
+2026-12-12 13:02:19.533 [DEBUG] EDIT: render done {w=800, h=1000, stamp=6, ms=198, layers=0}
+2026-12-12 13:02:19.697 [DEBUG] EDIT: render done {w=800, h=1000, stamp=7, ms=135, layers=0}
+2026-12-12 13:02:30.551 [DEBUG] EDIT: render done {w=800, h=1000, stamp=8, ms=144, layers=0}
+2026-12-12 13:02:55.708 [DEBUG] EDIT: render done {w=800, h=1000, stamp=9, ms=85, layers=0}
+2026-12-12 13:02:59.227 [DEBUG] EDIT: render done {w=800, h=1000, stamp=10, ms=32, layers=0}
+2026-12-12 13:03:07.414 [DEBUG] EDIT: render done {w=800, h=1000, stamp=11, ms=33, layers=0}
+2026-12-12 13:03:11.985 [INFO] EDIT: auto enhance {ev=-0.05686277, c=0.0}
+2026-12-12 13:03:12.107 [DEBUG] EDIT: render done {w=800, h=1000, stamp=12, ms=92, layers=0}
+2026-12-12 13:03:50.136 [INFO] EDIT: crop open requested
+2026-12-12 13:03:50.152 [INFO] EDIT: crop overlay cond {workNull=false, dispW=591.19995, dispH=739.0, pan=Offset(0.0, 0.0)}
+2026-12-12 13:03:50.173 [INFO] EDIT: crop overlay COMPOSED
+2026-12-12 13:03:50.189 [INFO] EDIT: crop mode on {hasCrop=false}
+2026-12-12 13:03:50.192 [INFO] EDIT: crop overlay cond {workNull=false, dispW=591.19995, dispH=739.0, pan=Offset(0.0, 0.0)}
+2026-12-12 13:03:50.194 [INFO] EDIT: crop overlay COMPOSED
+2026-12-12 13:03:50.258 [INFO] EDIT: crop overlay cond {workNull=false, dispW=1080.0, dispH=1350.0, pan=Offset(0.0, 0.0)}
+2026-12-12 13:03:50.262 [INFO] EDIT: crop overlay COMPOSED
+2026-12-12 13:03:59.367 [INFO] EDIT: crop overlay cond {workNull=false, dispW=1080.0, dispH=1350.0, pan=Offset(0.0, 0.0)}
+2026-12-12 13:03:59.371 [INFO] EDIT: crop overlay COMPOSED
+2026-12-12 13:04:30.194 [INFO] EDIT: export begin {usedMB=18, totalMB=22, maxMB=576, heapPct=3, thermalHeadroom=0.90}
+2026-12-12 13:04:30.230 [INFO] EDIT: srgb export pre-retouch {usedMB=18, totalMB=22, maxMB=576, heapPct=3, thermalHeadroom=NaN}
+2026-12-12 13:04:30.699 [INFO] EDIT: export end {usedMB=19, totalMB=22, maxMB=576, heapPct=3, thermalHeadroom=0.90}
+2026-12-12 13:04:30.699 [INFO] EDIT: export {ok=true, tier=全分辨率, usedMB=19, totalMB=22, maxMB=576, heapPct=3, thermalHeadroom=NaN}
+2026-12-12 13:04:43.148 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_130443.txt}
+2026-12-12 13:04:43.176 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=2150MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
+2026-12-12 13:04:45.171 [INFO] EDIT: session restored {steps=3, position=2, rot=0}
+2026-12-12 13:04:46.156 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
+2026-12-12 13:05:09.712 [INFO] LIFECYCLE: DebugLog initialized {file=/data/user/0/com.hifn.pixelcake.debug/files/debug/log_20261212_130509.txt}
+2026-12-12 13:05:09.759 [INFO] LIFECYCLE: boot snapshot {summary=manufacturer=Google model=sdk_gphone64_x86_64 soc=ranchu android=16(36) abi=x86_64 totalMem=3920MiB availMem=2059MiB wideColorGamut=false tier=low fullRes=4096 proxy=1024 usbDevices=0}
+2026-12-12 13:05:18.165 [INFO] CAMERA: camera screen open requested
+2026-12-12 13:05:18.210 [INFO] CAMERA: usb scan {count=0, auto=true}
+2026-12-12 13:05:46.652 [INFO] CAMERA: remote shutter ok {sim=true}
+2026-12-12 13:06:02.388 [INFO] CAMERA: batch done {ok=1, total=1, cancelled=false, ms=239}
+2026-12-12 13:06:12.850 [INFO] CAMERA: usb scan {count=0, auto=false}
+2026-12-12 13:07:05.550 [INFO] IMPORT: pick {uri=image%3A18}
+2026-12-12 13:07:05.807 [INFO] DECODE: decoded {w=200, h=120, raw=false, mime=image/jpeg, linear=false}
+2026-12-12 13:07:06.563 [WARN] ML: CompiledModel.create failed {accel=GPU, err=Failed to compile model}
