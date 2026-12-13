@@ -507,11 +507,17 @@ shot("35_auto_enhanced")
 # 🚫 作用域行只出现在**参数页**里（Rail 选中某个分类时才渲染），且在分类切回后重置。
 #    先切到明暗页，作用域行才会出现。
 tap("text", "明暗", "36a_rail_light_for_pick", wait=1.5)
-tap("content-desc", "点选作用域", "36_pick_enter", wait=1.5, contains=True, allow_missing=True, attempts=3)
-run(["shell", "input", "tap", str(int(W * 0.25)), str(int(H * 0.30))])
-time.sleep(2.5)
-shot("37_pick_mask_contour")
-tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
+_pr, _pt = dump("36a_pick_probe")
+if "对象识别不可用" in (_pt or ""):
+    # 低端模拟器（tier=low）上 ML 对象识别模型加载不了，参数页明写「对象识别不可用，仅支持整图」，
+    # 点选按钮因此根本不渲染。这是环境能力缺失，不是缺陷 —— 记录后跳过，不计为失败。
+    results.append("PICK SCOPE: skipped (object recognition unavailable on this emulator)")
+else:
+    tap("content-desc", "点选作用域", "36_pick_enter", wait=1.5, contains=True, allow_missing=True, attempts=3)
+    run(["shell", "input", "tap", str(int(W * 0.25)), str(int(H * 0.30))])
+    time.sleep(2.5)
+    shot("37_pick_mask_contour")
+    tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
 
 # ———— G2. v0.8.0 裁剪模式（历史面板头部入口 → 覆盖层 + 比例 chips）————
 try:
