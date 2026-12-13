@@ -64,6 +64,24 @@ object PtpProtocol {
     const val OP_GET_DEVICE_PROP_VALUE = 0x1015
     /** v0.9.1 遥控快门：无数据阶段（ResponseCode 为准）。 */
     const val OP_INITIATE_CAPTURE = 0x100E
+    /** 缩略图数据集（卡内照片的缩略图；UI 缩略图墙用）。 */
+    const val OP_GET_THUMB = 0x100A
+
+    // ── Sony「Camera Remote Command」扩展（PTP2 over USB，SDIO 指令族）──
+    // 三个独立来源逐字一致：Sony 官方命令参考的支持列表含 ILCE-7CM2；libgphoto2 `ptp.h` 的
+    // `PTP_OC_SONY_SDIO_*`；两份 Android 实测实现（Imaging Edge 抓包）。
+    // 这些指令在 MTP 与 PC Remote 两种 USB 模式下都存在 —— 能否取景要看**握手后相机实际回什么**，
+    // 不能按机型分支猜。
+    /** SDIO 握手（三段：参数 1,0,0 → 2,0,0 → 3,0,0；每段都有 Data 阶段）。 */
+    const val OP_SONY_CONNECT = 0x9201
+    /** 取扩展能力表：参数 0xC8；Data = u16 版本 + u32 数量 + N×u16 厂商码。 */
+    const val OP_SONY_GET_EXT_DEVICE_INFO = 0x9202
+    /** 写扩展属性（参数 = 属性码；主机→相机 Data = 属性值）。⚠️ 慎用，见 [SonyRemote]。 */
+    const val OP_SONY_SET_EXT_DEVICE_PROP_VALUE = 0x9205
+    /** 遥控开关量（参数 = 控制码；主机→相机 Data = u16，2 = 按下 / 1 = 松开）。 */
+    const val OP_SONY_CONTROL_DEVICE = 0x9207
+    /** 一次读回全部扩展属性（Data = 属性块，见 [SonyRemote.parseStateBlock]）。 */
+    const val OP_SONY_GET_ALL_EXT_DEVICE_PROP = 0x9209
 
     /**
      * GetDevicePropValue 返回值的数据类型（PTP DataTypeCode；E1 修复的另一半）。
@@ -115,7 +133,13 @@ object PtpProtocol {
      */
     const val FORMAT_ARW = 0xB101
 
-    /** 有 Data 阶段的操作（ResponseCode 为准的操作不在此列，如 OpenSession/CloseSession）。 */
+    /**
+     * 标准 PTP 里带 Data 阶段的操作（ResponseCode 为准的操作不在此列，如 OpenSession/CloseSession）。
+     *
+     * ⚠️ **只用于诊断与单测**：传输层已不再靠这张表决定「读几步」——
+     * `PtpTransport.transact` 一律读到 Response 容器为止（厂商扩展指令的 Data 阶段
+     * 有无并无定表，按表猜错就是失步）。
+     */
     private val DATA_PHASE_OPS = setOf(
         OP_GET_DEVICE_INFO,
         OP_GET_STORAGE_IDS,
@@ -167,6 +191,20 @@ object PtpProtocol {
     }
 
     /**
+     * 组装一个 Data 容器（**主机 → 相机**的数据阶段，如 Sony ControlDevice 的按钮值）。
+     * 与 [encodeCommand] 同口径：12 字节头 + 负载，`code` = 触发它的操作码。
+     */
+    fun encodeData(operationCode: Int, payload: ByteArray, transactionId: Int): ByteArray {
+        val out = ByteArray(HEADER_SIZE + payload.size)
+        putU32(out, 0, out.size)
+        putU16(out, 4, CONTAINER_DATA)
+        putU16(out, 6, operationCode)
+        putU32(out, 8, transactionId)
+        payload.copyInto(out, HEADER_SIZE)
+        return out
+    }
+
+    /**
      * 解析容器头。
      * @return 头非法（长度不足 12、或 length 字段 < 12）时返回 null。
      */
@@ -187,6 +225,12 @@ object PtpProtocol {
 
     fun operationName(code: Int): String = when (code) {
         OP_INITIATE_CAPTURE -> "InitiateCapture"
+        OP_GET_THUMB -> "GetThumb"
+        OP_SONY_CONNECT -> "Sony SDIO_Connect"
+        OP_SONY_GET_EXT_DEVICE_INFO -> "Sony SDIO_GetExtDeviceInfo"
+        OP_SONY_SET_EXT_DEVICE_PROP_VALUE -> "Sony SDIO_SetExtDevicePropValue"
+        OP_SONY_CONTROL_DEVICE -> "Sony SDIO_ControlDevice"
+        OP_SONY_GET_ALL_EXT_DEVICE_PROP -> "Sony SDIO_GetAllExtDeviceProp"
         OP_GET_DEVICE_INFO -> "GetDeviceInfo"
         OP_OPEN_SESSION -> "OpenSession"
         OP_CLOSE_SESSION -> "CloseSession"

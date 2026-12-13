@@ -268,9 +268,9 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         }
 
     /**
-     * USB 相机接入后自动打开相机面板（UI3.0 §M「连接后自动打开会话」）。
+     * USB 相机接入后自动打开相机直连页（UI3.0 §M「连接后自动打开会话」；v0.9.7 起是全屏页）。
      * 由 HomeScreen 的 USB_STATE 接收器消费 —— AppSettings 是唯一状态源，
-     * 相机面板不持本地副本（两份必漂移，§2 的老教训）。
+     * 相机页不持本地副本（两份必漂移，§2 的老教训）。
      */
     private var cameraAutoOpenState by mutableStateOf(prefs.getBoolean(KEY_CAMERA_AUTO_OPEN, false))
     var cameraAutoOpen: Boolean
@@ -281,8 +281,8 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         }
 
     /**
-     * 系留到达流「完成后自动导出相册」（UI3.0 §M）。关闭 = 只下载到面板缓存，
-     * 由用户在相机面板手动批量导出 —— 导出语义的开关必须长在导出执行的那条链路上。
+     * 系留到达流「完成后自动导出相册」（UI3.0 §M）。关闭 = 只下载到相机页缓存，
+     * 由用户在相机页手动批量导出 —— 导出语义的开关必须长在导出执行的那条链路上。
      */
     private var tetherAutoExportState by mutableStateOf(prefs.getBoolean(KEY_TETHER_AUTO_EXPORT, true))
     var tetherAutoExport: Boolean
@@ -294,7 +294,7 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
 
     /**
      * 相机批量 / 系留的默认修图参数 id（UI3.0 §M「拍摄后自动套用」）。
-     * 从 CameraPanel 的本地状态上移而来：设置页与相机面板读写**同一个**键，
+     * 从相机页的本地状态上移而来：设置页与相机页读写**同一个**键，
      * 两处 UI 才不会漂移（§2 两份状态必漂移的教训）。
      */
     private var cameraDefaultPresetIdState by mutableStateOf(

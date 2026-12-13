@@ -30,6 +30,11 @@ app/build/intermediates/cxx/
 # WorkBuddy 项目记忆，属于本地工作区，不应进入代码仓库
 .workbuddy/
 
+# 走查证据（截图 / dump / logcat）：只作为 CI 工件的产物，不进代码仓库。
+# 2026-12-13 起新增；历史提交里的 audit-art 保留不动（清理需改写历史，风险大于收益）。
+# 副作用：工作流里 `git add -f audit-art` 仍可强制提交，若确需留证再显式 -f。
+audit-art/
+
 # 历史文档存档（仅本地追溯用，绝不入库）
 # 内容：P1 之前的规划稿等已被取代的设计文档。维护约定见 docs/archive/README.md。
 # ⚠️ 不要把需要交接给接手者的内容放这里 —— 克隆仓库的人看不到它。

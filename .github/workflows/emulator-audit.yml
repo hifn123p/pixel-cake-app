@@ -168,6 +168,18 @@ jobs:
           path: audit-art/
           if-no-files-found: error
 
+      # 真机验证用的调试包：审计分支只出工件、不发布（发布走 main 的发版流程）。
+      # ⚠️ 别为了拿包去手动触发 Android CI（android.yml）：它的失败分支写死 `git push origin HEAD:main`，
+      #    在非 main 分支上触发、一旦失败就会把日志提交推上 main。
+      # 挂 always()：走查步骤失败（模拟器抖动）时包已经编出来了，照传 —— 真机复现正需要它。
+      - name: Upload debug APK (for on-device verification)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixelcake-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
       - name: Commit walkthrough evidence (git 是唯一匿名可读通道 —— artifact 匿名不可下)
         if: always()
         run: |

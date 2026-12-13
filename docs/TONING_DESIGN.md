@@ -315,7 +315,7 @@ fun linear16ToSrgb(v: Float): Float = when {
 
 > ⚠️ **订正（2026-11-14）**：JSON 栈已在 **v0.6.4（T1）** 落地 —— `core/edit/EditSnapshotJson.kt`
 > 的 `EditDocument(version, params, retouch, layers) ⇄ JSON` 带 `ignoreUnknownKeys` 与 `migrate` 骨架，
-> 并成为 v0.6.6 用户预设库的基础（`ENGINEERING_NOTES.md` §13.1 / §15）。
+> 并成为 v0.6.6 用户预设库的基础（逐批台账已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明）。
 > 因此上表与本节结论是**历史判断**：今天再加 `EditParams` 字段必须同步考虑
 > `EditSnapshotJson` 的迁移与 `CustomPresets` 的旧文件格式兼容，不再是「零成本」。
 > 本文 §1~§12 是批次 1~4 的落地记录，整体按历史快照阅读。

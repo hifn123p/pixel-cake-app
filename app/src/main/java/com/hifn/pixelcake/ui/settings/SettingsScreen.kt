@@ -292,16 +292,18 @@ fun SettingsScreen(
         }
 
         // ———— 相机直连（UI3.0 §M 的三条例内设置，v0.7.2 落地）————
-        // 三项分别驱动：HomeScreen 的 USB 自动弹出、相机批量/系留的预设选择、
-        // 系留到达流的自动导出闸门 —— AppSettings 是唯一状态源，相机面板只消费。
+        // 三项分别驱动：HomeScreen 的 USB 接入自动打开相机页、相机批量/系留的预设选择、
+        // 系留到达流的自动导出闸门 —— AppSettings 是唯一状态源，相机页只消费。
         item {
             GlassCard {
                 SectionHeader(title = "相机直连")
                 Spacer(Modifier.height(Spacing.m))
 
                 SettingSwitchRow(
-                    title = "USB 相机接入后自动打开面板",
-                    subtitle = "插入相机回到首页时自动弹出",
+                    // v0.9.7：相机直连从底部面板改成全屏页 —— 文案里的「面板 / 弹出」跟着改，
+                    // 与 HomeScreen 到场探测的实际行为同一口径（相机在场即进相机页）
+                    title = "USB 相机接入后自动打开相机页",
+                    subtitle = "相机接入后自动进入相机直连",
                     checked = settings.cameraAutoOpen,
                     onChange = { settings.cameraAutoOpen = it }
                 )
@@ -377,7 +379,7 @@ fun SettingsScreen(
                                 Text(
                                     "以下 10 项会回到默认值：主题模式、降低透明度、放大文本、" +
                                         "自动蒙版、导出格式、JPEG 质量、导出长边、" +
-                                        "USB 相机接入后自动打开面板、相机默认修图参数、" +
+                                        "USB 相机接入后自动打开相机页、相机默认修图参数、" +
                                         "拍摄完成后自动导出相册。缓存与照片不受影响。"
                                 )
                             },

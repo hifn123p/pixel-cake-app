@@ -105,7 +105,9 @@ import java.util.Locale
  * ## 三个入口直达，不再经过导入 Sheet
  *
  * Sheet 那一跳只是「把同一组选项再念一遍」；入口胶囊本身就是选项。
- * 相机直连仍走 [CameraSheet]（模态：会话必须随面板关闭而释放，理由见其 KDoc）。
+ * 相机直连是**全屏路由** `AppScreen.Camera`（v0.9.7 起不再是底部 Sheet：取景画面要占满一屏），
+ * 由根组合渲染、不套在外壳里 —— 挂在首页里的全屏层会被底部 Tab 条压住、也够不到屏幕底边。
+ * 首页只负责两件事：入口胶囊 [onOpenCamera]，以及设置里「接入后自动打开」的 USB 探测。
  *
  * ## 这一页保留两处玻璃（§1.6 允许的浮层用法）
  *
@@ -115,7 +117,7 @@ import java.util.Locale
  *   参数保留只为不改动 `MainActivity` 的具名调用点；首页不再渲染任何设置按钮。
  * @param loading 正在解码（33MP ARW 的代理线性解码耗时可见，必须给反馈）
  * @param message 状态消息（解码失败提示），为空则不显示
- * @param onOpenLocalFile 相机直连拉取的本地缓存文件 → 打开编辑器（P2）
+ * @param onOpenCamera 打开全屏相机直连（入口胶囊 / USB 到场自动打开都走它）
  */
 @Composable
 fun HomeScreen(
@@ -127,17 +129,9 @@ fun HomeScreen(
     onImportArw: () -> Unit,
     loading: Boolean = false,
     message: String = "",
-    onOpenLocalFile: (File) -> Unit = {}
+    onOpenCamera: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    // 只为了把「导出长边」口径递给相机 Sheet；首屏不再展示任何设备信息。
-    // v0.7.7（性能审计 P3-5）：binder 探测移出组合期（与 MainActivity 同口径）。
-    var profile by remember { mutableStateOf(ResolutionProfile("mid", 4096, 1536)) }
-    LaunchedEffect(Unit) {
-        profile = withContext(Dispatchers.IO) { context.probeCapabilities().resolutionProfile() }
-    }
-
-    var showCamera by remember { mutableStateOf(false) }
     // v0.9.6（UI 3.1 §02-B）：会话存档在位 ⇒ 成片卡换成会话原图 + 「继续上次编辑」。
     // 存档读取是磁盘 I/O，不在主线程跑。
     var sessionRecord by remember { mutableStateOf<SessionRecord?>(null) }
@@ -171,7 +165,9 @@ fun HomeScreen(
                     DebugLog.TAG_CAMERA, "usb probe",
                     mapOf("reason" to reason, "count" to count.toString())
                 )
-                if (count > 0) showCamera = true
+                // 相机页是一条盖在外壳之上的全屏路由：首页在下面保持组合，返回时不会重建，
+                // 所以这个到场探测不会把刚关掉的相机页又推回来。
+                if (count > 0) onOpenCamera()
             }
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
@@ -223,20 +219,11 @@ fun HomeScreen(
                     onPickPhoto = onImportPhoto,
                     onPickArw = onImportArw,
                     onConnectCamera = {
-                        DebugLog.i(DebugLog.TAG_CAMERA, "camera sheet open requested")
-                        showCamera = true
+                        DebugLog.i(DebugLog.TAG_CAMERA, "camera screen open requested")
+                        onOpenCamera()
                     }
                 )
             }
-        }
-
-        if (showCamera) {
-            CameraSheet(
-                longEdge = profile.fullResLongEdge,
-                settings = settings,
-                onOpenLocalFile = onOpenLocalFile,
-                onDismiss = { showCamera = false }
-            )
         }
     }
 }
