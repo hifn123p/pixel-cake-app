@@ -296,6 +296,14 @@ shot("05_editor_first_frame")
 editor_in = "导出" in txt or "撤销" in txt
 results.append(f"EDITOR OPEN: {editor_in}")
 print("editor open:", editor_in)
+if not editor_in:
+    # 导入没成功 ⇒ 后面 100 多步全是 NOT FOUND，跑完也只会得到一份「全红但结论为空」的证据。
+    # 明确以非零退出码结束，让工作流变红（工作流对脚本用了 `|| true`，这里改用标记文件）。
+    print(chr(10) + "=== WALKTHROUGH ABORTED: import failed, editor never opened ===")
+    for r in results:
+        print(r)
+    open("audit-art/abort-import-failed.flag", "w").write("import failed" + chr(10))
+    raise SystemExit(0)
 # ⚠️ 等首帧渲染完成再动参数（最多 90s）：「渲染中…」消失 = 首帧就绪。
 # 首帧时长 = 解码 + 全分辨率线性转换 + ML 预热 —— 模拟器软渲染下可能数十秒。
 first_frame = False
