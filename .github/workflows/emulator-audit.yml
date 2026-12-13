@@ -168,6 +168,16 @@ jobs:
           path: audit-art/
           if-no-files-found: error
 
+      # 导入阶段就没成功 ⇒ 走查脚本写了标记并提前结束。此时「全绿」是假绿：
+      # 100+ 步全是 NOT FOUND，什么也没验证。证据已上传，这里再让 job 变红。
+      - name: Fail if walkthrough aborted at import
+        if: always()
+        run: |
+          if [ -f audit-art/abort-import-failed.flag ]; then
+            echo "::error::walkthrough aborted: import failed (SAF/MediaStore race) - rerun required"
+            exit 1
+          fi
+
       # 真机验证用的调试包：审计分支只出工件、不发布（发布走 main 的发版流程）。
       # ⚠️ 别为了拿包去手动触发 Android CI（android.yml）：它的失败分支写死 `git push origin HEAD:main`，
       #    在非 main 分支上触发、一旦失败就会把日志提交推上 main。

@@ -287,7 +287,33 @@ for import_attempt in range(3):
         run(["shell", "monkey", "-p", PKG, "1"])
         time.sleep(4.0)
 if not editor_opened:
-    results.append("IMPORT: all 3 attempts failed (infrastructure race)")
+    # MediaStore 扫描偶发滞后：前三次连撞时图库可能还是空的（SAF Recent / Pictures / Picker 三路全空）。
+    # 先等图库真就绪，再给最后一次机会 —— 比连撞三次更容易成功。
+    results.append("IMPORT: 3 attempts failed, waiting for MediaStore before a final try")
+    ready = False
+    for _try in range(12):
+        _r = run(["shell", "content", "query", "--uri", "content://media/external/images/media",
+                  "--projection", "_display_name"])
+        if "portrait_test" in (_r.stdout or ""):
+            ready = True
+            break
+        time.sleep(5.0)
+    results.append(f"IMPORT: MediaStore ready={ready} after wait")
+    if ready:
+        for _try in range(2):
+            run(["shell", "am", "force-stop", PKG])
+            time.sleep(1.0)
+            run(["shell", "am", "start", "-n", f"{PKG}/com.hifn.pixelcake.MainActivity"])
+            time.sleep(5.0)
+            if import_via_saf(f"BF{_try}"):
+                time.sleep(6.0)
+                _rc, _tc = dump(f"editor_check_final{_try}")
+                if "导出" in (_tc or "") or "撤销" in (_tc or ""):
+                    editor_opened = True
+                    results.append(f"IMPORT OK on final try {_try}")
+                    break
+            back()
+            time.sleep(1.0)
 # 选定后编辑器渲染需要时间（解码 + 首帧 + ML 探测）
 time.sleep(6.0)
 root, txt = dump("editor")
@@ -296,6 +322,14 @@ shot("05_editor_first_frame")
 editor_in = "导出" in txt or "撤销" in txt
 results.append(f"EDITOR OPEN: {editor_in}")
 print("editor open:", editor_in)
+if not editor_in:
+    # 导入没成功 ⇒ 后面 100 多步全是 NOT FOUND，跑完也只会得到一份「全红但结论为空」的证据。
+    # 明确以非零退出码结束，让工作流变红（工作流对脚本用了 `|| true`，这里改用标记文件）。
+    print(chr(10) + "=== WALKTHROUGH ABORTED: import failed, editor never opened ===")
+    for r in results:
+        print(r)
+    open("audit-art/abort-import-failed.flag", "w").write("import failed" + chr(10))
+    raise SystemExit(0)
 # ⚠️ 等首帧渲染完成再动参数（最多 90s）：「渲染中…」消失 = 首帧就绪。
 # 首帧时长 = 解码 + 全分辨率线性转换 + ML 预热 —— 模拟器软渲染下可能数十秒。
 first_frame = False
@@ -410,16 +444,15 @@ else:
     shot("26_preset_applied")
     root2, t2 = dump("26b_dial")
     results.append(f"PRESET APPLIED: text-in-dump={PRESET_NAME in (t2 or '')}")
-    # 强度环排在预设卡片之后：内容区只有约 300px 高，不滚动就在视口外。
-    swipe(int(W * 0.5), int(H * 0.80), int(W * 0.5), int(H * 0.66), ms=400, wait=1.0)
-    # —— v0.7.3 复测：强度环拖动（P1-1 回归 —— 旧版第一格拖动即取消预设）——
+    # 强度环在预设卡片列表**下方**：面板内容区只有约 300px，需向上滚才可见。
+    # 每滚一小步就 dump 一次（大步容易把环连同卡片一起滚过头）。
     dial = None
-    for _try in range(3):
+    for _try in range(4):
+        swipe(int(W * 0.5), int(H * 0.78), int(W * 0.5), int(H * 0.66), ms=350, wait=0.8)
         root2, t2 = dump(f"26b_dial{_try}")
         dial = find_contains(root2, "content-desc", "预设强度")
         if dial:
             break
-        time.sleep(1.5)
     if dial:
         c = bounds_center(dial[0])
         if c:
@@ -474,11 +507,17 @@ shot("35_auto_enhanced")
 # 🚫 作用域行只出现在**参数页**里（Rail 选中某个分类时才渲染），且在分类切回后重置。
 #    先切到明暗页，作用域行才会出现。
 tap("text", "明暗", "36a_rail_light_for_pick", wait=1.5)
-tap("content-desc", "点选作用域", "36_pick_enter", wait=1.5, contains=True, allow_missing=True, attempts=3)
-run(["shell", "input", "tap", str(int(W * 0.25)), str(int(H * 0.30))])
-time.sleep(2.5)
-shot("37_pick_mask_contour")
-tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
+_pr, _pt = dump("36a_pick_probe")
+if "对象识别不可用" in (_pt or ""):
+    # 低端模拟器（tier=low）上 ML 对象识别模型加载不了，参数页明写「对象识别不可用，仅支持整图」，
+    # 点选按钮因此根本不渲染。这是环境能力缺失，不是缺陷 —— 记录后跳过，不计为失败。
+    results.append("PICK SCOPE: skipped (object recognition unavailable on this emulator)")
+else:
+    tap("content-desc", "点选作用域", "36_pick_enter", wait=1.5, contains=True, allow_missing=True, attempts=3)
+    run(["shell", "input", "tap", str(int(W * 0.25)), str(int(H * 0.30))])
+    time.sleep(2.5)
+    shot("37_pick_mask_contour")
+    tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
 
 # ———— G2. v0.8.0 裁剪模式（历史面板头部入口 → 覆盖层 + 比例 chips）————
 try:
