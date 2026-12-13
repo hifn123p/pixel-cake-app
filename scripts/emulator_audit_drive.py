@@ -287,7 +287,33 @@ for import_attempt in range(3):
         run(["shell", "monkey", "-p", PKG, "1"])
         time.sleep(4.0)
 if not editor_opened:
-    results.append("IMPORT: all 3 attempts failed (infrastructure race)")
+    # MediaStore 扫描偶发滞后：前三次连撞时图库可能还是空的（SAF Recent / Pictures / Picker 三路全空）。
+    # 先等图库真就绪，再给最后一次机会 —— 比连撞三次更容易成功。
+    results.append("IMPORT: 3 attempts failed, waiting for MediaStore before a final try")
+    ready = False
+    for _try in range(12):
+        _r = run(["shell", "content", "query", "--uri", "content://media/external/images/media",
+                  "--projection", "_display_name"])
+        if "portrait_test" in (_r.stdout or ""):
+            ready = True
+            break
+        time.sleep(5.0)
+    results.append(f"IMPORT: MediaStore ready={ready} after wait")
+    if ready:
+        for _try in range(2):
+            run(["shell", "am", "force-stop", PKG])
+            time.sleep(1.0)
+            run(["shell", "am", "start", "-n", f"{PKG}/com.hifn.pixelcake.MainActivity"])
+            time.sleep(5.0)
+            if import_via_saf(f"BF{_try}"):
+                time.sleep(6.0)
+                _rc, _tc = dump(f"editor_check_final{_try}")
+                if "导出" in (_tc or "") or "撤销" in (_tc or ""):
+                    editor_opened = True
+                    results.append(f"IMPORT OK on final try {_try}")
+                    break
+            back()
+            time.sleep(1.0)
 # 选定后编辑器渲染需要时间（解码 + 首帧 + ML 探测）
 time.sleep(6.0)
 root, txt = dump("editor")
