@@ -3,6 +3,7 @@ package com.hifn.pixelcake.core.camera
 import com.hifn.pixelcake.camera.PtpObjectInfo
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,11 +33,49 @@ class TetherProcessorTest {
     @Test
     fun k2_baselineSeed_keepsOldPhotosUnprocessed() = runTest {
         val p = processor()
-        p.seedBaseline(listOf(1, 2, 3))
+        assertTrue(p.seedBaseline(listOf(1, 2, 3)))
         // 卡上还是那三个对象 ⇒ 没有任何「新片」
         val out = p.collectNewPhotos(listOf(1, 2, 3), fakeInfoOf())
         assertTrue("基线播种后旧片必须全部跳过（K2）", out.isEmpty())
         assertEquals(3, p.knownCount)
+    }
+
+    // ---- 审计 01 P0-2：基线查询失败 ≠ 空卡 ----
+
+    @Test
+    fun p02_baselineQueryFailure_booksNothingAndRetrySeedsWholeCard() = runTest {
+        val p = processor()
+        // 基线那一轮查询失败（DeviceBusy / 超时 / 无存储）：null 必须与空卡区分，
+        // 不记账、返回 false —— 调用方据此不进轮询、重试播种。
+        assertFalse("基线查询失败必须返回 false（P0-2）", p.seedBaseline(null))
+        assertEquals("失败时不得记任何账", 0, p.knownCount)
+        assertTrue("失败必须留日志", logs.any { it.contains("基线查询失败") })
+
+        // 下一轮查询恢复，拿到全卡句柄：重试播种成功。
+        val wholeCard = listOf(1, 2, 3, 4, 5)
+        assertTrue("重试播种全卡句柄必须成功", p.seedBaseline(wholeCard))
+        assertEquals(wholeCard.size, p.knownCount)
+
+        // P0-2 回归断言：随后轮询看到同一张卡，旧片零导出。
+        // （旧口径下基线失败被吞成空列表，这里会把 1..5 逐轮当新片导出。）
+        val info = fakeInfoOf(
+            1 to info("DSC00001.JPG"), 2 to info("DSC00002.JPG"),
+            3 to info("DSC00003.JPG"), 4 to info("DSC00004.JPG"),
+            5 to info("DSC00005.JPG")
+        )
+        val out = p.collectNewPhotos(wholeCard, info)
+        assertTrue("基线重试成功后全卡旧片必须零导出（P0-2）", out.isEmpty())
+    }
+
+    @Test
+    fun p02_emptyCardBaseline_isValidAndNewPhotoStillDelivered() = runTest {
+        val p = processor()
+        // 空列表 = 卡上确实无对象，是合法基线（与 null 失败严格区分）。
+        assertTrue("空卡基线必须播种成功", p.seedBaseline(emptyList()))
+        assertEquals(0, p.knownCount)
+        // 之后拍的新片正常交付，不被空基线误挡。
+        val out = p.collectNewPhotos(listOf(7), fakeInfoOf(7 to info("DSC00007.JPG")))
+        assertEquals(listOf(7), out.map { it.handle })
     }
 
     @Test
@@ -117,5 +156,22 @@ class TetherProcessorTest {
         assertTrue("记满重试上限后必须停止重试", out.isEmpty())
         assertEquals(1, p.knownCount)
         assertTrue(logs.any { it.contains("停止自动重试") })
+    }
+
+    // ---- 批次B（审计 01 P1-2 接线）：成功清账 ----
+
+    @Test
+    fun markDone_clearsFailCountButKeepsKnown() = runTest {
+        val p = processor()
+        val info = fakeInfoOf(7 to info("DSC00007.JPG"))
+        p.collectNewPhotos(listOf(7), info)
+        p.releaseForRetry(7)
+        assertEquals(1, p.failCount(7))
+        // 下轮重新交付并处理成功：失败计数归零、句柄保持记账不重复交付
+        val again = p.collectNewPhotos(listOf(7), info)
+        assertEquals(listOf(7), again.map { it.handle })
+        p.markDone(7)
+        assertEquals(0, p.failCount(7))
+        assertTrue(p.collectNewPhotos(listOf(7), info).isEmpty())
     }
 }

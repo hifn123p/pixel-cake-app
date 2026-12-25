@@ -29,8 +29,24 @@ interface CameraGateway {
     /** 机身名（型号；演示模式写明「演示」）。 */
     val label: String
 
+    /**
+     * 本次会话的诊断 id：所有 CAMERA 日志带 `sid=<diagId>`，真机日志里
+     * 一次连接的全部行可按它筛出来（演示模式固定为 `"sim"`）。
+     */
+    val diagId: String
+
     /** 远程扩展（取景画面 / 遥控快门）在这条会话上是否可用。 */
     val remoteReady: Boolean
+
+    /**
+     * 能力表门控（审计 01 P0-3）：[remoteReady] 只说明 Sony 握手走通，
+     * 不等于机身声明了对应指令。三位分别对应属性块（0x9209）/ 取景帧 /
+     * 遥控快门（0x9207）在能力表里是否声明；入口据此门控，
+     * 而不是对未声明的指令照发、被拒后再猜。
+     */
+    val stateCapable: Boolean
+    val liveCapable: Boolean
+    val shutterCapable: Boolean
 
     /** 远程扩展不可用的原因（给用户看的下一步）；可用时为 null。 */
     val remoteUnavailableReason: String?
@@ -62,8 +78,15 @@ interface CameraGateway {
     /** 卡内最新的若干张照片（新 → 旧）。 */
     suspend fun photos(): List<CameraPhoto>
 
-    /** 卡上当前全部对象句柄（自动出片的轮询用）。 */
-    suspend fun objectHandles(): List<Int>
+    /**
+     * 卡上当前全部对象句柄（自动出片的基线播种与轮询用）。
+     *
+     * **null = 查询失败**（无存储 / PTP 被拒 / 超时 / 异常），**空列表 = 卡上确实
+     * 没有对象** —— 两者绝不能混为一谈（审计 01 P0-2）：旧口径失败也返回空列表，
+     * 基线那一轮恰好失败、下一轮恢复时，全卡旧片会被当成新片逐轮套预设导出。
+     * 调用方拿到 null 时：基线不得播种、不得进入轮询（重试播种）；轮询中跳过本轮。
+     */
+    suspend fun objectHandles(): List<Int>?
 
     /** 读一个对象的信息；读不到返回 null。 */
     suspend fun objectInfo(handle: Int): PtpObjectInfo?
@@ -75,13 +98,15 @@ interface CameraGateway {
     suspend fun pull(photo: CameraPhoto): File?
 
     /**
-     * 一批照片「拉取 → 套预设 → 导出到相册」。
+     * 一批照片「拉取 → 分析 → 套预设+自动精修 → 导出到相册」。
+     * [autoRetouch] 为自动 AI 精修总开关（默认开，保守强度）。
      * [onProgress] 可能从后台线程回调（实现方不转线程）。
      */
     suspend fun batch(
         photos: List<CameraPhoto>,
         preset: Preset,
         longEdge: Int,
+        autoRetouch: Boolean = true,
         onProgress: (CameraBatch.Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): CameraBatch.Summary

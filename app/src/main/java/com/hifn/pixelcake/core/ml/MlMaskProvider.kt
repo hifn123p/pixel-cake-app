@@ -74,6 +74,10 @@ object MlMaskProvider {
     @Volatile
     private var cacheSide: Int = 0
 
+    /** 与 [cacheProbs] 同批的 letterbox 几何（审计 02 P1-2）；换图时与概率一起作废。 */
+    @Volatile
+    private var cacheLetterbox: LetterboxTransform? = null
+
     /** 由 [cacheProbs] 派生的两种产物，各自懒构建。key 变化时一起作废。 */
     private var cacheSkin: MlSkinMask? = null
     private var cacheObjects: ObjectMasks? = null
@@ -186,7 +190,7 @@ object MlMaskProvider {
         if (!ensureProbs(context, src, key)) return null
         cacheSkin?.let { return it }
         val probs = cacheProbs ?: return null
-        val mask = MlSkinMask.fromProbs(probs, cacheSide, src.width, src.height)
+        val mask = MlSkinMask.fromProbs(probs, cacheSide, src.width, src.height, letterbox = cacheLetterbox)
         cacheSkin = mask
         DebugLog.i(
             DebugLog.TAG_ML,
@@ -209,7 +213,7 @@ object MlMaskProvider {
         if (!ensureProbs(context, src, key)) return null
         cacheObjects?.let { return it }
         val probs = cacheProbs ?: return null
-        val masks = ObjectMasks.fromProbs(probs, cacheSide, src.width, src.height)
+        val masks = ObjectMasks.fromProbs(probs, cacheSide, src.width, src.height, cacheLetterbox)
         cacheObjects = masks
         DebugLog.i(
             DebugLog.TAG_ML,
@@ -234,14 +238,22 @@ object MlMaskProvider {
         val m = ensureModel(context) ?: return false
         return try {
             val side = m.side
-            val small = if (src.width == side && src.height == side) {
-                src
+            // 审计 02 P1-2：分割输入改 letterbox（与人脸检测同口径），不再把
+            // 3:2/竖幅图拉伸成正方形。补边黑（ARGB 0 → 归一化 0，与
+            // LiteRtSkinMaskModel 的 /255 口径一致）；概率网格的有效内容只占
+            // 居中矩形，蒙版采样经 LetterboxTransform 换算回原图坐标。
+            val lb = LetterboxTransform(src.width, src.height, side, side)
+            val argb = IntArray(side * side) { LetterboxTransform.BORDER_ARGB }
+            // getPixels 的 offset 是数组偏移（见 MlFaceProvider 同处注释），
+            // 源图原点恒 (0,0)，letterbox 偏移只进数组下标。
+            val arrayOffset = lb.offsetY * side + lb.offsetX
+            if (lb.scaledW == src.width && lb.scaledH == src.height) {
+                src.getPixels(argb, arrayOffset, side, 0, 0, src.width, src.height)
             } else {
-                Bitmap.createScaledBitmap(src, side, side, true)
+                val scaled = Bitmap.createScaledBitmap(src, lb.scaledW, lb.scaledH, true)
+                scaled.getPixels(argb, arrayOffset, side, 0, 0, lb.scaledW, lb.scaledH)
+                if (scaled !== src) scaled.recycle()
             }
-            val argb = IntArray(side * side)
-            small.getPixels(argb, 0, side, 0, 0, side, side)
-            if (small !== src) small.recycle()
 
             val t0 = SystemClock.elapsedRealtime()
             val probs = m.inferProbs(argb) ?: return false
@@ -252,6 +264,18 @@ object MlMaskProvider {
             cacheKey = key
             cacheProbs = probs
             cacheSide = side
+            cacheLetterbox = lb
+            // 真机核对 letterbox 几何：scaled/offset 与源图宽高比对得上，
+            // 蒙版坐标映射才可信（审计 02 P1-2 的验收点）。
+            DebugLog.i(
+                DebugLog.TAG_ML, "segment letterbox",
+                mapOf(
+                    "key" to key, "src" to "${src.width}x${src.height}",
+                    "scaled" to "${lb.scaledW}x${lb.scaledH}",
+                    "offset" to "${lb.offsetX},${lb.offsetY}",
+                    "inferMs" to lastInferenceMsForUi
+                )
+            )
             // 换了图 ⇒ 派生产物必须一起作废（它们是从旧 probs 构建的）。
             cacheSkin = null
             cacheObjects = null
@@ -354,6 +378,7 @@ object MlMaskProvider {
         cacheKey = null
         cacheProbs = null
         cacheSide = 0
+        cacheLetterbox = null
         cacheSkin = null
         cacheObjects = null
         // 换图 = 新会话：把「本次会话禁用」与 OOM 计数都复位。

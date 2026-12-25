@@ -57,6 +57,25 @@ class LetterboxTransform(
         offsetY = (dstH - scaledH) / 2
     }
 
+    /** 是否真的补了边（源图非正方形时为 true）。 */
+    val isPadded: Boolean get() = offsetX > 0 || offsetY > 0
+
+    /**
+     * 目标图归一化横坐标 [u]（像素中心口径 `(px + 0.5) / targetW`）→ 张量网格坐标。
+     *
+     * 审计 02 P1-2：分割改 letterbox 后，概率网格是方图、有效内容只占居中矩形
+     * （[offsetX]/[offsetY]/[scaledW]/[scaledH]），蒙版采样必须先经这里换算，
+     * 否则蒙版会整体缩向画面中心。结果钳到内容矩形的像素中心范围内，
+     * 画面边缘的双线性采样不混入补边行（补边不是画面内容）。
+     * 无补边时与 `FloatGrid.sample` 的旧口径等价（边缘钳位本就是其语义）。
+     */
+    fun gridX(u: Float): Float =
+        (offsetX + u * scaledW - 0.5f).coerceIn(offsetX.toFloat(), (offsetX + scaledW - 1).toFloat())
+
+    /** 目标图归一化纵坐标 [v] → 张量网格坐标（见 [gridX]）。 */
+    fun gridY(v: Float): Float =
+        (offsetY + v * scaledH - 0.5f).coerceIn(offsetY.toFloat(), (offsetY + scaledH - 1).toFloat())
+
     /** 源图像素坐标 → 张量归一化坐标（裁剪到 [0,1]）。 */
     fun srcToTensorNorm(sx: Float, sy: Float): Pair<Float, Float> {
         val nx = ((sx * scale + offsetX) / dstW).coerceIn(0f, 1f)

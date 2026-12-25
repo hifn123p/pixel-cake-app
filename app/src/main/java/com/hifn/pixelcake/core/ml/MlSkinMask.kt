@@ -18,6 +18,11 @@ class MlSkinMask(
     private val grid: FloatGrid,
     private val targetW: Int,
     private val targetH: Int,
+    /**
+     * letterbox 几何（审计 02 P1-2）：非 null 时网格是补边方图、有效内容只占
+     * 居中矩形，采样先换算到网格坐标；null = 旧口径（整图拉伸，网格即全幅）。
+     */
+    private val letterbox: LetterboxTransform? = null,
 ) : RetouchMask {
 
     /** 网格边长（≤256），供日志/调试展示。 */
@@ -25,7 +30,11 @@ class MlSkinMask(
 
     override fun sample(px: Int, py: Int): Float {
         if (px < 0 || py < 0 || px >= targetW || py >= targetH) return 0f
-        return grid.sample(px, py, targetW, targetH)
+        val lb = letterbox ?: return grid.sample(px, py, targetW, targetH)
+        return grid.sampleAt(
+            lb.gridX((px + 0.5f) / targetW),
+            lb.gridY((py + 0.5f) / targetH)
+        )
     }
 
     /**
@@ -33,7 +42,7 @@ class MlSkinMask(
      * 目标尺寸未变时直接返回自身，避免无谓分配。
      */
     override fun resampleTo(w: Int, h: Int): RetouchMask =
-        if (w == targetW && h == targetH) this else MlSkinMask(grid, w, h)
+        if (w == targetW && h == targetH) this else MlSkinMask(grid, w, h, letterbox)
 
     companion object {
         /**
@@ -53,11 +62,12 @@ class MlSkinMask(
             lo: Float = 0.35f,
             hi: Float = 0.65f,
             smooth: Boolean = true,
+            letterbox: LetterboxTransform? = null,
         ): MlSkinMask {
             val skin = SkinMaskPostProcess.skinProbability(probs, side)
             SkinMaskPostProcess.thresholdAndFeather(skin, lo, hi, skin)
             if (smooth) SkinMaskPostProcess.smooth3x3(skin, side, skin)
-            return MlSkinMask(FloatGrid(skin, side, side), targetW, targetH)
+            return MlSkinMask(FloatGrid(skin, side, side), targetW, targetH, letterbox)
         }
     }
 }

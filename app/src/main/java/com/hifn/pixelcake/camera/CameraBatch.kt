@@ -15,7 +15,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * P2 PoC-5：相机批量流水线 —— 「拉图 → 套预设 → 导出到相册」。
+ * P2 PoC-5：相机批量流水线 —— 「拉图 → 分析 → 套预设+自动精修 → 导出到相册」。
+ *
+ * 批次B（审计 01 P1-1 / 02 P1-1）：下载后先经 [AutoRetouchAnalyzer] 生成代理图
+ * 做人脸检测 + 皮肤分割，磨皮（保守强度）+ 预设追色真实执行，不再 `mask=null`
+ * 只调色；无人脸/模型不可用/置信低时降级为仅调色并在状态行与日志标注原因。
+ * 液化在自动流水线恒关（见 `AutoRetouchPolicy` 的取舍说明）。
  *
  * 每张照片的临时文件在**导出后立即删除**，所以无论拉多少张，峰值磁盘占用只有一张的量级。
  * 另有 [pruneOldFiles] 兜底清理超过 1 小时的残留（单张拉取进编辑器的那一份会留到编辑结束）。
@@ -53,13 +58,24 @@ object CameraBatch {
         }
     }
 
-    /** 单张结果。 */
+    /**
+     * 单张结果。
+     *
+     * @param handle 相机对象句柄（系留重试/已导出记账按句柄对齐，不再靠文件名猜）
+     * @param status 精修状态文案，如「已精修（单人精修）」「仅调色（未检测到人脸）」；
+     *   拉取阶段就失败时为空
+     * @param retryable 失败是否值得系留下一轮重拉（审计 01 P1-2）：
+     *   拉取/导出失败为 true；解码/渲染失败是确定性失败，重拉只会重复烧 USB 与电量
+     */
     data class ItemResult(
         val filename: String,
         val ok: Boolean,
         val outUri: String?,
         val message: String,
-        val elapsedMs: Long
+        val elapsedMs: Long,
+        val handle: Int = 0,
+        val status: String = "",
+        val retryable: Boolean = false
     )
 
     /** 一批的结果。 */
@@ -78,8 +94,12 @@ object CameraBatch {
             )
             for (item in items) {
                 out.add(
-                    if (item.ok) "  · ${item.filename} → 已导出（${item.elapsedMs} ms）"
-                    else "  · ${item.filename} → 失败：${item.message}"
+                    if (item.ok) {
+                        val status = if (item.status.isNotEmpty()) " · ${item.status}" else ""
+                        "  · ${item.filename} → 已导出$status（${item.elapsedMs} ms）"
+                    } else {
+                        "  · ${item.filename} → 失败：${item.message}"
+                    }
                 )
             }
             return out
@@ -90,6 +110,7 @@ object CameraBatch {
      * 跑一批。
      *
      * @param longEdge 输出长边上限（与编辑器导出同口径，例如 `profile.fullResLongEdge`）
+     * @param autoRetouch 自动 AI 精修总开关（设置项，默认开；关 = 只套预设调色+追色）
      * @param isCancelled 在每张**开始前**判断一次
      */
     suspend fun run(
@@ -98,11 +119,19 @@ object CameraBatch {
         photos: List<CameraPhoto>,
         preset: Preset,
         longEdge: Int,
+        autoRetouch: Boolean = true,
         onProgress: (Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): Summary = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, CACHE_DIR)
         if (!dir.exists() && !dir.mkdirs()) {
+            DebugLog.e(
+                DebugLog.TAG_CAMERA, "batch item failed",
+                mapOf(
+                    "stage" to "准备", "err" to "无法创建缓存目录",
+                    "hint" to "检查存储空间后重试"
+                )
+            )
             return@withContext Summary(
                 items = listOf(ItemResult("（缓存目录）", false, null, "无法创建缓存目录", 0L)),
                 cancelled = false,
@@ -114,6 +143,15 @@ object CameraBatch {
         val startedAll = System.currentTimeMillis()
         val items = ArrayList<ItemResult>()
         var cancelled = false
+        // 阶段0批次A 真机诊断：整批入口一行，验收时先确认「跑的是哪批、套的什么预设」。
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "batch start",
+            mapOf(
+                "total" to photos.size, "preset" to preset.name,
+                "presetId" to preset.id, "longEdge" to longEdge,
+                "autoRetouch" to autoRetouch
+            )
+        )
 
         // 整批兜底：任何未在单张层面处理的异常都不许穿出 run()——否则调用方 `scope.launch` 会
         // 在异常处中断、`busy` 永不复位，界面永久停在「批量处理中…」。取消信号（CancellationException）
@@ -121,137 +159,326 @@ object CameraBatch {
         try {
             photos.forEachIndexed { index, photo ->
                 if (isCancelled()) {
+                    if (!cancelled) {
+                        DebugLog.w(
+                            DebugLog.TAG_CAMERA, "batch cancelled at file boundary",
+                            mapOf(
+                                "nextIndex" to (index + 1), "total" to photos.size,
+                                "remaining" to (photos.size - index)
+                            )
+                        )
+                    }
                     cancelled = true
                     return@forEachIndexed
                 }
                 val name = targetName(photo)
-                val target = File(dir, name)
+                // 审计 01 P1-4：临时文件带句柄+唯一后缀，手动批量与系留自动出片
+                // 即使同名照片也不会写同一文件（互斥在 Controller 层，文件层再兜底）。
+                val target = File(dir, uniqueTempName(photo, System.nanoTime()))
                 val itemStarted = System.currentTimeMillis()
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "batch item start",
+                    mapOf(
+                        "index" to (index + 1), "total" to photos.size,
+                        "file" to name, "handle" to photo.handle,
+                        "type" to photo.typeName(), "sizeBytes" to photo.sizeBytes,
+                        "preset" to preset.name
+                    )
+                )
 
                 onProgress(Progress(index + 1, photos.size, name, "拉取中"))
+                val downloadStarted = System.currentTimeMillis()
                 val outcome = session.download(photo.handle, target) { done, total ->
                     onProgress(Progress(index + 1, photos.size, name, "拉取中", done, total))
                 }
+                val downloadMs = System.currentTimeMillis() - downloadStarted
 
                 if (!outcome.ok) {
+                    DebugLog.e(
+                        DebugLog.TAG_CAMERA, "batch item failed",
+                        mapOf(
+                            "file" to name, "handle" to photo.handle, "stage" to "拉取",
+                            "err" to outcome.message, "downloadMs" to downloadMs,
+                            "hint" to "检查 USB 连接与机身是否忙（写卡中），重连后重试该张"
+                        )
+                    )
                     runCatching { target.delete() }
                     items.add(
                         ItemResult(
                             name, false, null,
                             "拉取失败：${outcome.message}",
-                            System.currentTimeMillis() - itemStarted
+                            System.currentTimeMillis() - itemStarted,
+                            handle = photo.handle,
+                            retryable = true
                         )
                     )
                     return@forEachIndexed
                 }
+                // session 层已有传输细节日志；这里记阶段耗时与落盘字节，供整批对账。
+                val downloadedBytes = if (outcome.bytes > 0L) outcome.bytes else target.length()
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "batch download ok",
+                    mapOf(
+                        "file" to name, "handle" to photo.handle,
+                        "bytes" to downloadedBytes, "downloadMs" to downloadMs,
+                        "mbPerSec" to if (downloadMs > 0L) {
+                            downloadedBytes * 1000L / downloadMs / 1024L / 1024L
+                        } else {
+                            -1L
+                        }
+                    )
+                )
 
-                onProgress(Progress(index + 1, photos.size, name, "套预设 + 导出"))
+                onProgress(Progress(index + 1, photos.size, name, "分析 + 精修 + 导出"))
                 // 单张兜底：渲染/解码可能抛 OOM（`Error` 也算），一律转成失败项记入 items，
                 // 绝不让一张毁掉整批（PHASE_DESIGN_HISTORY.md（P2 部分） §D6「任何一步失败都返回带原因的报告」）。
                 val result = try {
-                    processOne(context, target, photo, preset, longEdge)
+                    processOne(context, target, photo, preset, longEdge, autoRetouch)
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
                 } catch (t: Throwable) {
+                    // processOne 内部已按阶段（渲染/导出）打过失败日志并转成失败项；
+                    // 能漏到这里的是其外围异常（如进度回调），阶段只能标「处理」兜底。
                     val reason = t.javaClass.simpleName +
                         (t.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
                     DebugLog.e(
                         DebugLog.TAG_CAMERA, "batch item failed",
-                        mapOf("file" to name, "err" to reason)
+                        mapOf(
+                            "file" to name, "stage" to "处理", "err" to reason,
+                            "hint" to "看上一条 CAMERA 失败日志的 stage 定位；整批未中断，可单独重试该张"
+                        )
                     )
-                    ItemResult(name, false, null, "处理失败：$reason", 0L)
+                    ItemResult(name, false, null, "处理失败：$reason", 0L, handle = photo.handle)
                 } finally {
                     // 导完即删：批量场景峰值磁盘占用 = 一张
                     runCatching { target.delete() }
                 }
-                items.add(result.copy(elapsedMs = System.currentTimeMillis() - itemStarted))
+                val itemMs = System.currentTimeMillis() - itemStarted
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "batch item done",
+                    mapOf(
+                        "index" to (index + 1), "total" to photos.size, "file" to name,
+                        "ok" to result.ok, "status" to result.status,
+                        "retryable" to result.retryable,
+                        "downloadMs" to downloadMs,
+                        "processMs" to (itemMs - downloadMs), "itemMs" to itemMs
+                    )
+                )
+                items.add(result.copy(elapsedMs = itemMs))
             }
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (t: Throwable) {
             DebugLog.e(
                 DebugLog.TAG_CAMERA, "batch aborted",
-                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                mapOf(
+                    "stage" to "整批",
+                    "err" to (t.message ?: t.javaClass.simpleName),
+                    "hint" to "已完成张数见 batch summary；重连相机后对未处理张重新跑批"
+                )
             )
             items.add(
                 ItemResult("（批量中断）", false, null, "批量中断：${t.javaClass.simpleName}", 0L)
             )
         }
 
-        Summary(items = items, cancelled = cancelled, elapsedMs = System.currentTimeMillis() - startedAll)
+        val summary = Summary(
+            items = items, cancelled = cancelled,
+            elapsedMs = System.currentTimeMillis() - startedAll
+        )
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "batch summary",
+            mapOf(
+                "total" to photos.size, "processed" to items.size,
+                "ok" to summary.okCount, "failed" to (items.size - summary.okCount),
+                "cancelled" to cancelled, "elapsedMs" to summary.elapsedMs,
+                "avgItemMs" to if (items.isEmpty()) 0L else summary.elapsedMs / items.size
+            )
+        )
+        summary
     }
 
-    /** 单张：解码/渲染 → 导出到相册。 */
+    /**
+     * 单张：解码/渲染 → 导出到相册。
+     *
+     * 阶段0批次A 诊断：渲染/导出分别计时打日志；失败（返回 null 或抛异常，含 OOM 的
+     * `Error`）一律在这里按**阶段名**（渲染/导出）打 `batch item failed` 并转成失败项，
+     * 不再靠 run() 的兜底猜阶段。取消（CancellationException）原样抛出，语义不变。
+     * 批次B：渲染前先 [AutoRetouchAnalyzer.analyze]（代理分析→决策→参数修正），
+     * 渲染吃分析给出的参数/精修状态/蒙版；仅调色时蒙版为 null（皮肤算子不执行、
+     * 追色照常），状态文案随结果返回界面。单张失败不毁整批的语义不变。
+     */
     private suspend fun processOne(
         context: Context,
         file: File,
         photo: CameraPhoto,
         preset: Preset,
-        longEdge: Int
+        longEdge: Int,
+        autoRetouch: Boolean
     ): ItemResult {
-        val name = file.name
-        return if (photo.isRaw) {
-            // 尺寸用相机自报的原始像素算（相机没报则退化为 longEdge×longEdge，只会让半径偏小）
-            val (w, h) = RetouchScale.fitLongEdge(
-                photo.info.imageWidth,
-                photo.info.imageHeight,
-                longEdge
-            )
-            val bitmap = EditEngine.renderLinearFile(
-                path = file.absolutePath,
-                maxLongSide = longEdge,
-                p = preset.params,
-                retouch = RetouchScale.toRenderState(preset.retouch, w, h),
-                mask = null
-            ) { true }
-            if (bitmap == null) {
-                ItemResult(name, false, null, "RAW 渲染失败", 0L)
-            } else {
-                try {
-                    export(context, bitmap, name)
-                } finally {
-                    bitmap.recycle()
-                }
-            }
-        } else {
-            val decoded = Decoder.decodeFullRes(context, Uri.fromFile(file), longEdge)
-            if (decoded == null) {
-                ItemResult(name, false, null, "解码失败", 0L)
-            } else {
-                var target: Bitmap? = null
-                try {
-                    val w = decoded.bitmap.width
-                    val h = decoded.bitmap.height
-                    target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    // ⚠️ 人像精修已收进 renderIntoSrgb：阶段顺序 `调色 → 精修 → 细节`
-                    // 与编辑器导出、RAW 路径完全同序（以前这里是「调色 → 细节」再补精修，
-                    // 等于「先锐化再磨皮」，锐化量程被吃掉一半）。
-                    // mask 传 null = 不圈定作用域 → 精修不执行（与编辑器无画笔时同口径）。
-                    val ok = EditEngine.renderIntoSrgb(
-                        target, decoded.bitmap, preset.params,
-                        RetouchScale.toRenderState(preset.retouch, w, h), null
+        val name = targetName(photo)
+        var stage = "渲染"
+        var status = ""
+        return try {
+            if (photo.isRaw) {
+                // 尺寸用相机自报的原始像素算（相机没报则退化为 longEdge×longEdge，只会让半径偏小）
+                val (w, h) = RetouchScale.fitLongEdge(
+                    photo.info.imageWidth,
+                    photo.info.imageHeight,
+                    longEdge
+                )
+                // RAW：代理（内嵌预览）分析，全幅分带渲染；蒙版是低分网格按
+                // 归一化坐标采样到渲染尺寸，不物化全幅蒙版（内存纪律）。
+                stage = "分析"
+                val outcome = AutoRetouchAnalyzer.analyze(
+                    context, file, photo, preset, autoRetouch,
+                    targetW = photo.info.imageWidth,
+                    targetH = photo.info.imageHeight,
+                    decoded = null
+                )
+                status = outcome.statusText
+                stage = "渲染"
+                val renderStarted = System.currentTimeMillis()
+                val bitmap = EditEngine.renderLinearFile(
+                    path = file.absolutePath,
+                    maxLongSide = longEdge,
+                    p = outcome.params,
+                    retouch = RetouchScale.toRenderState(outcome.retouch, w, h),
+                    mask = outcome.mask
+                ) { true }
+                val renderMs = System.currentTimeMillis() - renderStarted
+                if (bitmap == null) {
+                    logItemFailed(name, stage, "RAW 渲染返回 null", renderMs)
+                    ItemResult(name, false, null, "RAW 渲染失败", 0L, handle = photo.handle, status = status)
+                } else {
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "batch render ok",
+                        mapOf(
+                            "file" to name, "type" to "RAW",
+                            "w" to bitmap.width, "h" to bitmap.height,
+                            "renderMs" to renderMs
+                        )
                     )
-                    if (!ok) throw IllegalStateException("srgb render size mismatch ${w}x$h")
-                    export(context, target, name)
-                } finally {
-                    target?.recycle()
-                    decoded.bitmap.recycle()
+                    try {
+                        stage = "导出"
+                        export(context, bitmap, name, photo.handle, status)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            } else {
+                val decodeStarted = System.currentTimeMillis()
+                val decoded = Decoder.decodeFullRes(context, Uri.fromFile(file), longEdge)
+                val decodeMs = System.currentTimeMillis() - decodeStarted
+                if (decoded == null) {
+                    logItemFailed(name, stage, "解码返回 null", decodeMs)
+                    ItemResult(name, false, null, "解码失败", 0L, handle = photo.handle)
+                } else {
+                    var target: Bitmap? = null
+                    try {
+                        val w = decoded.bitmap.width
+                        val h = decoded.bitmap.height
+                        // JPEG/HEIF：全幅已解码（方向已烘焙），分析只缩代理，
+                        // 不二次解码；统计看未编辑原图（审计 02 P1-3 口径）。
+                        // target 全幅在分析之后才分配，峰值不与代理叠加。
+                        stage = "分析"
+                        val outcome = AutoRetouchAnalyzer.analyze(
+                            context, file, photo, preset, autoRetouch,
+                            targetW = w, targetH = h,
+                            decoded = decoded.bitmap
+                        )
+                        status = outcome.statusText
+                        stage = "渲染"
+                        target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        // ⚠️ 人像精修已收进 renderIntoSrgb：阶段顺序 `调色 → 精修 → 细节`
+                        // 与编辑器导出、RAW 路径完全同序（以前这里是「调色 → 细节」再补精修，
+                        // 等于「先锐化再磨皮」，锐化量程被吃掉一半）。
+                        // 仅调色时 outcome.mask 为 null = 皮肤算子不执行（全仓约定）。
+                        val renderStarted = System.currentTimeMillis()
+                        val ok = EditEngine.renderIntoSrgb(
+                            target, decoded.bitmap, outcome.params,
+                            RetouchScale.toRenderState(outcome.retouch, w, h), outcome.mask
+                        )
+                        val renderMs = System.currentTimeMillis() - renderStarted
+                        if (!ok) throw IllegalStateException("srgb render size mismatch ${w}x$h")
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "batch render ok",
+                            mapOf(
+                                "file" to name, "type" to photo.typeName(),
+                                "w" to w, "h" to h,
+                                "decodeMs" to decodeMs, "renderMs" to renderMs
+                            )
+                        )
+                        stage = "导出"
+                        export(context, target, name, photo.handle, status)
+                    } finally {
+                        target?.recycle()
+                        decoded.bitmap.recycle()
+                    }
                 }
             }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            val reason = t.javaClass.simpleName +
+                (t.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            logItemFailed(name, stage, reason, -1L)
+            ItemResult(
+                name, false, null, "处理失败：$reason", 0L,
+                handle = photo.handle, status = status,
+                // 导出阶段异常（权限/存储）值得下一轮重试；渲染/分析异常是确定性的。
+                retryable = stage == "导出"
+            )
         }
     }
 
-    private suspend fun export(context: Context, bitmap: Bitmap, name: String): ItemResult {
+    /** 单张失败统一日志：阶段名 + 原因 + 下一步提示（真机验收按 stage 分流排查）。 */
+    private fun logItemFailed(name: String, stage: String, reason: String, stageMs: Long) {
+        DebugLog.e(
+            DebugLog.TAG_CAMERA, "batch item failed",
+            mapOf(
+                "file" to name, "stage" to stage, "err" to reason,
+                "stageMs" to stageMs,
+                "hint" to when (stage) {
+                    "导出" -> "检查相册权限与存储空间后单独重试该张"
+                    else -> "检查文件是否完整、内存是否吃紧；RAW 可降长边后单独重试该张"
+                }
+            )
+        )
+    }
+
+    private suspend fun export(
+        context: Context,
+        bitmap: Bitmap,
+        name: String,
+        handle: Int,
+        status: String
+    ): ItemResult {
+        val exportStarted = System.currentTimeMillis()
         val uri: Uri? = Exporter.export(context, bitmap, ExportFormat.JPEG, JPEG_QUALITY)
+        val exportMs = System.currentTimeMillis() - exportStarted
         return if (uri != null) {
             DebugLog.i(
                 DebugLog.TAG_CAMERA, "batch export ok",
-                mapOf("file" to name, "uri" to uri.toString())
+                mapOf(
+                    "file" to name, "uri" to DebugLog.shortUri(uri),
+                    "exportMs" to exportMs
+                )
             )
-            ItemResult(name, true, uri.toString(), "已导出", 0L)
+            ItemResult(name, true, uri.toString(), "已导出", 0L, handle = handle, status = status)
         } else {
-            DebugLog.w(DebugLog.TAG_CAMERA, "batch export failed", mapOf("file" to name))
-            ItemResult(name, false, null, "导出失败", 0L)
+            DebugLog.e(
+                DebugLog.TAG_CAMERA, "batch item failed",
+                mapOf(
+                    "file" to name, "stage" to "导出", "err" to "Exporter 返回 null",
+                    "stageMs" to exportMs,
+                    "hint" to "检查相册权限与存储空间后单独重试该张"
+                )
+            )
+            ItemResult(
+                name, false, null, "导出失败", 0L,
+                handle = handle, status = status, retryable = true
+            )
         }
     }
 
@@ -263,7 +490,23 @@ object CameraBatch {
         val dir = File(context.cacheDir, CACHE_DIR)
         if (!dir.exists()) dir.mkdirs()
         pruneOldFiles(dir)
-        return File(dir, targetName(photo))
+        // 与批量同口径唯一命名（审计 01 P1-4）：单张拉取与批量同名不互踩。
+        return File(dir, uniqueTempName(photo, System.nanoTime()))
+    }
+
+    /**
+     * 临时文件名：在 [targetName] 的扩展名前插入句柄与唯一后缀。
+     * 扩展名必须保留在末尾 —— 下游靠后缀判定 RAW/JPEG 管线。
+     */
+    fun uniqueTempName(photo: CameraPhoto, unique: Long): String {
+        val name = targetName(photo)
+        val dot = name.lastIndexOf('.')
+        val suffix = "_h${photo.handle}_$unique"
+        return if (dot > 0) {
+            name.substring(0, dot) + suffix + name.substring(dot)
+        } else {
+            name + suffix
+        }
     }
 
     /**

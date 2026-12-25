@@ -172,6 +172,13 @@ class CameraController(
 
     private val thumbFailed = HashSet<Int>()
     private val thumbMutex = Mutex()
+
+    /**
+     * 出片互斥（审计 01 P1-4）：手动批量、系留自动出片、单张拉取共用同一条
+     * USB 会话与缓存目录，必须串行 —— 此前三者可并发，同名临时文件互踩、
+     * 同一张被重复导出。等待方不报错、排队执行（手动批量界面显示等待文案）。
+     */
+    private val outputMutex = Mutex()
     private val batchCancel = AtomicBoolean(false)
     private val tetherWake = Channel<Unit>(Channel.CONFLATED)
 
@@ -199,6 +206,9 @@ class CameraController(
     }
 
     private fun appendDiag(line: String) {
+        // 连续相同行只留一条：基线重试（P0-2）每 2.5s 一行同样的提示，
+        // 不去重会把诊断区刷满、挤掉真正有用的行（次数记在 CAMERA 日志里）。
+        if (diagLines.lastOrNull() == line) return
         diagLines = (diagLines + line).takeLast(DIAG_KEEP)
     }
 
@@ -265,8 +275,18 @@ class CameraController(
      */
     fun onUsbAttached(intent: Intent?) {
         scan()
-        if (gateway != null || connecting) return
         val arrived = intent.usbDevice()
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "usb device attached",
+            mapOf(
+                "device" to (arrived?.deviceName ?: "-"),
+                "vendorId" to (arrived?.let { CameraProbe.hex(it.vendorId) } ?: "-"),
+                "isSessionDevice" to (arrived != null && arrived.deviceName == sessionDevice),
+                "hasSession" to (gateway != null),
+                "connecting" to connecting
+            )
+        )
+        if (gateway != null || connecting) return
         val target = when {
             arrived == null -> devices.firstOrNull { CameraProbe.isSonyCamera(it) }?.deviceName
             arrived.vendorId != CameraProbe.SONY_VENDOR_ID -> null
@@ -291,13 +311,22 @@ class CameraController(
         if (g != null && g.simulated) return
         // 没会话时也要刷新：连接页上的设备列表不该还列着已经拔掉的机身
         scan()
-        if (g == null) return
         val gone = intent.usbDevice()
         val mine = sessionDevice
+        DebugLog.w(
+            DebugLog.TAG_CAMERA, "usb device detached",
+            mapOf(
+                "device" to (gone?.deviceName ?: "-"),
+                "sessionDevice" to (mine ?: "-"),
+                "isSessionDevice" to (gone != null && gone.deviceName == mine),
+                "sid" to (g?.diagId ?: "-"),
+                "batchRunning" to batchRunning
+            )
+        )
+        if (g == null) return
         if (gone != null && mine != null && gone.deviceName != mine) return
         linkLost = true
         appendDiag("系统报 USB 设备拔出")
-        DebugLog.w(DebugLog.TAG_CAMERA, "usb device detached")
         if (batchRunning) {
             notice = "相机已拔出，剩余照片将出片失败"
             return
@@ -318,24 +347,54 @@ class CameraController(
         connectError = null
         steps = emptyList()
         diagLines = emptyList()
-        DebugLog.i(DebugLog.TAG_CAMERA, "ptp connect start", mapOf("device" to deviceName))
+        // 审计 01 P0-1：0x9205 主机优先默认不写，只在设置里显式打开才写。
+        val writeHostPriority = settings.cameraHostPriority
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "ptp connect start",
+            mapOf("device" to deviceName, "writeHostPriority" to writeHostPriority)
+        )
         scope.launch {
+            val startedMs = System.currentTimeMillis()
             try {
-                val opened = CameraSession.open(context, device) { step ->
+                val opened = CameraSession.open(
+                    context, device,
+                    writeHostPriority = writeHostPriority
+                ) { step ->
                     // onStep 来自 IO 线程：转回主线程再写快照
                     scope.launch { steps = steps + step }
                 }
+                val elapsedMs = System.currentTimeMillis() - startedMs
                 when (opened) {
                     is CameraSessionResult.Failed -> {
                         connectError = opened.reason
                         DebugLog.w(
                             DebugLog.TAG_CAMERA, "ptp connect failed",
-                            mapOf("reason" to opened.reason)
+                            mapOf(
+                                "device" to deviceName,
+                                "reason" to opened.reason,
+                                "next" to "按连接页提示处理后重新检测/重连",
+                                "ms" to elapsedMs
+                            )
                         )
                     }
                     is CameraSessionResult.Ok -> {
                         sessionDevice = deviceName
-                        adopt(RealCameraGateway(context, opened.session))
+                        val g = RealCameraGateway(context, opened.session)
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "ptp connect ok",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "label" to g.label,
+                                "remoteReady" to g.remoteReady,
+                                // 能力表三位（审计 01 P0-3）：Ready 不等于可取景/可快门
+                                "stateCapable" to g.stateCapable,
+                                "liveCapable" to g.liveCapable,
+                                "shutterCapable" to g.shutterCapable,
+                                "writeHostPriority" to writeHostPriority,
+                                "ms" to elapsedMs
+                            )
+                        )
+                        adopt(g)
                     }
                 }
             } catch (c: CancellationException) {
@@ -344,7 +403,12 @@ class CameraController(
                 connectError = "连接异常：${t.message ?: t.javaClass.simpleName}"
                 DebugLog.e(
                     DebugLog.TAG_CAMERA, "ptp connect crashed",
-                    mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                    mapOf(
+                        "device" to deviceName,
+                        "err" to (t.message ?: t.javaClass.simpleName),
+                        "next" to "重新检测；仍失败则拔插 USB 后重试",
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
                 )
             } finally {
                 connecting = false
@@ -355,7 +419,16 @@ class CameraController(
     /** 演示模式：不接相机，画面由程序生成（只在 debug 构建露出入口）。 */
     fun connectDemo() {
         sessionDevice = null
-        adopt(SimCameraGateway(context))
+        val g = SimCameraGateway(context)
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "demo connect ok",
+            mapOf(
+                "sid" to g.diagId, "label" to g.label, "remoteReady" to g.remoteReady,
+                "stateCapable" to g.stateCapable, "liveCapable" to g.liveCapable,
+                "shutterCapable" to g.shutterCapable
+            )
+        )
+        adopt(g)
         appendDiag("演示模式：未连接相机，画面与照片均为程序生成")
     }
 
@@ -414,19 +487,32 @@ class CameraController(
     fun disconnect() {
         val g = gateway
         if (g == null || batchRunning) return
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "disconnect start",
+            mapOf("sid" to g.diagId, "label" to g.label, "sim" to g.simulated)
+        )
         gateway = null
         sessionDevice = null
         liveFrame = null
         liveStatus = LiveStatus.Paused
         scope.launch {
+            val startedMs = System.currentTimeMillis()
             try {
                 g.close()
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "disconnect done",
+                    mapOf("sid" to g.diagId, "ms" to (System.currentTimeMillis() - startedMs))
+                )
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
                 DebugLog.w(
                     DebugLog.TAG_CAMERA, "disconnect close failed",
-                    mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                    mapOf(
+                        "sid" to g.diagId,
+                        "err" to (t.message ?: t.javaClass.simpleName),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
                 )
             }
             scan()
@@ -441,17 +527,29 @@ class CameraController(
         val g = gateway ?: return
         gateway = null
         sessionDevice = null
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "camera shutdown start",
+            mapOf("sid" to g.diagId, "label" to g.label, "real" to (!g.simulated))
+        )
         Thread {
+            val startedMs = System.currentTimeMillis()
             try {
                 runBlocking { g.close() }
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "camera shutdown done",
+                    mapOf("sid" to g.diagId, "ms" to (System.currentTimeMillis() - startedMs))
+                )
             } catch (t: Throwable) {
                 DebugLog.w(
                     DebugLog.TAG_CAMERA, "camera close on dispose failed",
-                    mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                    mapOf(
+                        "sid" to g.diagId,
+                        "err" to (t.message ?: t.javaClass.simpleName),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
                 )
             }
         }.apply { isDaemon = true; name = "pxcake-cam-close" }.start()
-        DebugLog.i(DebugLog.TAG_CAMERA, "camera screen disposed", mapOf("real" to (!g.simulated)))
     }
 
     // ———————————————— 取景 ————————————————
@@ -459,12 +557,32 @@ class CameraController(
     private fun isDead(g: CameraGateway): Boolean =
         g.isBroken || (linkLost && !g.simulated)
 
+    /**
+     * 轮询 D221（liveViewStatus）等机身进入取景状态，最多 [READY_POLLS]×[READY_POLL_MS]。
+     *
+     * 审计 01 P0-3：这里**只回答 D221 置位没有**，超时不直接判终局 ——
+     * D221 语义/时序若与推测不同（需先拉一帧才置位、属性不在块里），
+     * 调用方降级试拉帧 + 慢速重试，而不是一次超时就永久 Unavailable。
+     *
+     * @return true = D221 已置位；false = 超时未置位，或会话已断（已置 Failed）。
+     */
     private suspend fun awaitLiveReady(g: CameraGateway): Boolean {
+        var lastD221: Int? = null
+        var stateNulls = 0
         repeat(READY_POLLS) {
             val state = g.state()
-            if (state?.liveViewReady == true) {
-                liveState = state
-                return true
+            if (state == null) {
+                stateNulls += 1
+            } else {
+                lastD221 = state.liveViewStatus
+                if (state.liveViewReady) {
+                    liveState = state
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "live ready: D221 set",
+                        mapOf("sid" to g.diagId, "d221" to (lastD221 ?: -1))
+                    )
+                    return true
+                }
             }
             if (isDead(g)) {
                 liveStatus = LiveStatus.Failed("相机连接已断开，请重新连接")
@@ -472,11 +590,58 @@ class CameraController(
             }
             delay(READY_POLL_MS)
         }
-        liveStatus = LiveStatus.Unavailable(
-            "机身没有进入取景状态。请确认机身停在拍摄画面（不是回放），" +
-                "并把机身的「USB 连接」设为「PC Remote」后重新连接"
+        DebugLog.w(
+            DebugLog.TAG_CAMERA, "live ready: D221 timeout, will trial-pull frames",
+            mapOf(
+                "sid" to g.diagId,
+                "polls" to READY_POLLS,
+                "lastD221" to (lastD221 ?: -1),
+                "stateNulls" to stateNulls,
+                "stateCapable" to g.stateCapable
+            )
         )
         return false
+    }
+
+    /** 取景入口的判定结果（审计 01 P0-3）。 */
+    private enum class LiveEntry { D221_READY, TRIAL_FRAME, DEAD }
+
+    /**
+     * 一轮取景入口判定：先等 D221，超时降级试拉帧（最多 [TRIAL_FRAME_TRIES] 次，
+     * 拿到 JPEG 即算能取景 —— D221 没置位可能只是语义/时序与推测不同）。
+     *
+     * @return 入口结果；null = 本轮 D221 与试拉帧都失败，调用方慢速重试（不终局）。
+     */
+    private suspend fun tryEnterLive(g: CameraGateway, decoder: FrameDecoder): LiveEntry? {
+        if (awaitLiveReady(g)) return LiveEntry.D221_READY
+        if (isDead(g)) return LiveEntry.DEAD
+        repeat(TRIAL_FRAME_TRIES) { trial ->
+            val startedMs = System.currentTimeMillis()
+            val jpeg = g.liveFrame()
+            if (jpeg != null && jpeg.isNotEmpty()) {
+                val bitmap = withContext(Dispatchers.Default) { decoder.decode(jpeg) }
+                if (bitmap != null) liveFrame = bitmap
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "D221 未置位但试拉帧成功，进入取景",
+                    mapOf(
+                        "sid" to g.diagId,
+                        "trial" to (trial + 1),
+                        "bytes" to jpeg.size,
+                        "decoded" to (bitmap != null),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
+                appendDiag("D221 未置位但试拉帧成功，已进入取景")
+                return LiveEntry.TRIAL_FRAME
+            }
+            if (isDead(g)) return LiveEntry.DEAD
+            delay(READY_POLL_MS)
+        }
+        DebugLog.w(
+            DebugLog.TAG_CAMERA, "live trial frames failed",
+            mapOf("sid" to g.diagId, "tries" to TRIAL_FRAME_TRIES)
+        )
+        return null
     }
 
     /** 取景循环：由界面的 `LaunchedEffect(gateway, liveWanted)` 驱动，离开组合 / 暂停即取消。 */
@@ -486,31 +651,126 @@ class CameraController(
             return
         }
         if (!g.remoteReady) {
+            // 未开 PC Remote / 握手未通：本会话内不会自愈，文案给下一步即可。
+            val reason = g.remoteUnavailableReason ?: "机身未开放远程取景"
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "live unavailable: remote not ready",
+                mapOf("sid" to g.diagId, "reason" to reason)
+            )
+            liveStatus = LiveStatus.Unavailable(reason)
+            return
+        }
+        if (!g.liveCapable) {
+            // 审计 01 P0-3：握手通了但能力表没声明取景指令 —— 与「未开 PC Remote」
+            // 是两回事，文案必须分开，否则用户会去反复开关一个已经开着的设置。
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "live unavailable: live view not declared in capability table",
+                mapOf(
+                    "sid" to g.diagId,
+                    "stateCapable" to g.stateCapable,
+                    "shutterCapable" to g.shutterCapable
+                )
+            )
             liveStatus = LiveStatus.Unavailable(
-                g.remoteUnavailableReason ?: "机身未开放远程取景"
+                "机身已进入 PC Remote，但能力表未声明取景指令，无法拉取景画面。" +
+                    "机身快门与自动出片不受影响；如需取景请确认机身固件/模式后重新连接"
             )
             return
         }
         liveStatus = LiveStatus.Starting
         try {
-            if (!awaitLiveReady(g)) return
             val decoder = FrameDecoder(LIVE_EDGE)
+            // 入口判定 + 慢速重试（审计 01 P0-3）：D221 超时先试拉帧，
+            // 仍失败置 Unavailable 后每 LIVE_RETRY_MS 重新判定，直到
+            // 取消（LaunchedEffect）/ 断开 / 用户关取景 —— 不再一次超时终局。
+            var entry: LiveEntry? = null
+            var attempt = 0
+            while (entry == null) {
+                attempt += 1
+                entry = tryEnterLive(g, decoder)
+                if (entry == LiveEntry.DEAD) return
+                if (entry == null) {
+                    if (isDead(g)) {
+                        liveStatus = LiveStatus.Failed("相机连接已断开，请重新连接")
+                        return
+                    }
+                    if (!liveWanted) {
+                        liveStatus = LiveStatus.Paused
+                        return
+                    }
+                    liveStatus = LiveStatus.Unavailable(
+                        "机身没有进入取景状态，正在自动重试。请确认机身停在拍摄画面" +
+                            "（不是回放），且「USB 连接」为「PC Remote」"
+                    )
+                    DebugLog.w(
+                        DebugLog.TAG_CAMERA, "live entry failed, slow retry",
+                        mapOf("sid" to g.diagId, "attempt" to attempt, "retryMs" to LIVE_RETRY_MS)
+                    )
+                    delay(LIVE_RETRY_MS)
+                    if (isDead(g)) {
+                        liveStatus = LiveStatus.Failed("相机连接已断开，请重新连接")
+                        return
+                    }
+                    if (!liveWanted) {
+                        liveStatus = LiveStatus.Paused
+                        return
+                    }
+                }
+            }
+            DebugLog.i(
+                DebugLog.TAG_CAMERA, "live loop entered",
+                mapOf("sid" to g.diagId, "entry" to (entry?.name ?: "?"), "attempts" to attempt)
+            )
             var lastJpeg: ByteArray? = null
             var windowStart = System.currentTimeMillis()
             var windowFrames = 0
+            // 帧周期汇总（每 LIVE_STATS_MS 一行，禁止逐帧打日志）：
+            // 首帧单独一行（字节数 + 进入循环后耗时）；试拉帧已打过的不重复。
+            val loopStartMs = System.currentTimeMillis()
+            var firstFrameLogged = entry == LiveEntry.TRIAL_FRAME
+            var statStart = loopStartMs
+            var statDecoded = 0
+            var statNulls = 0
+            var statBytesSum = 0L
+            var statBytesMin = Int.MAX_VALUE
+            var statBytesMax = 0
+            var statRx = 0
+            var statDecodeFails = 0
             while (true) {
                 val jpeg = g.liveFrame()
                 if (isDead(g)) {
                     liveStatus = LiveStatus.Failed("相机连接已断开，请重新连接")
                     return
                 }
-                // 机身没出新帧时会重发同一张 JPEG：不重复解码、不重绘
-                if (jpeg != null && (lastJpeg == null || !jpeg.contentEquals(lastJpeg))) {
-                    lastJpeg = jpeg
-                    val bitmap = withContext(Dispatchers.Default) { decoder.decode(jpeg) }
-                    if (bitmap != null) {
-                        liveFrame = bitmap
-                        windowFrames += 1
+                if (jpeg == null) {
+                    statNulls += 1
+                } else {
+                    statRx += 1
+                    statBytesSum += jpeg.size
+                    if (jpeg.size < statBytesMin) statBytesMin = jpeg.size
+                    if (jpeg.size > statBytesMax) statBytesMax = jpeg.size
+                    // 机身没出新帧时会重发同一张 JPEG：不重复解码、不重绘
+                    if (lastJpeg == null || !jpeg.contentEquals(lastJpeg)) {
+                        lastJpeg = jpeg
+                        val bitmap = withContext(Dispatchers.Default) { decoder.decode(jpeg) }
+                        if (bitmap != null) {
+                            liveFrame = bitmap
+                            windowFrames += 1
+                            statDecoded += 1
+                            if (!firstFrameLogged) {
+                                firstFrameLogged = true
+                                DebugLog.i(
+                                    DebugLog.TAG_CAMERA, "live first frame",
+                                    mapOf(
+                                        "sid" to g.diagId,
+                                        "bytes" to jpeg.size,
+                                        "ms" to (System.currentTimeMillis() - loopStartMs)
+                                    )
+                                )
+                            }
+                        } else {
+                            statDecodeFails += 1
+                        }
                     }
                 }
                 val now = System.currentTimeMillis()
@@ -519,6 +779,32 @@ class CameraController(
                     windowFrames = 0
                     windowStart = now
                 }
+                if (now - statStart >= LIVE_STATS_MS) {
+                    val elapsed = now - statStart
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "live frame stats",
+                        mapOf(
+                            "sid" to g.diagId,
+                            "fps" to (statDecoded * 1000f / elapsed),
+                            "frames" to statDecoded,
+                            "rx" to statRx,
+                            "nullFrames" to statNulls,
+                            "jpegAvg" to (if (statRx > 0) statBytesSum / statRx else 0L),
+                            "jpegMin" to (if (statRx > 0) statBytesMin else 0),
+                            "jpegMax" to statBytesMax,
+                            "decodeFails" to statDecodeFails,
+                            "windowMs" to elapsed
+                        )
+                    )
+                    statStart = now
+                    statDecoded = 0
+                    statNulls = 0
+                    statBytesSum = 0L
+                    statBytesMin = Int.MAX_VALUE
+                    statBytesMax = 0
+                    statRx = 0
+                    statDecodeFails = 0
+                }
                 delay(FRAME_GAP_MS)
             }
         } catch (c: CancellationException) {
@@ -526,7 +812,7 @@ class CameraController(
         } catch (t: Throwable) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "live loop failed",
-                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
             )
             liveStatus = LiveStatus.Failed("取景中断：${t.message ?: t.javaClass.simpleName}")
         }
@@ -534,13 +820,48 @@ class CameraController(
 
     /** 状态循环：电量 / 曝光读数 + 「刚拍的片子」预览。取景暂停时它照常跑。 */
     suspend fun runStatusLoop(g: CameraGateway) {
-        if (!g.remoteReady) return
+        // 审计 01 P0-3：按能力表判，不按 remoteReady 判 —— 握手通了但
+        // 属性块（0x9209）未声明时，轮询只会每 400ms 白发一条被拒的指令。
+        if (!g.stateCapable) {
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "status loop skipped: state not declared in capability table",
+                mapOf("sid" to g.diagId, "remoteReady" to g.remoteReady)
+            )
+            return
+        }
         try {
+            // 只记变化：D221 / capturedImageReady 是真机时序判定的关键证据，
+            // 400ms 一行全量状态只会把日志刷爆。
+            var prevD221: Int? = null
+            var prevCapturedReady: Boolean? = null
             while (true) {
                 val state = g.state()
                 if (state != null) {
                     liveState = state
+                    if (state.liveViewStatus != prevD221) {
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "D221 changed",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "from" to (prevD221 ?: -1),
+                                "to" to (state.liveViewStatus ?: -1)
+                            )
+                        )
+                        prevD221 = state.liveViewStatus
+                    }
                     val ready = state.capturedImageReady
+                    if (ready != prevCapturedReady) {
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "capturedImageReady changed",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "from" to (prevCapturedReady?.toString() ?: "-"),
+                                "to" to ready,
+                                "objectInMemory" to (state.objectInMemory ?: -1)
+                            )
+                        )
+                        prevCapturedReady = ready
+                    }
                     if (ready && (shotPending || !capturedSeen)) {
                         shotPending = false
                         maybeFetchCaptured(g)
@@ -555,7 +876,7 @@ class CameraController(
         } catch (t: Throwable) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "status loop failed",
-                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
             )
         }
     }
@@ -581,19 +902,30 @@ class CameraController(
         if (shutterBusy || batchRunning) return
         shutterBusy = true
         scope.launch {
+            val startedMs = System.currentTimeMillis()
             try {
                 lastShot = LastShot("刚拍的", "快门触发中…")
                 val outcome = g.shutter()
+                val elapsedMs = System.currentTimeMillis() - startedMs
                 if (outcome.ok) {
                     shotPending = true
                     lastShot = lastShot?.copy(status = "已触发，等待新片…")
-                    DebugLog.i(DebugLog.TAG_CAMERA, "remote shutter ok", mapOf("sim" to g.simulated))
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "remote shutter ok",
+                        mapOf(
+                            "sid" to g.diagId, "sim" to g.simulated,
+                            "shutterCapable" to g.shutterCapable, "ms" to elapsedMs
+                        )
+                    )
                 } else {
                     lastShot = lastShot?.copy(status = outcome.message, ok = false)
                     notice = outcome.message
                     DebugLog.w(
                         DebugLog.TAG_CAMERA, "remote shutter failed",
-                        mapOf("msg" to outcome.message)
+                        mapOf(
+                            "sid" to g.diagId, "msg" to outcome.message,
+                            "shutterCapable" to g.shutterCapable, "ms" to elapsedMs
+                        )
                     )
                 }
             } catch (c: CancellationException) {
@@ -601,6 +933,14 @@ class CameraController(
             } catch (t: Throwable) {
                 lastShot = lastShot?.copy(status = "快门异常", ok = false)
                 notice = "快门异常：${t.message ?: t.javaClass.simpleName}"
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "remote shutter crashed",
+                    mapOf(
+                        "sid" to g.diagId,
+                        "err" to (t.message ?: t.javaClass.simpleName),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
             } finally {
                 shutterBusy = false
             }
@@ -611,19 +951,88 @@ class CameraController(
     suspend fun runTetherLoop(g: CameraGateway) {
         val processor = TetherProcessor(log = { line -> appendDiag(line) })
         try {
-            // 开启时先播种基线：卡上已有的对象全部记为已知，绝不把旧片当新片
-            val base = g.objectHandles()
-            processor.seedBaseline(base)
-            appendDiag("自动出片已就绪：卡上已有 ${base.size} 个对象（不计入新片）")
+            // 基线播种（审计 01 P0-2）：查询失败（null）绝不进轮询 ——
+            // 无基线轮询会把全卡旧片当新片逐轮导出。每 TETHER_POLL_MS 重试
+            // 播种，直到成功 / 断开 / 取消（LaunchedEffect 取消时 delay 抛 CE）。
+            var seedAttempt = 0
             while (true) {
-                withTimeoutOrNull(TETHER_POLL_MS) { tetherWake.receive() }
+                seedAttempt += 1
+                if (processor.seedBaseline(g.objectHandles())) break
+                // seedBaseline(null) 已通过 processor 的 log 打了 diag 行
+                notice = "基线查询失败，自动出片暂停重试（不会把旧片当新片）"
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "tether baseline failed, retrying seed",
+                    mapOf("sid" to g.diagId, "attempt" to seedAttempt, "retryMs" to TETHER_POLL_MS)
+                )
                 if (isDead(g)) {
                     notice = "相机连接已断开，自动出片已停止"
                     return
                 }
-                val fresh = processor.collectNewPhotos(g.objectHandles()) { h -> g.objectInfo(h) }
+                delay(TETHER_POLL_MS)
+                if (isDead(g)) {
+                    notice = "相机连接已断开，自动出片已停止"
+                    return
+                }
+            }
+            appendDiag("自动出片已就绪：卡上已有 ${processor.knownCount} 个对象（不计入新片）")
+            DebugLog.i(
+                DebugLog.TAG_CAMERA, "tether baseline seeded",
+                mapOf(
+                    "sid" to g.diagId,
+                    "objects" to processor.knownCount,
+                    "attempts" to seedAttempt
+                )
+            )
+            var pollFails = 0
+            while (true) {
+                // 事件唤醒（ObjectAdded）或轮询节拍，二者谁先到算谁
+                val wokeByEvent = withTimeoutOrNull(TETHER_POLL_MS) { tetherWake.receive() } != null
+                if (isDead(g)) {
+                    notice = "相机连接已断开，自动出片已停止"
+                    return
+                }
+                val handles = g.objectHandles()
+                if (handles == null) {
+                    // 轮询查询失败（P0-2）：跳过本轮、不 collect —— 拿不到
+                    // 全卡句柄时任何「新片」判定都不可信。连续失败只记
+                    // 首次与每 10 次，避免日志被同一故障刷满。
+                    pollFails += 1
+                    if (pollFails == 1 || pollFails % 10 == 0) {
+                        appendDiag("自动出片轮询查询失败（连续 $pollFails 次），跳过本轮")
+                        DebugLog.w(
+                            DebugLog.TAG_CAMERA, "tether poll handles failed, round skipped",
+                            mapOf("sid" to g.diagId, "consecutive" to pollFails)
+                        )
+                    }
+                    continue
+                }
+                if (pollFails > 0) {
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "tether poll handles recovered",
+                        mapOf("sid" to g.diagId, "afterFails" to pollFails, "objects" to handles.size)
+                    )
+                    pollFails = 0
+                }
+                val fresh = processor.collectNewPhotos(handles) { h -> g.objectInfo(h) }
+                if (fresh.isNotEmpty()) {
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "tether new photos",
+                        mapOf(
+                            "sid" to g.diagId,
+                            "trigger" to if (wokeByEvent) "event" else "poll",
+                            "fresh" to fresh.size,
+                            "objects" to handles.size
+                        )
+                    )
+                } else if (wokeByEvent) {
+                    // 事件到了却没有新片：可能是重复事件或对象还没落卡，留一行可查
+                    DebugLog.i(
+                        DebugLog.TAG_CAMERA, "tether wake, no new photos",
+                        mapOf("sid" to g.diagId, "objects" to handles.size)
+                    )
+                }
                 for (photo in fresh) {
-                    processNewPhoto(g, photo)
+                    processNewPhoto(g, processor, photo)
                     if (isDead(g)) return
                 }
             }
@@ -632,30 +1041,116 @@ class CameraController(
         } catch (t: Throwable) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "tether loop failed",
-                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
             )
             appendDiag("自动出片异常：${t.message ?: t.javaClass.simpleName}")
         }
     }
 
-    private suspend fun processNewPhoto(g: CameraGateway, photo: CameraPhoto) {
+    private suspend fun processNewPhoto(
+        g: CameraGateway,
+        processor: TetherProcessor,
+        photo: CameraPhoto
+    ) = outputMutex.withLock {
+        processNewPhotoLocked(g, processor, photo)
+    }
+
+    private suspend fun processNewPhotoLocked(
+        g: CameraGateway,
+        processor: TetherProcessor,
+        photo: CameraPhoto
+    ) {
+        val preset = currentPreset()
+        val startedMs = System.currentTimeMillis()
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "tether process start",
+            mapOf(
+                "sid" to g.diagId,
+                "handle" to photo.handle,
+                "file" to photo.filename,
+                "raw" to photo.isRaw,
+                "preset" to preset.name,
+                "autoRetouch" to settings.cameraAutoRetouch,
+                "mode" to if (settings.tetherAutoExport) "batch-export" else "pull-only"
+            )
+        )
         val base = lastShot?.takeIf { it.ok == null } ?: LastShot(photo.filename, "处理中…")
-        lastShot = base.copy(title = base.title.ifBlank { photo.filename }, status = "套「${currentPreset().name}」出片中…")
+        lastShot = base.copy(title = base.title.ifBlank { photo.filename }, status = "套「${preset.name}」出片中…")
         if (settings.tetherAutoExport) {
-            val summary = g.batch(listOf(photo), currentPreset(), longEdge, {}, { false })
+            val summary = g.batch(
+                photos = listOf(photo),
+                preset = preset,
+                longEdge = longEdge,
+                autoRetouch = settings.cameraAutoRetouch,
+                onProgress = {},
+                isCancelled = { false }
+            )
             val item = summary.items.firstOrNull()
             if (item != null && item.ok) {
+                processor.markDone(photo.handle)
                 exportedHandles = exportedHandles + photo.handle
-                lastShot = lastShot?.copy(status = "已导出到相册 ✓", ok = true)
+                val statusSuffix = if (item.status.isNotEmpty()) " · ${item.status}" else ""
+                lastShot = lastShot?.copy(status = "已导出到相册 ✓$statusSuffix", ok = true)
+                appendDiag("${photo.filename} → 已导出$statusSuffix")
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "tether process done",
+                    mapOf(
+                        "sid" to g.diagId, "handle" to photo.handle, "file" to photo.filename,
+                        "preset" to preset.name, "ok" to true,
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
             } else {
-                lastShot = lastShot?.copy(status = "出片失败：${item?.message ?: "无结果"}", ok = false)
+                val reason = item?.message ?: "无结果"
+                // 审计 01 P1-2：可重试失败（拉取/导出）交还句柄下一轮重拉，
+                // 上限与坏对象记账在 TetherProcessor 内；确定性失败保持记账，
+                // 不反复下载整张。releaseForRetry 自带诊断行。
+                val retryable = item?.retryable == true
+                if (retryable) {
+                    processor.releaseForRetry(photo.handle)
+                } else {
+                    processor.markDone(photo.handle)
+                }
+                val retrySuffix = if (retryable) "（将自动重试）" else ""
+                lastShot = lastShot?.copy(status = "出片失败：$reason$retrySuffix", ok = false)
+                appendDiag("${photo.filename} → 出片失败：$reason$retrySuffix")
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "tether batch failed",
+                    mapOf(
+                        "sid" to g.diagId, "handle" to photo.handle, "file" to photo.filename,
+                        "preset" to preset.name, "reason" to reason,
+                        "retryable" to retryable,
+                        "failCount" to processor.failCount(photo.handle),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
             }
         } else {
             val file = g.pull(photo)
-            lastShot = if (file != null) {
-                lastShot?.copy(status = "已下载到缓存（设置里关闭了自动导出）", ok = true)
+            if (file != null) {
+                processor.markDone(photo.handle)
+                lastShot = lastShot?.copy(status = "已下载到缓存（设置里关闭了自动导出）", ok = true)
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "tether process done",
+                    mapOf(
+                        "sid" to g.diagId, "handle" to photo.handle, "file" to photo.filename,
+                        "preset" to preset.name, "ok" to true, "bytes" to file.length(),
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
             } else {
-                lastShot?.copy(status = "下载失败", ok = false)
+                // 只下载模式的拉取失败同样交还重试（审计 01 P1-2）
+                processor.releaseForRetry(photo.handle)
+                lastShot = lastShot?.copy(status = "下载失败（将自动重试）", ok = false)
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "tether pull failed",
+                    mapOf(
+                        "sid" to g.diagId, "handle" to photo.handle, "file" to photo.filename,
+                        "preset" to preset.name,
+                        "reason" to "pull 返回 null（细节见 single pull 日志行）",
+                        "ms" to (System.currentTimeMillis() - startedMs)
+                    )
+                )
             }
         }
         // 新片插到列表最前（就地插入，不为一张新片重读整张卡）
@@ -709,7 +1204,8 @@ class CameraController(
         progressText = "正在拉取 ${photo.filename}…"
         scope.launch {
             try {
-                val file = g.pull(photo)
+                // 与批量/系留出片互斥（审计 01 P1-4）
+                val file = outputMutex.withLock { g.pull(photo) }
                 if (file == null) {
                     notice = "拉取失败：${photo.filename}（详见诊断）"
                 } else {
@@ -721,7 +1217,7 @@ class CameraController(
                 notice = "拉取异常：${t.message ?: t.javaClass.simpleName}"
                 DebugLog.w(
                     DebugLog.TAG_CAMERA, "import to editor failed",
-                    mapOf("file" to photo.filename, "err" to (t.message ?: t.javaClass.simpleName))
+                    mapOf("sid" to g.diagId, "file" to photo.filename, "err" to (t.message ?: t.javaClass.simpleName))
                 )
             } finally {
                 busy = false
@@ -740,19 +1236,28 @@ class CameraController(
         batchCancel.set(false)
         scope.launch {
             try {
-                val summary = g.batch(
-                    chosen, currentPreset(), longEdge,
-                    // 进度从后台线程回调：转回主线程再写快照
-                    { p -> scope.launch { progressText = p.text() } },
-                    { batchCancel.get() }
-                )
+                // 与系留自动出片互斥（审计 01 P1-4）：自动出片进行中时排队等待，
+                // 界面明说在等什么，而不是两条链路抢同一条 USB 会话。
+                if (outputMutex.isLocked) progressText = "等待自动出片完成…"
+                val summary = outputMutex.withLock {
+                    g.batch(
+                        photos = chosen,
+                        preset = currentPreset(),
+                        longEdge = longEdge,
+                        autoRetouch = settings.cameraAutoRetouch,
+                        // 进度从后台线程回调：转回主线程再写快照
+                        onProgress = { p -> scope.launch { progressText = p.text() } },
+                        isCancelled = { batchCancel.get() }
+                    )
+                }
                 val byName = chosen.associateBy { CameraBatch.targetName(it) }
                 for (item in summary.items) {
-                    val photo = byName[item.filename] ?: continue
-                    // 拉取阶段就失败的不算「已出片」
-                    if (item.ok) exportedHandles = exportedHandles + photo.handle
+                    // 优先按句柄对齐（同名照片不再串账），文件名只作兜底
+                    val handle = if (item.handle != 0) item.handle else byName[item.filename]?.handle
+                    if (item.ok && handle != null) exportedHandles = exportedHandles + handle
                 }
-                appendDiag("批量完成：成功 ${summary.okCount} / ${summary.items.size} 张")
+                // 每张的精修状态（已精修/仅调色+原因）进诊断行，不静默降级
+                summary.summaryLines().forEach { appendDiag(it) }
                 notice = if (summary.cancelled) {
                     "批量已取消：成功 ${summary.okCount} / ${summary.items.size} 张"
                 } else {
@@ -761,6 +1266,7 @@ class CameraController(
                 DebugLog.i(
                     DebugLog.TAG_CAMERA, "batch done",
                     mapOf(
+                        "sid" to g.diagId,
                         "ok" to summary.okCount, "total" to summary.items.size,
                         "cancelled" to summary.cancelled, "ms" to summary.elapsedMs
                     )
@@ -771,7 +1277,7 @@ class CameraController(
                 notice = "批量异常中断：${t.message ?: t.javaClass.simpleName}"
                 DebugLog.e(
                     DebugLog.TAG_CAMERA, "batch crashed",
-                    mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                    mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
                 )
             } finally {
                 progressText = null
@@ -789,9 +1295,18 @@ class CameraController(
     }
 
     private companion object {
-        /** 取景就绪等待：50 × 100ms = 5s。 */
+        /** 取景就绪等待：50 × 100ms = 5s（超时后试拉帧，仍失败慢速重试，审计 01 P0-3）。 */
         const val READY_POLLS = 50
         const val READY_POLL_MS = 100L
+
+        /** D221 超时后的试拉帧次数（拿到 JPEG 即进取景）。 */
+        const val TRIAL_FRAME_TRIES = 3
+
+        /** 取景入口失败后的慢速重试间隔（不再终局 Unavailable）。 */
+        const val LIVE_RETRY_MS = 5_000L
+
+        /** 取景帧周期汇总日志的窗口（禁止逐帧打日志）。 */
+        const val LIVE_STATS_MS = 5_000L
 
         /** 两帧之间的让步：机身决定出帧节奏，这里只保证循环可被及时取消。 */
         const val FRAME_GAP_MS = 12L

@@ -71,6 +71,8 @@ private const val KEY_LARGE_TEXT = "large_text"
 private const val KEY_CAMERA_AUTO_OPEN = "camera_auto_open"
 private const val KEY_TETHER_AUTO_EXPORT = "tether_auto_export"
 private const val KEY_CAMERA_PRESET = "camera_default_preset"
+private const val KEY_CAMERA_HOST_PRIORITY = "camera_host_priority"
+private const val KEY_CAMERA_AUTO_RETOUCH = "camera_auto_retouch"
 
 /** 版本戳存放的键。它自己不需要迁移，也不对应任何设置项。 */
 private const val KEY_SETTINGS_VERSION = "settings_version"
@@ -307,6 +309,39 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
             prefs.edit().putString(KEY_CAMERA_PRESET, value).apply()
         }
 
+    /**
+     * 连接时写主机优先（0x9205 写 0xD25A=1）。**默认关**（审计01 P0-1）。
+     *
+     * 这条写指令在个别机型上可能把机身 Bulk OUT 卡死在 USB 层、只能断电重启，
+     * 且它对取景是否必需未经真机验证 —— 所以默认走只读链路；只有真机验证时
+     * 单独打开它观察。由相机页连接时传给 `CameraSession.open(writeHostPriority=…)`。
+     */
+    private var cameraHostPriorityState by mutableStateOf(
+        prefs.getBoolean(KEY_CAMERA_HOST_PRIORITY, false)
+    )
+    var cameraHostPriority: Boolean
+        get() = cameraHostPriorityState
+        set(value) {
+            cameraHostPriorityState = value
+            prefs.edit().putBoolean(KEY_CAMERA_HOST_PRIORITY, value).apply()
+        }
+
+    /**
+     * 相机自动出片的 AI 精修总开关（批次B）。**默认开、保守强度**：
+     * 磨皮封顶 0.35（多人 0.20）、液化恒关、无人脸/模型不可用时只调色并标注。
+     * 关闭 = 自动出片只套预设调色+追色。由相机页传给 `CameraGateway.batch`，
+     * AppSettings 是唯一状态源。新增键无需迁移（读不到走默认值）。
+     */
+    private var cameraAutoRetouchState by mutableStateOf(
+        prefs.getBoolean(KEY_CAMERA_AUTO_RETOUCH, true)
+    )
+    var cameraAutoRetouch: Boolean
+        get() = cameraAutoRetouchState
+        set(value) {
+            cameraAutoRetouchState = value
+            prefs.edit().putBoolean(KEY_CAMERA_AUTO_RETOUCH, value).apply()
+        }
+
     /** 自动蒙版（AI 皮肤识别）默认开关。编辑页里的开关与它是**同一个状态**。 */
     private var autoMaskState by mutableStateOf(prefs.getBoolean(KEY_AUTO_MASK, true))
     var autoMask: Boolean
@@ -331,7 +366,9 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         lowTransparency = false
         largeText = false
         cameraAutoOpen = false
+        cameraHostPriority = false
         tetherAutoExport = true
+        cameraAutoRetouch = true
         cameraDefaultPresetId = "portra"
         exportFormat = ExportFormat.JPEG
         jpegQuality = JpegQuality.Standard

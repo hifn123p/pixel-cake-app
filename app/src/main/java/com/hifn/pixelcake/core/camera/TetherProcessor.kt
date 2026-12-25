@@ -11,6 +11,7 @@ import com.hifn.pixelcake.camera.PtpObjectInfo
  * 「哪些对象是新的、哪些该记账跳过」的决策，
  * 让 K1/K2/K3 三条判据各自有一条**会红的 JVM 回归测试**（假设备：句柄与对象信息全用假数据）：
  * - **K2 基线播种**：开系留时卡上已有的对象全部记为已知，绝不把旧片当新片处理；
+ *   基线查询失败（null）与空卡严格区分（审计 01 P0-2），失败不记账、调用方不进轮询；
  * - **K3 坏对象记账**：读不到 Info / 非照片的对象**先记账再跳过** —— 否则它会永远
  *   占住每轮 [maxPerRound] 的名额，新片排在后面永远进不来；
  * - **K1 路由契约**：交给处理回调的 [CameraPhoto] 携带 `isRaw` 标记（ARW → LibRaw
@@ -34,10 +35,21 @@ class TetherProcessor(
 
     /**
      * K2：开系留先播种基线 —— 卡上已有的对象全部记为已知。
-     * 失败（PTP 失步/拔线）时调用方**不得进入轮询**：无基线的轮询会把全卡当新片。
+     *
+     * [handles] 为 **null = 基线查询失败**（审计 01 P0-2）：不记账、返回 false，
+     * 调用方**不得进入轮询**，应提示并重试播种 —— 无基线的轮询会把全卡旧片
+     * 当新片逐轮导出。空列表是合法基线（卡上确实无对象），记账后返回 true，
+     * 之后出现的新片正常交付。
+     *
+     * @return true = 基线已播种，可以进入轮询；false = 查询失败，未记任何账。
      */
-    fun seedBaseline(handles: Collection<Int>) {
+    fun seedBaseline(handles: List<Int>?): Boolean {
+        if (handles == null) {
+            log("基线查询失败，未播种：自动出片暂停重试（不会把旧片当新片）")
+            return false
+        }
         known.addAll(handles)
+        return true
     }
 
     /**
@@ -60,6 +72,19 @@ class TetherProcessor(
             log("对象 #$handle 传输失败，将在下轮重试（$n/$MAX_RETRY_PER_PHOTO）")
         }
     }
+
+    /**
+     * 处理成功后清掉失败计数（批次B，审计 01 P1-2 接线）：
+     * 句柄保持记账（不会重复交付），但此前抖动攒下的失败次数归零 ——
+     * 否则同一句柄在后续会话/重连里会带着旧账，一次失败就触顶停止重试。
+     */
+    fun markDone(handle: Int) {
+        known.add(handle)
+        failCounts.remove(handle)
+    }
+
+    /** 某句柄当前已失败次数（诊断/单测用）。 */
+    fun failCount(handle: Int): Int = failCounts[handle] ?: 0
 
     /**
      * 一轮轮询：返回本轮要处理的**新照片**（已按 [CameraPhotoFilter.isPhoto] 过滤）。

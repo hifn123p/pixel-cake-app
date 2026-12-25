@@ -47,7 +47,16 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
 
     override val label: String = "演示相机"
 
+    override val diagId: String = "sim"
+
     override val remoteReady: Boolean = true
+
+    // 演示机身三能力全开（审计 01 P0-3 的门控在演示模式下不挡任何入口）
+    override val stateCapable: Boolean = true
+
+    override val liveCapable: Boolean = true
+
+    override val shutterCapable: Boolean = true
 
     override val remoteUnavailableReason: String? = null
 
@@ -104,6 +113,7 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
 
     override suspend fun photos(): List<CameraPhoto> = extraPhotos + cardPhotos
 
+    /** 演示模式查询永不失败：返回正常列表（非 null，见接口 P0-2 约定）。 */
     override suspend fun objectHandles(): List<Int> = (extraPhotos + cardPhotos).map { it.handle }
 
     override suspend fun objectInfo(handle: Int): PtpObjectInfo? =
@@ -138,6 +148,7 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
         photos: List<CameraPhoto>,
         preset: Preset,
         longEdge: Int,
+        autoRetouch: Boolean,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
     ): CameraBatch.Summary {
@@ -152,7 +163,13 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
             val name = CameraBatch.targetName(photo)
             onProgress(CameraBatch.Progress(index + 1, photos.size, name, "套「${preset.name}」（演示）"))
             delay(220)
-            items.add(CameraBatch.ItemResult(name, true, null, "演示模式：未写入相册", 0L))
+            items.add(
+                CameraBatch.ItemResult(
+                    name, true, null, "演示模式：未写入相册", 0L,
+                    handle = photo.handle,
+                    status = if (autoRetouch) "已精修（演示）" else "仅调色（自动精修已关闭）"
+                )
+            )
         }
         return CameraBatch.Summary(items, cancelled, System.currentTimeMillis() - started)
     }

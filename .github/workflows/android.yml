@@ -71,7 +71,7 @@ jobs:
           path: assemble-debug.log
 
       - name: Commit failure log (git 是唯一匿名可读通道；-f 顶掉 gitignore)
-        if: failure()
+        if: failure() && github.ref == 'refs/heads/main'
         run: |
           git config user.name "ci-log-bot"
           git config user.email "ci-log-bot@users.noreply.github.com"
@@ -93,7 +93,7 @@ jobs:
           path: unit-tests.log
 
       - name: Commit unit test failure log (-f 顶掉 gitignore)
-        if: failure()
+        if: failure() && github.ref == 'refs/heads/main'
         run: |
           git config user.name "ci-log-bot"
           git config user.email "ci-log-bot@users.noreply.github.com"
@@ -193,7 +193,7 @@ jobs:
           path: lint-debug.log
 
       - name: Commit lint failure log (-f 顶掉 gitignore)
-        if: failure()
+        if: failure() && github.ref == 'refs/heads/main'
         run: |
           git config user.name "ci-log-bot"
           git config user.email "ci-log-bot@users.noreply.github.com"
