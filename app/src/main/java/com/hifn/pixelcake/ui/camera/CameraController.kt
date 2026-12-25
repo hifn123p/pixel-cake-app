@@ -719,7 +719,7 @@ class CameraController(
             }
             DebugLog.i(
                 DebugLog.TAG_CAMERA, "live loop entered",
-                mapOf("sid" to g.diagId, "entry" to entry?.name, "attempts" to attempt)
+                mapOf("sid" to g.diagId, "entry" to (entry?.name ?: "?"), "attempts" to attempt)
             )
             var lastJpeg: ByteArray? = null
             var windowStart = System.currentTimeMillis()
