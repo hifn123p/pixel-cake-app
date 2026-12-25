@@ -276,6 +276,31 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew --no-build-cache assembleRelease --stacktrace
 
+      # 审计02 P0-1 第二道防线：断言 release APK 不是 Android Debug 密钥签的。
+      # 与 build job 的 Print debug APK signer 不同 —— 这里在 release job 里，
+      # 缺 apksigner/APK 或证书命中 Android Debug 一律失败，不跳过、不降级为提示。
+      - name: Verify release APK signer (must not be Android Debug)
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)
+          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)
+          if [ -z "$BT" ] || [ ! -x "$BT/apksigner" ] || [ -z "$APK" ]; then
+            echo "::error::release 签名校验无法执行：apksigner 或 release APK 缺失（BT='$BT' APK='$APK'）"
+            exit 1
+          fi
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/release-certs.txt
+          {
+            echo "### release APK 签名证书"
+            echo '```'
+            cat /tmp/release-certs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -qi "Android Debug" /tmp/release-certs.txt; then
+            echo "::error::release APK 由 Android Debug 密钥签名，拒绝继续（检查 Secrets/KEYSTORE_PATH 与签名闸门）"
+            exit 1
+          fi
+          echo "release APK 签名校验通过：证书非 Android Debug"
+
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
