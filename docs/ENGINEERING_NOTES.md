@@ -13,12 +13,12 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 > 换机器 / 换 IDE 之后那份记忆会断档，于是把**跨会话持久有效**的部分提炼到这里，随仓库一起走。
 >
 > 阅读顺序建议：**§1 先看**（它决定了「改完谁来编译」这个根本前提），然后按需要跳到 §2~§5；
-> §7 起是按版本追加的审查 / 落地台账。
+> §7 是已归档的逐批审查台账（只留取回方式）；当前新增的是 §31 相机直连。
 > **本文每一条都是被一次真机 bug 或一轮返工逼出来的**，不是风格偏好 —— 看到「⚠️」请当作硬约束。
 >
 > 相关文档：[`DEV_PLAN.md`](DEV_PLAN.md)（计划）、[`UI_DESIGN.md`](UI_DESIGN.md)（界面规范：Token / §8 决策点 / §10 已知偏离）、
 > [`TONING_DESIGN.md`](TONING_DESIGN.md)、[`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md)、
-> [`Github_CI.md`](Github_CI.md)（**v0.7.0 发版 CI 报告，历史快照**）。
+> [`Github_CI.md`](Github_CI.md)（**CI 现状与判据**）。
 > ⚠️ 阶段设计存档 `PHASE_DESIGN_HISTORY.md` **不在 `docs/`**：已按文档政策移入本地
 > `docs/archive/`（不入库，见其 `README.md`）；代码 KDoc 里的 `F01~F24` / `R01~R10` / `D01~D10`
 > 编号仍按原文引用，溯源一律去 `docs/archive/`。此处不再放相对链接（它会指向已删文件）。
@@ -29,26 +29,14 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 |---|---|
 | [§1](#1-仓库与工具链决定了一切前提) | 仓库与工具链（决定了一切前提） |
 | [§2](#2-compose-布局硬约束) | Compose 布局硬约束 |
-| [§3](#3-渲染与并发纪律) | 渲染与并发纪律 |
+| [§3](#3-渲染与并发纪律) | 渲染与并发纪律（含 §3.9 USB 传输） |
 | [§4](#4-设置模型与依赖) | 设置、模型与依赖 |
 | [§5](#5-构建ci-与发版) | 构建、CI 与发版 |
 | [§6](#6-排障姿态三句话) | 排障姿态（三句话） |
-| [§7](#7-全量代码审查2026-10-07的产物与新纪律) | 全量代码审查（2026-10-07）的产物与新纪律 |
-| [§8](#8-第二轮全量审查2026-10-25的产物与新纪律) | 第二轮全量审查（2026-10-25）的产物与新纪律 |
-| §9 | UI 3.0 改版审计（2026-11-01）：规范真值、三次核对、26/48dp 热区冲突 |
-| §10 | 分割对比（2026-11-01） |
-| §11 | 曲线本体（2026-11-01） |
-| §12 | 自适应亮档 + 导出回执 + 历史丝带（2026-11-01） |
-| §13 | 外部审计整改批次（v0.6.4） |
-| §14 | 审计剩余项清账批次（v0.6.5） |
-| §15 | 用户预设库（v0.6.6） |
-| §16 | 导航层 / 模型中心 / 预设分享（v0.7.0） |
-| §17 | Q5 手动旋转 + v0.7.x CI 排红 + 当前发版状态（v0.7.1） |
-| §18 | UI↔接线全量审计批次（v0.7.1 追加轮）：曲线拖动 P1、旋转代次、四类接线缺陷与四条新纪律 |
+| §7 | 历史审查与批次台账（**已归档**，说明与取回方式） |
+| §31 | **相机直连**：全屏取景页 + Sony 远程扩展（v0.9.7，已合入 main，真机待验） |
 
-> §9~§17 为按版本逐节追加，目录不生成锚点；用 `## §N` 全文搜索定位，避免中文锚点失效成为死链。
-
----
+> §N 用 `## §N` 全文搜索定位（目录不生成中文锚点，避免死链）。
 
 ## §1 仓库与工具链（决定了一切前提）
 
@@ -76,10 +64,10 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 
 ### 1.3 本地静态检查（唯一可用的两道闸门）
 
-> **订正（2026-11-14）**：①② 是脚本**最初**的两道检查；后来 §14.2 又加了
+> **订正（2026-11-14）**：①② 是脚本**最初**的两道检查；后来又加了
 > `catch(Throwable)` 的 `CancellationException` 处理闸门，脚本另有反向引用检查
 > （`check_used_classes`，当前只报告、不计入退出码）。标题保留「两道」是为不破坏锚点，
-> 实际请以 §7.1 的 `--selftest` 输出与脚本 `main()` 为准。
+> 实际以 `.workbuddy/tools/kotlin_gates.py --selftest` 的输出与脚本 `main()` 为准。
 > ⚠️ 该脚本在 `.workbuddy/tools/` 下，**未入库、CI 也不调用它**；
 > 它只能证明语法树闭合与符号大致对得上，**证明不了名字解析**（`README.md` 已同步）。
 
@@ -95,26 +83,17 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 - ⚠️ **中文注释会干扰「逐行」计数**：PowerShell 的 `Get-Content` 会合并含中文注释的行。
   任何逐行源码统计在中文文件上不可信，**改用 Python 按 UTF-8 读**。
 
-### 1.4 用户会在 **git worktree** 里干活
+### 1.4 用户可能在 **git worktree** 里干活（2026-12-13 起仅主树）
 
-```
-D:/AI_Project                                              main
-D:/AI_Project.worktrees/project-analysis-and-improvement   agents/project-analysis-and-improvement
-```
-
-- 两个工作树**共用同一个 git 仓库**。
+- 本机 `git worktree list` 目前只有 `D:/AI_Project`（main）。历史上用过独立 worktree 跑审计分支，
+  2026-12-13 已删（`agents/project-analysis-and-improvement` / `backup/audit-local` 均已清理）。
 - ⚠️ **用户说「我改了 X」而主树 `git status` 干净时，先去 `git worktree list` 找**，
   不要急着下结论「仓库里找不到」。（曾据此误判过一次。）
-- 类名 → 路径的两个易错点：`CameraPanel.kt` 在 **`ui/home/`**，不在 `ui/editor/`；
-  `EditorToolbar` / `ParamPanel` / `ExportSheet` 才在 `ui/editor/`。
-- **合并回 `main` 的流程（v0.4.6 实证）**：
-  1. 在 worktree 内 `git add -A` + `commit`，把该分支的改动落成提交；
-  2. 回到 `main` 工作副本：`git merge --no-ff agents/<branch>`；
-  3. 抬版本号提交 → `push origin main` 跑绿 → 打 tag 发布（见 §5.4）；
-  4. ⚠️ **合并前必跑 §1.6 静态闸门**，尤其注意**跨分支引入的局部变量前向引用**
-     （v0.4.6 首轮红的真因就是它）。
-- ⚠️ **判断 worktree 那侧是否收工：看「代码文件」的 mtime（静默 ≥5min），别看「记忆文件」mtime** ——
-  对方常先改完代码、**最后**才写日志。且其约定是「只改代码 + 写『未提交，等你 push』，commit/push 由本侧做」。
+- 类名 → 路径的易错点：旧 `ui/home/CameraPanel.kt` 已在 v0.9.7 被 `ui/camera/` 全屏取景页替换；
+  `EditorToolbar` / `ParamPanel` / `ExportSheet` 在 `ui/editor/`。
+- **合并回 `main` 的流程**：分支内 commit → 回 main `git merge --no-ff <branch>` →
+  push 跑绿（§5.4）→ 需要发版才抬版本号打 tag。⚠️ 合并前必跑 §1.6 静态闸门，
+  尤其注意跨分支引入的局部变量前向引用（v0.4.6 首轮红的真因）。
 
 ### 1.5 工具与文件操作的坑
 
@@ -217,7 +196,7 @@ D:/AI_Project.worktrees/project-analysis-and-improvement   agents/project-analys
   ⚠️ **2026-10-25（UI 3.0）订正**：这一条原来写死了数值（chip 14dp / card 22dp / shell 40dp），
   而 UI 3.0 的圆角标尺是 **chip 12 / deck 20 / sheet 28 / pill 99**
   （`docs/UI3.0.html`），代码已按新标尺改过 —— 所以这里**不再写死数值**，
-  一律以 `docs/UI3.0.html` + `ui/theme/Radius.kt` 的实际定义为准（详见 §9.1）。
+  一律以 `docs/UI3.1.html`（当前界面真值）+ `ui/theme/Radius.kt` 的实际定义为准。
 - **顶栏 / 工具条高度绑 `Spacing.controlHeight`（当前 48dp）**，不要写死 `44.dp` / `56.dp`。
   ⚠️ UI 3.0 的编辑器 Rail 例外：它是**悬浮胶囊**，高度是规范标注的 58dp（`RAIL_HEIGHT`），
   不绑 `controlHeight`；但仍要满足「内容高度 ≤ 容器高度」与大字号不裁切（见 §9.2 / §9.4）。
@@ -576,8 +555,8 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 
 针对「真机一直连不上」与「连上之后看不到任何照片」两个问题，相机直连从底部 Sheet
 重做成**全屏取景页**，并在标准 PTP 之上接入 Sony 的远程扩展（取景画面 / 遥控快门）。
-代码在分支 `camera-liveview`（`ad8447d`..`2944c83`，未合入 main）；
-走查证据在 `emulator-audit`（run `48927135536` / `48947096076`，均全绿）。
+代码已合入 main（`be17bdc` 合并、`3db4407` 补齐走查修复；原分支已删）；
+走查证据在第 15 轮 run `49077247916`（零失败断言）；走查分支已删，证据以 CI 工件保存。
 ⚠ **真机 USB 链路未验证** —— CI 与模拟器上不存在 USB 相机，下面标「真机」的几条只有实现、没有实证。
 
 ### 31.1 分层

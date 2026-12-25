@@ -14,9 +14,16 @@
 | 已发布版本 | **`v0.9.6`**（`versionCode 34`，tag @ `ba7f901`） |
 | 发版 run | main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮 |
 | 单测 | 383 个 `@Test`（v0.9.6 时点）；当前工作树 404 个（含相机 60 个） |
-| 在途工作 | 相机直连全屏取景页（`camera-liveview`），走查分支 `emulator-audit` 多轮全绿，**未发版** |
+| main 现状 | 已合入相机全屏取景页 + 文档优化 + 走查断言修复（`be17bdc` / `3db4407`），**CI 全绿**；未发版（`build.gradle.kts` 仍 0.9.6） |
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
+
+### 1.1 最近一次验证
+
+| 轮次 | run | 结论 |
+|---|---|---|
+| main 合并后 CI | `49084168607`（`3db4407`） | **全绿**：Lint / Build（`assembleDebug` + `testDebugUnitTest`）通过，release/publish 按设计跳过 |
+| 模拟器走查收敛 | `49077247916`（`4e21363`，走查分支） | **零失败断言**（137 行日志无 `False` / `NOT FOUND`）；相机段 10 条 + 编辑器段全部转绿 |
 
 ---
 
@@ -25,13 +32,13 @@
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
 | `android.yml` | push `main` / `v*` tag / 指向 main 的 PR / 手动 | 5 job：`build`（assembleDebug + 单测）→ `lint` → `check-signing` → `release`（签名包）→ `publish`（仅 tag，发 GitHub Release） |
-| `emulator-audit.yml` | push `emulator-audit` | 构建 → 启 API 36 模拟器 → `scripts/emulator_audit_drive.py` 全链路走查 → 截图 / dump / logcat 提交回分支，并上传 `pixelcake-debug-<sha>` 工件（真机验证用） |
+| `emulator-audit.yml` | 手动 `workflow_dispatch`（或 push 一个 `emulator-audit` 分支） | 构建 → 启 API 36 模拟器 → `scripts/emulator_audit_drive.py` 全链路走查 → 截图 / dump / logcat 提交回分支，并上传 `pixelcake-debug-<sha>` 工件（真机验证用） |
 
-**走查分支的纪律**：`emulator-audit` 只存放「代码 + 走查证据」，**不发布**。证据由 CI 机器人以
+**走查分支的纪律**：走查跑在 `emulator-audit` 分支上（用完可删），只存放「代码 + 走查证据」、**不发布**。证据由 CI 机器人以
 `ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支。
 
 > ?? 拿真机调试包**不要**手动触发 `android.yml`：它的失败分支写死 `git push origin HEAD:main`，
-> 在非 main 分支上触发、一旦失败会把日志提交推上 main。用 `emulator-audit` 的 debug 工件。
+> 在非 main 分支上触发、一旦失败会把日志提交推上 main。要真机调试包就用 `emulator-audit.yml` 的 debug 工件。
 
 ---
 
@@ -75,8 +82,8 @@
 判据见 `ENGINEERING_NOTES.md` §5.7（「真编译错 vs infra 抖动」、`Unresolved reference` 的连带误导、
 前向引用的两种报错、新文件首轮必红的规律）。这里只留一句：
 
-**只信 job 级结论 + 新鲜日志。** 树里的 `assemble-debug.log` / `lint-debug.log` 是**历史证据**，
-后续 run 不会更新它们 —— 拿旧日志对行号必然得出与当代码不符的结论。
+**只信 job 级结论 + 新鲜日志。** 根目录的 `assemble-debug.log` / `lint-debug.log` / `unit-tests.log` 等是
+CI 失败时用 `git add -f` 提交的**历史证据**（已在 `.gitignore`，2026-12-13 从树里清掉），后续 run 不会更新它们 —— 拿旧日志对行号必然得出与当代码不符的结论。
 
 ---
 

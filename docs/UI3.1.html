@@ -349,7 +349,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
         <td>旧审计（<code>UI_AUDIT_REPORT.md</code> P1-7）说 <code>ChipSelector</code> 用裸 <code>Row</code>；<strong>复核后已是 <code>FlowRow</code></strong>，此条不成立。</td>
         <td>无需改动 —— 记在这里只为避免下一轮重复排查。</td></tr>
       <tr><td><b>浮层</b></td><td>相机直连面板内容不可滚动，照片一多就够不到批量按钮<span class="tag p0">P0</span></td>
-        <td><code>CameraPanel</code> 逐行渲染全部照片。</td>
+        <td><code>CameraPanel</code> 逐行渲染全部照片（v0.9.7 已改全屏取景页，见 §05）。</td>
         <td>照片列表改 <code>LazyColumn</code>；顶部提示收成一行警示条。</td></tr>
       <tr><td><b>浮层</b></td><td>导出 Sheet 两组 chip 各带一段说明，主按钮随内容上下漂<span class="tag p2">P2</span></td>
         <td>说明文案与 chip 交替排列，按钮在流末尾。</td>
@@ -822,29 +822,34 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
         <ul><li>状态值用语义色（绿 = 已加载），不再靠读文字判断</li><li>长说明压成一行脚注</li><li>「规划中」卡改虚线描边，一眼分清「现在有」与「以后有」</li></ul></div>
     </div>
 
-    <!-- 相机直连 -->
+    <!-- 相机直连（v0.9.7 起为全屏路由 AppScreen.Camera，不再是底部 Sheet） -->
     <div class="shot">
       <div class="phone"><div class="scr">
         <div class="sb"><span>9:41</span><span>●●●</span></div>
         <div class="ph ph-flat" style="opacity:.25;"></div>
         <div class="sheet" style="height:600px;">
           <div class="dh"></div>
-          <h4>相机直连</h4>
-          <div class="sub">Sony A7C2 · 已连接 · 剩余电量 78%</div>
+          <h4>相机直连 · 全屏取景页</h4>
+          <div class="sub">相机直连（v0.9.7）：由 AppRoot 画在 2-Tab 外壳之上的全屏路由，盖住底部 Tab 条</div>
           <div class="warnbar" style="margin-top:10px;"><svg class="ic" style="width:14px;height:14px;flex:none"><use href="#a-warn"/></svg>
-            <span>关闭面板会断开连接；批量进行中面板锁定</span></div>
-          <div class="mrow"><span class="k">机身照片</span><span class="v mono">24 张</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-portrait"></div></div><span class="nm">DSC04812.ARW</span><span class="meta mono">61 MB</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-flat"></div></div><span class="nm">DSC04813.ARW</span><span class="meta mono">58 MB</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-portrait hue1"></div></div><span class="nm">DSC04814.ARW</span><span class="meta mono">63 MB</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">DSC04815.ARW</span><span class="meta mono">60 MB</span></div>
+            <span>连接页：按顺序检查「PC Remote / 数据线 OTG / USB 授权」→「重新检测」</span></div>
+          <div class="mrow"><span class="k">会话页（已连接）</span><span class="v mono">演示相机 · 取景中</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-portrait"></div></div><span class="nm">取景画面</span><span class="meta mono">LIVE · 10 fps</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat"></div></div><span class="nm">电量 / 曝光读数</span><span class="meta mono">78% · 1/125s</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-portrait hue1"></div></div><span class="nm">遥控快门</span><span class="meta mono">64dp 圆钮</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">机身照片缩略图栏</span><span class="meta mono">最左 = 新片</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">出片预设 / 自动出片</span><span class="meta mono">吸底操作条</span></div>
           <div class="deck-fade" style="height:40px;"></div>
-          <div class="btn pri" style="margin-top:10px;">批量导入并套用预设</div>
+          <div class="btn pri" style="margin-top:10px;">导入精修 / 批量出片</div>
         </div>
         <div class="hi"></div>
       </div></div>
-      <div class="cap"><b><i>改后</i>相机直连</b>
-        <ul><li>照片列表改 <code>LazyColumn</code>，24 张也能滚到底部按钮（现状十几张就够不到）</li><li>顶部提示收成一行警示条</li><li>设备状态（型号 / 电量）上移到副标题，不占一行</li><li>主按钮吸底</li></ul></div>
+      <div class="cap"><b><i>现状</i>相机直连（v0.9.7 已改全屏取景页）</b>
+        <ul><li>从底部 Sheet 改为<strong>全屏路由</strong> <code>AppScreen.Camera</code>：盖住 Tab 条、够到屏幕底边</li>
+        <li>连接页：三步排查（PC Remote / OTG / USB 授权）+ 重新检测 + 可展开的连接诊断</li>
+        <li>会话页：取景画面（LIVE / fps / 电量 / 曝光）+ 遥控快门 + 机身照片缩略图栏（新片滚到最左）+ 预设 + 自动出片 + 吸底操作条</li>
+        <li>拔线即关会话回连接页；已授权机身开页即连；动线 `工作台 → 相机 → 编辑器` 返回仍回相机页</li>
+        <li>⚠️ 真机 USB 链路尚未验证——模拟器走「演示模式」，详见 <code>ENGINEERING_NOTES.md</code> §31</li></ul></div>
     </div>
 
   </div>
@@ -865,7 +870,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
       <tr><td>6</td><td><code>ui/components/ParamSlider.kt</code></td><td>步进钮视觉 28dp / 热区 48dp，贴轨道两端 4dp；禁用态统一。</td><td>滑块行高变化会改 Deck 内容实高 ⇒ 与第 4 条一起算</td></tr>
       <tr><td>7</td><td><code>ui/editor/Rail.kt</code></td><td>未选中标签色 <code>outline</code> → <code>onSurfaceVariant</code>。</td><td>低</td></tr>
       <tr><td>8</td><td><code>ui/settings/SettingsScreen.kt</code></td><td>组标题只留名词；行副标题压缩；删实现注脚；<code>ChipSelector</code> → <code>FlowRow</code>；开关行 48dp。</td><td>低（纯文案与排版）</td></tr>
-      <tr><td>9</td><td><code>ui/home/CameraPanel.kt</code> / <code>CameraSheet.kt</code></td><td>照片列表改 <code>LazyColumn</code>；顶部提示改一行警示条；主按钮吸底。</td><td>⚠ <code>LazyColumn</code> 不能套在 <code>verticalScroll</code> 的 <code>Column</code> 里（嵌套同向滚动会崩）</td></tr>
+      <tr><td>9</td><td><code>ui/home/CameraPanel.kt</code> / <code>CameraSheet.kt</code>（v0.9.7 已删，见 <code>ui/camera/</code>）</td><td>照片列表改 <code>LazyColumn</code>；顶部提示改一行警示条；主按钮吸底。</td><td>⚠ <code>LazyColumn</code> 不能套在 <code>verticalScroll</code> 的 <code>Column</code> 里（嵌套同向滚动会崩）</td></tr>
       <tr><td>10</td><td><code>ui/editor/ExportSheet.kt</code> / <code>ModelCenterSheet.kt</code></td><td>分段合并、说明压一行、状态值上语义色、主按钮吸底。</td><td>低</td></tr>
     </tbody>
   </table>
@@ -994,7 +999,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
 </section>
 
 <footer>
-  <span>PixelCake · UI 3.1 布局与层级修订稿 · 2026-12-06</span>
+  <span>PixelCake · UI 3.1 布局与层级修订稿 · 2026-12-06（2026-12-13 更新相机直连为全屏取景页）</span>
   <span>设计语言沿用 <a href="UI3.0.html" style="color:var(--amber)">UI3.0.html</a>；本稿只改布局与层级</span>
 </footer>
 

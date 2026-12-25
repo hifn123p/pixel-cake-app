@@ -56,10 +56,15 @@ example/
 .ci_*
 .ci_ghtoken
 
-# CI 应急日志（tee 落在仓库根，不入库）
+# CI 应急日志（tee 落在仓库根，不入库；失败时工作流用 `git add -f` 强制提交）
 lint-debug.log
 unit-tests.log
 assemble-debug.log
+build-and-test.log
+emulator-boot.log
+ci-log-diag.txt
+_cite_check.txt
+
 
 # ZCode 会话目录（本地工具状态，不入库）
 .zcode/

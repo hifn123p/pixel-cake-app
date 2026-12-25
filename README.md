@@ -33,7 +33,7 @@
 > 本地静态闸门由会话目录内的 `kotlin_gates.py` 提供（模板感知括号配平、跨文件 import /
 > 调用点核对、`catch(Throwable)` 的 `CancellationException` 处理闸门、反向引用检查）；
 > **该脚本未入库，CI 也不调用它**，且它只能证明语法树闭合与符号大致对得上，
-> **证明不了名字解析**（详见 `docs/ENGINEERING_NOTES.md` §1.3 / §7.1 / §14.2）。
+> **证明不了名字解析**（详见 `docs/ENGINEERING_NOTES.md` §1.3 / §1.6）。
 > 相关纪律与历史踩坑全部整理在 [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md)，**改代码前请先读它**。
 
 > 完整开发计划见 [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md)（项目唯一有效计划文档）；
@@ -43,7 +43,8 @@
 
 ## 📱 截图
 
-> 真机截图待补充。设计稿参见 [`docs/UI3.0.html`](docs/UI3.0.html)（14 屏 + 2 横屏 + 动效演示）。
+> 真机截图待补充。设计稿参见 [`docs/UI3.1.html`](docs/UI3.1.html)（布局与层级修订稿，当前界面真值）；
+> UI 3.0「Aperture」原稿在 [`docs/UI3.0.html`](docs/UI3.0.html)（基准骨架与 token）。
 
 | 调色台 | 编辑器 | 系留仪表盘 |
 |---|---|---|
@@ -88,7 +89,7 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 📊 工具 | 曲线编辑器（黑场/中间调/白场锚点）+ **RGB 三通道直方图**（明暗页，叠加显示） |
 | 🐞 调试日志 | 结构化端侧日志（`files/debug/log_<session>.txt`），可通过系统分享导出 |
 | ♻️ 会话恢复 | 进程死亡后重新打开 App：上次编辑的照片、参数、历史（含撤销/重做位置）与旋转完整续上（v0.7.2） |
-| 🔍 云端模拟器走查 | CI 在 KVM runner 上无头启动模拟器，按 UI3.0 全链路截图走查（`emulator-audit.yml`，v0.7.2） |
+| 🔍 云端模拟器走查 | CI 在 KVM runner 上无头启动模拟器，按 UI3.0 全链路截图走查（`emulator-audit.yml`，v0.7.2；2026-12 第 15 轮零失败断言） |
 | 🖱️ 预览优先交互 | 直方图悬浮小卡、Deck 三档收起（44dp 单行/176/330）、滑块 ± 步进 + 零点磁吸触感，预览面积 49%→65%（v0.7.4） |
 
 ### 规划中
@@ -166,7 +167,7 @@ com.hifn.pixelcake
 |---|---|---|
 | **P1a / P1b / P1+ / 批次 1~5** | 已完成 | 编辑链路、人像修图、RAW 全量、LiteRT 端侧模型、调色参数体系与对象图层 |
 | **UI 3.0 / 3.1** | 已完成 | 「Aperture」改版与逐屏修订（真机视觉验收仍在进行） |
-| **P2 相机直连** | 传输可用，**真机待验** | USB PTP 传输、批量预设；全屏取景页（Sony 远程扩展）在 `camera-liveview` 分支，见 `ENGINEERING_NOTES.md` §31 |
+| **P2 相机直连** | 已完成，**真机待验** | USB PTP 传输、批量预设、全屏取景页（Sony 远程扩展实时取景 + 遥控快门）已合入 main，见 `ENGINEERING_NOTES.md` §31；真机 USB 链路未验证 |
 | **P3 NAS 后台引擎** | 未启动 | Docker 化服务 + 任务队列（手机控 NAS、单张/批量后台修图） |
 
 > 各阶段的详细目标与判据见 [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md)；这里只区分「已完成 / 在途 / 未启动」。
@@ -183,7 +184,9 @@ com.hifn.pixelcake
 
 > 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
 > 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
-> **当前版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`），Release 页可下载签名 APK。
+> **已发布版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`），Release 页可下载签名 APK。
+> **main 现状（未发版）**：已合入相机全屏取景页 + 文档优化 + 走查断言修复（比 `v0.9.6` 多 17 个提交），
+> `build.gradle.kts` 仍是 0.9.6、未打 tag —— 真机相机链路验证后再抬版本发 `v0.9.7`。
 
 ---
 ## 📱 设备要求
@@ -252,7 +255,8 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 |---|---|
 | [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md) | **开发计划（唯一有效）**：项目介绍 / 功能矩阵 / 核心原理 / 技术路线 / 代码架构 / 设备要求 / 风险 / 文档索引 |
 | [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | **工程笔记（改代码前必读）**：仓库与协作约定、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）。**每一条都是被真机 bug 逼出来的** |
-| [`docs/UI3.0.html`](docs/UI3.0.html) | **UI 3.0「Aperture」设计稿（当前唯一真值）**：14 屏 + 2 横屏 + 动效系统 + 性能字号审计 + token 真值 |
+| [`docs/UI3.1.html`](docs/UI3.1.html) | **UI 3.1 布局与层级修订稿（当前界面真值）**：逐屏重做后的布局 / 层级 / token（相机直连已是全屏取景页） |
+| [`docs/UI3.0.html`](docs/UI3.0.html) | **UI 3.0「Aperture」设计稿（基准骨架）**：14 屏 + 2 横屏 + 动效系统 + 性能字号审计 + token；被 UI3.1 逐屏修订，冲突时以 UI3.1 为准 |
 | [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §10 已知偏离（编号被代码 KDoc 引用，数值真值见 `UI3.1.html`） |
 | [`docs/TONING_DESIGN.md`](docs/TONING_DESIGN.md) | 调色参数体系：参数全表、管线顺序、分批实施与落地记录（批次 1~4） |
 | [`docs/OBJECT_TONE_DESIGN.md`](docs/OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表、数据模型、单趟逐层 lerp、验收方式 |

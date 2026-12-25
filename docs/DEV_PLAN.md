@@ -31,9 +31,9 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > **已发布**：`v0.9.6`（`versionCode 34`，tag @ `ba7f901`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
-> **在途（未发版、未合入 main）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门 + 传输层加固），
-> 分支 `camera-liveview`；走查分支 `emulator-audit` 多轮 CI 全绿。**真机 USB 链路尚未验证** —— 见
-> `ENGINEERING_NOTES.md` §31。
+> **已合入 main（未发版）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门 + 传输层加固）、
+> 文档优化、走查断言修复已并入 main（`be17bdc` / `3db4407`，main CI 全绿），`build.gradle.kts` 仍为 0.9.6、
+> 未打 tag。**真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31；真机验证通过后再抬版本发 `v0.9.7`。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
@@ -381,22 +381,23 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | 文档 | 作用 | 何时读 |
 |---|---|---|
 | [`DEV_PLAN.md`](DEV_PLAN.md) | **本文**：唯一有效计划 | 想了解「要做什么、做到哪了」 |
-| [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) | **工程纪律**：仓库与协作约定（CI 是唯一编译器）、Compose 布局陷阱、渲染/并发纪律、构建与发版、§7~§17 历史审查整改台账 | **动代码之前必读** |
-| [`UI3.0.html`](UI3.0.html) | **UI 3.0 规范（当前唯一真值来源）**：One-Surface 骨架、token 真值（`:root` 与 CSS）、Rail/Deck/顶栏规格、动效与字号红线、launcher 图标规范 | **改 UI 前先看这份** |
-| [`UI_DESIGN.md`](UI_DESIGN.md) | UI 规范与**编号锚点**：§1 竞品基线 / §2 设计语言五支柱 / §5 动效 / §6 无障碍 / §8 设计决策点 / §11 UI3.0 落地对照；§4.0.x 修正表的**编号**被代码 KDoc 引用（数值已由 UI3.0 接管） | 查一个被 KDoc 引用的编号、或改动效/无障碍时 |
+| [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) | **工程纪律**：仓库与协作约定（CI 是唯一编译器）、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）；§7 起历史台账已归档 | **动代码之前必读** |
+| [`UI3.1.html`](UI3.1.html) | **UI 3.1 布局与层级修订稿（当前界面真值）**：逐屏重做后的布局 / 层级 / token（含相机全屏取景页） | **改 UI 前先看这份** |
+| [`UI3.0.html`](UI3.0.html) | **UI 3.0 规范（基准骨架）**：One-Surface 骨架、token 真值（`:root` 与 CSS）、Rail/Deck/顶栏规格、动效与字号红线、launcher 图标规范 | 改 token / 骨架前对照 |
+| [`UI_DESIGN.md`](UI_DESIGN.md) | UI 规范与**编号锚点**：§1 竞品基线 / §2 设计语言五支柱 / §5 动效 / §6 无障碍 / §8 设计决策点 / §9 静态预览 / §10 已知偏离；§4.0.x 修正表的**编号**被代码 KDoc 引用（数值已由 UI3.1 接管） | 查一个被 KDoc 引用的规范条目时 |
 | [`TONING_DESIGN.md`](TONING_DESIGN.md) | 调色参数体系：参数全表 / 管线顺序 / 批次 1~4 落地记录 | 改 tonal 参数或管线顺序时 |
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
-| [`Github_CI.md`](Github_CI.md) | **v0.9.6 发版 CI 报告**（两轮全绿、383 单测、产物明细）+ 历史回归表 | 想知道上一次 CI 红/绿与原因 |
+| [`Github_CI.md`](Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 | 想知道上一次 CI 红/绿与原因 |
 | `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7 候选）：分层、传输层加固、取景与遥控快门、验证边界 | 改相机 / USB / PTP 代码之前 |
-| `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 | 追历史决策或审计证据链时（取回命令见其 README） |
+| `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 + 旧 UI 审计报告 / 旧版文档快照 | 追历史决策或审计证据链时（取回命令见其 `README.md`） |
 
 ## 10. 当前版本与待验收
 
-- **当前版本**：`v0.9.6`（`versionCode = 34`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **已发布版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。
-  当前 `build.gradle.kts`（34 / 0.9.6）、git tag（`v0.9.6` @ `ba7f901`）、
-  `AboutSheet` 与 CI 报告 `docs/Github_CI.md` **四者已对齐**。
+  **main 现状（未发版）**：已合入相机全屏取景页 + 文档优化 + 走查断言修复（`3db4407`，main CI 全绿），
+  `build.gradle.kts` 仍 34 / 0.9.6、未打 tag —— 真机相机链路验证后抬版本再发 `v0.9.7`。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
   A7C2 直连（P2）/ 批次 3 预览↔导出一致性 / 批次 4 锐化必须晚于磨皮 /
