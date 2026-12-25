@@ -59,7 +59,7 @@ class ObjectMasks private constructor(
      * 那是「这张图里没有这个对象」的物理事实，与「无法提供蒙版」不是一回事。
      */
     fun maskFor(scope: ObjectScope): RetouchMask =
-        ObjectMask(grids.gridFor(scope), targetW, targetH, scope)
+        ObjectMask(grids.gridFor(scope), targetW, targetH, scope, grids.letterbox)
 
     /**
      * 命中测试（`UI3.0.html` §D「点哪修哪」）：给定**归一化**坐标，返回该点最可能的作用域。
@@ -83,8 +83,19 @@ class ObjectMasks private constructor(
     fun scopeAt(u: Float, v: Float): ObjectScope? {
         val side = grids.side
         if (side <= 0) return null
-        val x = (u.coerceIn(0f, 1f) * (side - 1)).roundToInt()
-        val y = (v.coerceIn(0f, 1f) * (side - 1)).roundToInt()
+        // 审计 02 P1-2：letterbox 后归一化坐标先换算到张量网格（有效内容居中），
+        // 否则点选会系统性偏向画面中心；无 letterbox 时与旧口径一致。
+        val lb = grids.letterbox
+        val x = if (lb != null) {
+            (lb.offsetX + u.coerceIn(0f, 1f) * lb.scaledW).toInt().coerceIn(0, side - 1)
+        } else {
+            (u.coerceIn(0f, 1f) * (side - 1)).roundToInt()
+        }
+        val y = if (lb != null) {
+            (lb.offsetY + v.coerceIn(0f, 1f) * lb.scaledH).toInt().coerceIn(0, side - 1)
+        } else {
+            (v.coerceIn(0f, 1f) * (side - 1)).roundToInt()
+        }
         val base = (y * side + x) * SkinMaskPostProcess.CLASSES
         if (base < 0 || base + SkinMaskPostProcess.CLASSES > grids.probs.size) return null
         var bestClass = -1
@@ -131,30 +142,35 @@ class ObjectMasks private constructor(
         if (side <= 0) return emptySet()
         val probs = grids.probs
         val counts = IntArray(ObjectScope.entries.size)
-        val total = side * side
         val classes = SkinMaskPostProcess.CLASSES
-        var px = 0
-        var base = 0
-        while (px < total) {
-            val bg = probs[base + SkinMaskPostProcess.CLASS_BACKGROUND]
-            val hair = probs[base + SkinMaskPostProcess.CLASS_HAIR]
-            val body = probs[base + SkinMaskPostProcess.CLASS_BODY_SKIN]
-            val face = probs[base + SkinMaskPostProcess.CLASS_FACE_SKIN]
-            val clothes = probs[base + SkinMaskPostProcess.CLASS_CLOTHES]
-            val others = probs[base + SkinMaskPostProcess.CLASS_OTHERS]
-            // 原生 6 类：逐类计数（与 scopeAt 的 argmax 不同口径 —— 这里问的是
-            // 「这个类在这张图里有没有可观的存在」，不是「这个像素属于谁」）。
-            if (bg > LO) counts[ObjectScope.Background.ordinal]++
-            if (hair > LO) counts[ObjectScope.Hair.ordinal]++
-            if (body > LO) counts[ObjectScope.BodySkin.ordinal]++
-            if (face > LO) counts[ObjectScope.FaceSkin.ordinal]++
-            if (clothes > LO) counts[ObjectScope.Clothes.ordinal]++
-            if (others > LO) counts[ObjectScope.Accessories.ordinal]++
-            // 派生 2 类：求和口径（见上面 KDoc）
-            if (face + body > LO) counts[ObjectScope.Skin.ordinal]++
-            if (hair + body + face + clothes + others > LO) counts[ObjectScope.Person.ordinal]++
-            base += classes
-            px++
+        // 审计 02 P1-2：letterbox 补边区不是画面内容，不计入覆盖判定
+        // （补边多半被判背景，会虚增背景计数、稀释其余作用域）。
+        val lb = grids.letterbox
+        val x0 = lb?.offsetX ?: 0
+        val y0 = lb?.offsetY ?: 0
+        val x1 = if (lb != null) lb.offsetX + lb.scaledW else side
+        val y1 = if (lb != null) lb.offsetY + lb.scaledH else side
+        for (gy in y0 until y1) {
+            for (gx in x0 until x1) {
+                val base = (gy * side + gx) * classes
+                val bg = probs[base + SkinMaskPostProcess.CLASS_BACKGROUND]
+                val hair = probs[base + SkinMaskPostProcess.CLASS_HAIR]
+                val body = probs[base + SkinMaskPostProcess.CLASS_BODY_SKIN]
+                val face = probs[base + SkinMaskPostProcess.CLASS_FACE_SKIN]
+                val clothes = probs[base + SkinMaskPostProcess.CLASS_CLOTHES]
+                val others = probs[base + SkinMaskPostProcess.CLASS_OTHERS]
+                // 原生 6 类：逐类计数（与 scopeAt 的 argmax 不同口径 —— 这里问的是
+                // 「这个类在这张图里有没有可观的存在」，不是「这个像素属于谁」）。
+                if (bg > LO) counts[ObjectScope.Background.ordinal]++
+                if (hair > LO) counts[ObjectScope.Hair.ordinal]++
+                if (body > LO) counts[ObjectScope.BodySkin.ordinal]++
+                if (face > LO) counts[ObjectScope.FaceSkin.ordinal]++
+                if (clothes > LO) counts[ObjectScope.Clothes.ordinal]++
+                if (others > LO) counts[ObjectScope.Accessories.ordinal]++
+                // 派生 2 类：求和口径（见上面 KDoc）
+                if (face + body > LO) counts[ObjectScope.Skin.ordinal]++
+                if (hair + body + face + clothes + others > LO) counts[ObjectScope.Person.ordinal]++
+            }
         }
         val out = LinkedHashSet<ObjectScope>()
         for (scope in ObjectScope.entries) {
@@ -177,7 +193,12 @@ class ObjectMasks private constructor(
      * `Dispatchers.Default` 上），串行化避免同一作用域被构建两次、以及缓存槽被交错写坏。
      * 网格本身是不可变的（`FloatGrid.data` 建好后只读），所以读侧无需同步。
      */
-    private class Grids(val probs: FloatArray, val side: Int) {
+    private class Grids(
+        val probs: FloatArray,
+        val side: Int,
+        /** letterbox 几何（审计 02 P1-2）；null = 旧拉伸口径。 */
+        val letterbox: LetterboxTransform? = null
+    ) {
 
         private val cache = arrayOfNulls<FloatGrid>(ObjectScope.entries.size)
 
@@ -222,8 +243,14 @@ class ObjectMasks private constructor(
          * @param side 模型输入边长（= 256）
          * @param targetW/targetH 目标图（预览或全分辨率）尺寸
          */
-        fun fromProbs(probs: FloatArray, side: Int, targetW: Int, targetH: Int): ObjectMasks =
-            ObjectMasks(Grids(probs, side), targetW, targetH)
+        fun fromProbs(
+            probs: FloatArray,
+            side: Int,
+            targetW: Int,
+            targetH: Int,
+            letterbox: LetterboxTransform? = null
+        ): ObjectMasks =
+            ObjectMasks(Grids(probs, side, letterbox), targetW, targetH)
     }
 }
 
@@ -242,15 +269,21 @@ class ObjectMask(
     private val targetW: Int,
     private val targetH: Int,
     /** 本蒙版对应的作用域。渲染不读它，仅供日志/排障与将来的蒙版缩略图。 */
-    val scope: ObjectScope
+    val scope: ObjectScope,
+    /** letterbox 几何（审计 02 P1-2）；null = 旧拉伸口径。 */
+    private val letterbox: LetterboxTransform? = null
 ) : RetouchMask {
 
     override fun sample(px: Int, py: Int): Float {
         if (px < 0 || py < 0 || px >= targetW || py >= targetH) return 0f
-        return grid.sample(px, py, targetW, targetH)
+        val lb = letterbox ?: return grid.sample(px, py, targetW, targetH)
+        return grid.sampleAt(
+            lb.gridX((px + 0.5f) / targetW),
+            lb.gridY((py + 0.5f) / targetH)
+        )
     }
 
     /** 只替换目标尺寸（共享网格），**不物化整幅蒙版**。目标尺寸未变时返回自身。 */
     override fun resampleTo(w: Int, h: Int): RetouchMask =
-        if (w == targetW && h == targetH) this else ObjectMask(grid, w, h, scope)
+        if (w == targetW && h == targetH) this else ObjectMask(grid, w, h, scope, letterbox)
 }

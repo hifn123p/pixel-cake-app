@@ -22,11 +22,13 @@ package com.hifn.pixelcake.camera
  * 例（抓包原字节）：电量 `18 D2 01 00 00 02 FF 0E 01 FF …` ⇒ 属性 0xD218、INT8、
  * 出厂默认 -1、当前值 0x0E = 14%、form = 范围（末字节 `FF` 是范围数据的第一字节）。
  *
- * ## ⚠️ 不要写 0x9205（SetExtDevicePropValue）
+ * ## ⚠️ 默认不要写 0x9205（SetExtDevicePropValue）（审计01 P0-1）
  *
  * 在 a6300 上，哪怕写的是文档里的属性，也可能把机身的 Bulk OUT 管道**卡死在 USB 层**
  * （`bulkTransfer` 返回 -1），之后任何事务都发不出去，只能给机身断电重启。
- * 所以本模块**只读**；唯一的例外（`0xD25A` 主机优先）由会话层单独处理并容错。
+ * 所以本模块**只读**；唯一的例外（`0xD25A` 主机优先）**默认不写**，只有用户在设置里
+ * 显式开启「连接时写主机优先」时会话层才写（且写前先落日志，卡死能定位到那一行）。
+ * 先用只读链路完成真机验证，再单独打开开关验证写优先是否必需。
  */
 object SonyRemote {
 
@@ -143,13 +145,36 @@ object SonyRemote {
         val events: List<Int>,
         val properties: List<Int>
     ) {
+        // ——— 能力拆分（审计01 P0-3）：Ready ≠ 可取景 ≠ 可遥控快门，各入口按各自能力门控。
+        // 只看声明、不看机型 —— 同一台机身在不同 USB 模式 / 固件下声明的能力都不同。
+
+        /** 状态能力：声明了读属性块（0x9209）。电量/曝光/D221/D215 都从这里来。 */
+        val stateCapable: Boolean
+            get() = operations.contains(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP)
+
         /**
-         * 取景能力判据：能力表里**同时**声明了「读属性块」与「遥控开关量」两条指令。
-         * 只看声明、不看机型 —— 同一台机身在不同 USB 模式 / 固件下声明的能力都不同。
+         * 取景能力：以 [stateCapable] 为准。
+         *
+         * 本可再要求能力表声明 D221 属性，但「GetExtDeviceInfo 的属性表是否含 D221」
+         * 未经真机验证 —— 若声明口径与推测不同，以它作硬门槛会把本来能取景的机身
+         * 误判为不可用（与审计01 P0-3 的 D221 硬门槛同类风险）。D221 的**实际值**
+         * 由属性块读出并落诊断日志；真机确认声明可靠后再收紧这里。
+         * 注意与 [shutterCapable] 分开：没声明遥控开关量不该连累取景。
+         */
+        val liveCapable: Boolean
+            get() = stateCapable
+
+        /** 遥控快门能力：声明了遥控开关量（0x9207）。未声明时退回标准 InitiateCapture。 */
+        val shutterCapable: Boolean
+            get() = operations.contains(PtpProtocol.OP_SONY_CONTROL_DEVICE)
+
+        /**
+         * [liveCapable] 的别名（旧名保留给既有调用方）。
+         * 旧口径要求「读属性块 + 遥控开关量」同时声明；新口径（审计01 P0-3）
+         * 只要求读属性块 —— 快门能力单独看 [shutterCapable]。
          */
         val liveViewCapable: Boolean
-            get() = operations.contains(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP) &&
-                operations.contains(PtpProtocol.OP_SONY_CONTROL_DEVICE)
+            get() = liveCapable
     }
 
     /** PTP 数据类型宽度（字节）：1/2 = 1，3/4 = 2，5/6 = 4，7/8 = 8，9/10 = 16；其余 = 不认识（0）。 */

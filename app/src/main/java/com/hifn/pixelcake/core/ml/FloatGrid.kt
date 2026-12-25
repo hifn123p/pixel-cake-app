@@ -31,6 +31,18 @@ class FloatGrid(val data: FloatArray, val w: Int, val h: Int) {
         if (outW <= 0 || outH <= 0) return 0f
         val gx = ((px + 0.5f) / outW) * w - 0.5f
         val gy = ((py + 0.5f) / outH) * h - 0.5f
+        return sampleAt(gx, gy)
+    }
+
+    /**
+     * 按**网格坐标**双线性采样（审计 02 P1-2 letterbox 后新增）。
+     *
+     * letterbox 的概率网格是 `side × side` 方图、有效内容只占居中矩形，
+     * 目标像素不能再按比例直接映射到整张网格，必须先经
+     * [LetterboxTransform] 的偏移/缩放换算成网格坐标再走这里。
+     * 越界坐标钳到边缘（与 [sample] 的边缘口径一致）。
+     */
+    fun sampleAt(gx: Float, gy: Float): Float {
         val x0 = floor(gx).toInt()
         val y0 = floor(gy).toInt()
         val fx = gx - x0

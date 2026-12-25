@@ -78,8 +78,11 @@ android {
     //    于是两次构建的 debug 包「包名相同、签名不同」⇒ 覆盖安装被系统拒绝
     //    （INSTALL_FAILED_UPDATE_INCOMPATIBLE，一加/ColorOS 提示「证书冲突」）。
     //    仓库 .gitignore 已用 `!debug.keystore` 反忽略该文件，故可入库。
-    // 2) release —— 仅在 CI 注入 KEYSTORE_PATH 时创建；缺 Secrets 时回退 debug 签名，
-    //    保证 assembleRelease 永不因缺签名而失败。
+    // 2) release —— 仅在 CI 注入 KEYSTORE_PATH 时创建。缺 Secrets 时 buildTypes 在
+    //    配置期暂回退 debug 签名配置（只为不让配置期抛错、连 assembleDebug 一起炸），
+    //    但这**不等于**允许这样打 release 包：文件下方 doFirst 闸门（审计02 P0-1）
+    //    会在 assembleRelease/bundleRelease 执行期 fail-closed，除非显式传
+    //    -PallowDebugSignedRelease=true（本地实验逃生舱，默认关）。
     signingConfigs {
         val bundledDebugKeystore = file("debug.keystore")
         if (bundledDebugKeystore.exists()) {
@@ -118,8 +121,9 @@ android {
         release {
             // v0.7.3（安全审计 中-1）：签名仍按旧口径回落 debug 密钥（**不能**在配置期抛 ——
             // release{} 块对所有变体构建都会执行，抛在这里连 assembleDebug 都活不了）；
-            // 真正的闸门在下面 taskGraph.whenReady：真正要打 release 包且没有签名配置时
-            // fail-closed（拒绝静默使用公开在仓库里的 debug 密钥）。
+            // 真正的闸门在文件下方 assembleRelease/bundleRelease 的 **doFirst**（审计02 P0-1）：
+            // 真正要打 release 包且没有签名配置时 fail-closed
+            // （拒绝静默使用公开在仓库里的 debug 密钥，逃生舱见闸门处注释）。
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -160,20 +164,36 @@ kotlin {
     }
 }
 
-// v0.7.3（安全审计 中-1）：release 打包的签名闸门 —— 没有 KEYSTORE_PATH 等签名配置
-// 时拒绝用公开在仓库里的 debug 密钥打 release（同签名 = 任何人可造覆盖安装的恶意更新）。
-// 本地实验显式传 -PallowDebugSignedRelease=true。
+// v0.7.3（安全审计 中-1）+ 审计02 P0-1 修复：release 打包的签名闸门 —— 没有
+// KEYSTORE_PATH 等签名配置时拒绝用公开在仓库里的 debug 密钥打 release
+// （同签名 = 任何人可造覆盖安装的恶意更新）。
+// 历史教训：v0.7.6 曾把条件写成恒假（与 false 做与运算）并注释「删除逃生舱」，
+// 实际效果是把整道闸门关掉、无签名时静默 debug 签名（审计02 P0-1）。现恢复闸门，
+// 逃生舱保留为**显式** -PallowDebugSignedRelease=true，默认关；只许本地实验，
+// 这样签出的包绝不分发。
 // ⚠️ 两轮实证：配置期抛（buildTypes 内）连 assembleDebug 都炸；whenTaskAdded 在
 // AGP 注册 assembleRelease 任务本身时就触发（配置期）照样炸 ⇒ 闸门放在 **doFirst**
 // （执行期）：只有真正开始打 release 包时才拦，其余构建零影响。
+// 读取时机：providers.gradleProperty 在配置期只拿到惰性 Provider、不取值，
+// 真正取值（.orNull）在 doFirst 执行期 —— 与闸门同在执行期判定。
+val allowDebugSignedRelease = providers.gradleProperty("allowDebugSignedRelease")
 tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
     doFirst {
-        if (!releaseSigningPresent &&
-            false // v0.7.6（安全审计 MEDIUM-2）：删除逃生舱 —— 该密钥密码公开在仓库里
-        ) {
+        val escapeHatch = allowDebugSignedRelease.orNull?.toBoolean() == true
+        if (!releaseSigningPresent && !escapeHatch) {
             throw GradleException(
-                "release 打包需要签名配置（KEYSTORE_PATH 等）；" +
-                    "拒绝用公开的 debug 密钥签名（本地实验请加 -PallowDebugSignedRelease=true）"
+                "release 打包被签名闸门拦截（审计02 P0-1）：未检测到 release 签名配置，" +
+                    "拒绝用公开在仓库里的 debug 密钥签 release 包。" +
+                    "请配置环境变量 KEYSTORE_PATH（PKCS12 密钥库路径）及 " +
+                    "KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD 后重试；" +
+                    "仅本地实验可显式加 -PallowDebugSignedRelease=true（默认关，" +
+                    "这样签出的包绝不分发）。"
+            )
+        }
+        if (!releaseSigningPresent && escapeHatch) {
+            logger.warn(
+                "⚠️ -PallowDebugSignedRelease=true：本次 release 包将用公开的 debug 密钥签名，" +
+                    "仅限本地实验，绝不分发。"
             )
         }
     }

@@ -12,8 +12,9 @@ import kotlin.math.sqrt
  *
  * **`null` 语义（全仓统一约定，勿再各算子自行解释）**：蒙版参数为 `null` = **未圈定作用域 → 该算子不执行**，
  * 而不是「全局生效」。皮肤类算子（`NeutralGray` 磨皮、`Beauty` 液化）都按此处理，全仓见
- * `docs/PHASE_DESIGN_HISTORY.md`（P1b 部分） §4。相机批量链路正是靠这条约定（`CameraBatch` 传 `mask = null`）避免把背景一起磨/形变；
- * 代价是**批量与「未涂抹蒙版的编辑器」都不会执行皮肤类算子** —— 如需全局效果，调用方应显式传
+ * `docs/PHASE_DESIGN_HISTORY.md`（P1b 部分） §4。相机自动出片靠这条约定表达降级：
+ * 分析通过时传真实皮肤蒙版（批次B），无人脸/模型不可用时传 `null` 只调色并标注原因，
+ * 绝不拿全幅蒙版冒充皮肤蒙版。如需全局效果，调用方应显式传
  * [FullMask]（或任何全幅覆盖的蒙版），而不是依赖 `null` 的隐含含义。
  */
 interface RetouchMask {

@@ -105,9 +105,24 @@ data class PtpDeviceInfo(
 ) {
     fun hasOperation(code: Int): Boolean = operationsSupported.contains(code)
 
-    /** 一行摘要（用于报告与日志）。 */
+    /**
+     * 一行摘要（用于报告与日志）。
+     *
+     * 序列号只留后 2 位（`***12`）：headline 会进连接页 UI 与可导出的调试日志，
+     * 完整 SN 没必要出现在任何一份分享出去的日志里（审计01 P2-5）。
+     * 空串显示「（无）」；长度 ≤2 的短串整体打码，避免「后 2 位」等于全文。
+     */
     fun headline(): String =
-        "$manufacturer $model".trim() + " · 固件 $deviceVersion · SN $serialNumber"
+        "$manufacturer $model".trim() + " · 固件 $deviceVersion · SN ${maskedSerial()}"
+
+    private fun maskedSerial(): String {
+        val sn = serialNumber.trim()
+        return when {
+            sn.isEmpty() -> "（无）"
+            sn.length <= 2 -> "***"
+            else -> "***" + sn.takeLast(2)
+        }
+    }
 }
 
 /** StorageInfo 数据集（PTP §5.4）。 */

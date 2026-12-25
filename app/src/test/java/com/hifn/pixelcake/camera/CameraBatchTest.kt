@@ -119,6 +119,40 @@ class CameraBatchTest {
         // 相机没报尺寸 → 退化为方形，只会让归一化半径偏小，不会崩
         assertEquals(2048 to 2048, RetouchScale.fitLongEdge(0, 0, 2048))
     }
+
+    // ---------------- 批次B：唯一临时名 / 精修状态行 ----------------
+
+    @Test
+    fun uniqueTempNameKeepsExtensionAndDiffersPerRun() {
+        val p = photo("DSC01234.ARW", PtpProtocol.FORMAT_ARW)
+        val a = CameraBatch.uniqueTempName(p, 111L)
+        val b = CameraBatch.uniqueTempName(p, 222L)
+        // 审计 01 P1-4：同名照片两次出片不写同一临时文件；扩展名仍在末尾（路由靠它）
+        assertTrue(a != b)
+        assertTrue(a.endsWith(".ARW"))
+        assertTrue(a.contains("h42"))
+    }
+
+    @Test
+    fun summaryLinesShowRetouchStatus() {
+        val summary = CameraBatch.Summary(
+            items = listOf(
+                CameraBatch.ItemResult(
+                    "a.ARW", true, "u", "已导出", 10L,
+                    handle = 1, status = "已精修（单人精修）"
+                ),
+                CameraBatch.ItemResult(
+                    "b.JPG", true, "u", "已导出", 10L,
+                    handle = 2, status = "仅调色（未检测到人脸）"
+                )
+            ),
+            cancelled = false,
+            elapsedMs = 20L
+        )
+        val lines = summary.summaryLines()
+        assertTrue(lines.any { it.contains("a.ARW") && it.contains("已精修") })
+        assertTrue(lines.any { it.contains("b.JPG") && it.contains("仅调色（未检测到人脸）") })
+    }
 }
 
 /** 构造一个相机对象（句柄固定 42），供纯 JVM 断言使用。 */

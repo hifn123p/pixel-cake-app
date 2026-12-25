@@ -26,7 +26,16 @@ class RealCameraGateway(
     override val label: String
         get() = session.deviceInfo?.model?.takeIf { it.isNotBlank() } ?: session.deviceLabel
 
+    override val diagId: String get() = session.diagId
+
     override val remoteReady: Boolean get() = session.remoteReady
+
+    // 能力表门控（审计 01 P0-3）：透传会话层按能力表拆出的三位，不在这里再猜。
+    override val stateCapable: Boolean get() = session.stateCapable
+
+    override val liveCapable: Boolean get() = session.liveCapable
+
+    override val shutterCapable: Boolean get() = session.shutterCapable
 
     override val remoteUnavailableReason: String? get() = session.remoteUnavailableReason()
 
@@ -56,18 +65,43 @@ class RealCameraGateway(
 
     override suspend fun photos(): List<CameraPhoto> = session.listPhotos().photos
 
-    override suspend fun objectHandles(): List<Int> {
-        val storageId = session.storageIds.firstOrNull() ?: return emptyList()
+    /**
+     * 审计 01 P0-2：失败一律返回 null，与「卡上确实无对象」（空列表）严格区分。
+     * 无存储 / 查询被拒 / 异常都打 WARN 带原因 —— 旧口径把三者都吞成空列表，
+     * 基线失败时全卡旧片会被当新片导出。
+     */
+    override suspend fun objectHandles(): List<Int>? {
+        val storageId = session.storageIds.firstOrNull()
+        if (storageId == null) {
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "object handles failed: no storage",
+                mapOf("sid" to diagId, "label" to label)
+            )
+            return null
+        }
         return try {
-            session.objectHandles(storageId).handles
+            val query = session.objectHandles(storageId)
+            if (!query.ok) {
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "object handles query rejected",
+                    mapOf(
+                        "sid" to diagId,
+                        "mode" to query.mode,
+                        "failure" to (query.failure ?: "-")
+                    )
+                )
+                null
+            } else {
+                query.handles
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "object handles failed",
-                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+                mapOf("sid" to diagId, "err" to (t.message ?: t.javaClass.simpleName))
             )
-            emptyList()
+            null
         }
     }
 
@@ -78,7 +112,7 @@ class RealCameraGateway(
     } catch (t: Throwable) {
         DebugLog.w(
             DebugLog.TAG_CAMERA, "object info failed",
-            mapOf("handle" to handle, "err" to (t.message ?: t.javaClass.simpleName))
+            mapOf("sid" to diagId, "handle" to handle, "err" to (t.message ?: t.javaClass.simpleName))
         )
         null
     }
@@ -94,7 +128,7 @@ class RealCameraGateway(
         } catch (t: Throwable) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "single pull error",
-                mapOf("file" to photo.filename, "err" to (t.message ?: t.javaClass.simpleName))
+                mapOf("sid" to diagId, "file" to photo.filename, "err" to (t.message ?: t.javaClass.simpleName))
             )
             null
         }
@@ -103,6 +137,7 @@ class RealCameraGateway(
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "single pull failed",
                 mapOf(
+                    "sid" to diagId,
                     "file" to photo.filename,
                     "msg" to (outcome?.message ?: "下载异常"),
                     "broken" to session.isBroken
@@ -112,7 +147,7 @@ class RealCameraGateway(
         }
         DebugLog.i(
             DebugLog.TAG_CAMERA, "single pull ok",
-            mapOf("file" to target.name, "bytes" to outcome.bytes)
+            mapOf("sid" to diagId, "file" to target.name, "bytes" to outcome.bytes)
         )
         return target
     }
@@ -121,10 +156,19 @@ class RealCameraGateway(
         photos: List<CameraPhoto>,
         preset: Preset,
         longEdge: Int,
+        autoRetouch: Boolean,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
-    ): CameraBatch.Summary =
-        CameraBatch.run(context, session, photos, preset, longEdge, onProgress, isCancelled)
+    ): CameraBatch.Summary = CameraBatch.run(
+        context = context,
+        session = session,
+        photos = photos,
+        preset = preset,
+        longEdge = longEdge,
+        autoRetouch = autoRetouch,
+        onProgress = onProgress,
+        isCancelled = isCancelled
+    )
 
     override suspend fun close() {
         session.setEventListener(null)

@@ -1071,8 +1071,9 @@ fun EditorScreen(
                     // 那份共享网格，一次 ≈ 256KB），按照片同一 fit 变换叠在压暗层之上；
                     // 400ms alpha 生长做「描完」的观感。虚线描边轮廓需要 marching-squares，
                     // 本版先不做（填充已能表达「AI 认出了什么」），记录为后续打磨项。
-                    // ⚠️ 坐标口径与 `scopeAt` / 渲染蒙版一致：推理输入是整图拉伸到 256²
-                    // （MlMaskProvider.ensureProbs 的 createScaledBitmap），网格坐标即图像归一化坐标。
+                    // ⚠️ 坐标口径与 `scopeAt` / 渲染蒙版一致：推理输入 letterbox 到 256²
+                    // （审计 02 P1-2），`sample(x, y)` 已按归一化坐标换算到有效内容矩形，
+                    // 这里物化的方图即图像归一化蒙版，可直接按照片 fit 变换叠加。
                     val pickMask by produceState<Pair<ImageBitmap, List<List<Pair<Float, Float>>>>?>(null, objectMasks, scope) {
                         val masksNow = objectMasks ?: return@produceState
                         val sc = scope ?: return@produceState

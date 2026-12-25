@@ -76,11 +76,17 @@ object MlFaceProvider {
 
             // 边框预置为 letterbox 规定的补齐色（黑），与 [-1,1] 归一化口径一致
             val argb = IntArray(side * side) { LetterboxTransform.BORDER_ARGB }
+            // ⚠️ getPixels 签名是 (pixels, offset, stride, x, y, w, h)：offset 是
+            // **数组**偏移、x/y 是源图原点。批次B 审计发现旧写法把 letterbox 的
+            // offsetX/offsetY 传进了 x/y —— 非方形图会越界抛异常被 catch 成
+            // 「检测不可用」，人脸检测在横/竖幅图上实际从未跑通。正确写法：
+            // 数组偏移 = offsetY*side+offsetX，源图原点恒 (0,0)。
+            val arrayOffset = t.offsetY * side + t.offsetX
             if (t.scaledW == src.width && t.scaledH == src.height) {
-                src.getPixels(argb, 0, side, t.offsetX, t.offsetY, src.width, src.height)
+                src.getPixels(argb, arrayOffset, side, 0, 0, src.width, src.height)
             } else {
                 val scaled = Bitmap.createScaledBitmap(src, t.scaledW, t.scaledH, true)
-                scaled.getPixels(argb, 0, side, t.offsetX, t.offsetY, t.scaledW, t.scaledH)
+                scaled.getPixels(argb, arrayOffset, side, 0, 0, t.scaledW, t.scaledH)
                 if (scaled !== src) scaled.recycle()
             }
 

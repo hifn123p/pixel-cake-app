@@ -276,17 +276,54 @@ class SonyRemoteTest {
         assertEquals(listOf(0x9207), info.operations)
         assertEquals(listOf(0xC201), info.events)
         assertEquals(listOf(0xD221), info.properties)
-        // 只有遥控开关量、没有读属性块：不算具备取景能力
+        // 只有遥控开关量、没有读属性块：可快门，但不算状态/取景能力（审计01 P0-3 拆分）
+        assertTrue(info.shutterCapable)
+        assertFalse(info.stateCapable)
+        assertFalse(info.liveCapable)
         assertFalse(info.liveViewCapable)
     }
 
     @Test
-    fun extInfoLiveViewNeedsBothPollAndControl() {
-        val b = Buf()
-        b.u16(0x00C8)
-        b.u32(2)
-        b.u16(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP).u16(PtpProtocol.OP_SONY_CONTROL_DEVICE)
-        assertTrue(SonyRemote.parseExtInfo(b.bytes)!!.liveViewCapable)
+    fun extInfoLiveViewNeedsPollNotShutter() {
+        // 新口径（审计01 P0-3）：取景只要求读属性块（0x9209），与遥控开关量（0x9207）分开；
+        // D221 属性声明未经真机验证，不作硬门槛。旧口径要求两者同时声明，已废弃。
+        val pollOnly = Buf()
+        pollOnly.u16(0x00C8)
+        pollOnly.u32(1)
+        pollOnly.u16(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP)
+        val info = SonyRemote.parseExtInfo(pollOnly.bytes)!!
+        assertTrue(info.stateCapable)
+        assertTrue(info.liveCapable)
+        assertTrue(info.liveViewCapable)
+        assertFalse(info.shutterCapable)
+
+        val both = Buf()
+        both.u16(0x00C8)
+        both.u32(2)
+        both.u16(PtpProtocol.OP_SONY_GET_ALL_EXT_DEVICE_PROP).u16(PtpProtocol.OP_SONY_CONTROL_DEVICE)
+        val bothInfo = SonyRemote.parseExtInfo(both.bytes)!!
+        assertTrue(bothInfo.liveCapable)
+        assertTrue(bothInfo.shutterCapable)
+    }
+
+    @Test
+    fun headlineMasksSerialNumber() {
+        // 审计01 P2-5：headline 进 UI 与可导出日志，SN 只留后 2 位
+        fun infoWithSn(sn: String) = PtpDeviceInfo(
+            standardVersion = 0, vendorExtensionId = 0, vendorExtensionVersion = 0,
+            vendorExtensionDesc = "", functionalMode = 0,
+            operationsSupported = emptyList(), eventsSupported = emptyList(),
+            devicePropertiesSupported = emptyList(), captureFormats = emptyList(),
+            imageFormats = emptyList(), manufacturer = "SONY", model = "ILCE-7CM2",
+            deviceVersion = "x", serialNumber = sn
+        )
+        val headline = infoWithSn("1234567").headline()
+        assertTrue(headline.contains("SN ***67"))
+        assertFalse(headline.contains("1234567"))
+        // 空串与短串：不能把全文露出来
+        assertTrue(infoWithSn("").headline().contains("SN （无）"))
+        assertFalse(infoWithSn("42").headline().contains("42"))
+        assertTrue(infoWithSn("7").headline().contains("SN ***"))
     }
 
     @Test

@@ -334,6 +334,27 @@ fun SettingsScreen(
                     checked = settings.tetherAutoExport,
                     onChange = { settings.tetherAutoExport = it }
                 )
+
+                Spacer(Modifier.height(Spacing.m))
+
+                // 批次B：自动出片 AI 精修总开关（默认开、保守强度；液化恒关）。
+                SettingSwitchRow(
+                    title = "自动出片 AI 精修",
+                    subtitle = "保守磨皮+追色，液化不自动执行；无人脸时只调色并标注",
+                    checked = settings.cameraAutoRetouch,
+                    onChange = { settings.cameraAutoRetouch = it }
+                )
+
+                Spacer(Modifier.height(Spacing.m))
+
+                // 审计01 P0-1：0x9205 写主机优先默认关。真机验证专用开关 ——
+                // 先只读链路验证握手/取景/快门，再单独打开它看是否必需、是否卡死。
+                SettingSwitchRow(
+                    title = "连接时写主机优先（0x9205）",
+                    subtitle = "默认关 · 真机验证用：开启可能卡死机身 USB（需断电重启），只读链路验证后再单独打开",
+                    checked = settings.cameraHostPriority,
+                    onChange = { settings.cameraHostPriority = it }
+                )
             }
         }
 
@@ -373,14 +394,14 @@ fun SettingsScreen(
                             onDismissRequest = { confirmReset = false },
                             title = { Text("恢复全部默认设置？") },
                             // v0.9.6（功能审计）：文案必须与 `AppSettings.reset()` 实际重置的
-                            // **十项**逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
+                            // **十二项**逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
                             // 结果相机自动打开 / 自动导出 / 默认修图参数 / 导出长边都被重置了。
                             text = {
                                 Text(
-                                    "以下 10 项会回到默认值：主题模式、降低透明度、放大文本、" +
+                                    "以下 12 项会回到默认值：主题模式、降低透明度、放大文本、" +
                                         "自动蒙版、导出格式、JPEG 质量、导出长边、" +
                                         "USB 相机接入后自动打开相机页、相机默认修图参数、" +
-                                        "拍摄完成后自动导出相册。缓存与照片不受影响。"
+                                        "拍摄完成后自动导出相册、自动出片 AI 精修、连接时写主机优先。缓存与照片不受影响。"
                                 )
                             },
                             confirmButton = {
