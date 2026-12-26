@@ -20,10 +20,13 @@ import com.hifn.pixelcake.camera.gateway.CameraGateway
 import com.hifn.pixelcake.camera.gateway.RealCameraGateway
 import com.hifn.pixelcake.camera.gateway.SimCameraGateway
 import com.hifn.pixelcake.camera.SonyRemote
+import com.hifn.pixelcake.core.camera.PhotoSelection
 import com.hifn.pixelcake.core.camera.TetherProcessor
 import com.hifn.pixelcake.core.edit.preset.CustomPresets
 import com.hifn.pixelcake.core.edit.preset.Preset
 import com.hifn.pixelcake.core.edit.preset.Presets
+import com.hifn.pixelcake.core.ml.MlFaceProvider
+import com.hifn.pixelcake.core.ml.MlMaskProvider
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.ui.settings.AppSettings
 import kotlinx.coroutines.CancellationException
@@ -172,6 +175,26 @@ class CameraController(
 
     private val thumbFailed = HashSet<Int>()
     private val thumbMutex = Mutex()
+
+    /**
+     * 自动出片的记账（已知 / 在途 / 双格式配对），**按网关保存、活过循环重启**。
+     *
+     * `runTetherLoop` 由界面的 `LaunchedEffect(gateway, tetherOn)` 驱动：拨一下开关、
+     * 离开相机页都会取消并重启这条循环。每次重启都 new 一个状态机的话，上一轮交付了
+     * 却没处理完的那张从此不会再被交付，开关关着时拍的也要靠重新播种才会被当成新片。
+     * 换网关（[adopt]）时作废：另一台相机的句柄空间与它无关。
+     */
+    private var tetherProcessor: TetherProcessor? = null
+    private var tetherOwner: CameraGateway? = null
+
+    private fun processorFor(g: CameraGateway): TetherProcessor {
+        val existing = tetherProcessor
+        if (existing != null && tetherOwner === g) return existing
+        return TetherProcessor(log = { line -> appendDiag(line) }).also {
+            tetherProcessor = it
+            tetherOwner = g
+        }
+    }
 
     /**
      * 出片互斥（审计 01 P1-4）：手动批量、系留自动出片、单张拉取共用同一条
@@ -443,6 +466,14 @@ class CameraController(
         liveFrame = null
         liveState = null
         thumbs.clear()
+        // 上一台机身留下的状态不带过来：判过「缩略图读不出」的句柄、ML 的单槽缓存
+        // （缓存键里带句柄，换机身之后句柄会重用；顺带把「本次会话禁用」的 OOM 计数复位）、
+        // 以及自动出片的记账（另一台相机的句柄空间与它无关）。
+        thumbFailed.clear()
+        MlFaceProvider.invalidate()
+        MlMaskProvider.invalidate()
+        tetherProcessor = null
+        tetherOwner = null
         capturedSeen = false
         shotPending = false
         liveWanted = true
@@ -461,9 +492,23 @@ class CameraController(
             throw c
         } catch (t: Throwable) {
             // 自定义预设读不出来就只用内置的；IO 异常不是取消（CE 已在上一臂重抛）
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "custom presets load failed -> built-in only",
+                mapOf("err" to (t.message ?: t.javaClass.simpleName))
+            )
             emptyList()
         }
         allPresets = Presets.ALL + custom.map { it.asPreset() }
+        if (allPresets.none { it.id == presetId }) {
+            // 设置里记住的预设已经不在了（自定义预设被删 / 旧版本的 id）：出片退回「原片」。
+            // 留一行 —— 否则风格悄悄变了，界面上还显示着旧名字。
+            val fallback = currentPreset()
+            appendDiag("默认修图参数「$presetId」已不存在，出片改用「${fallback.name}」")
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "camera default preset missing -> fallback",
+                mapOf("want" to presetId, "use" to fallback.id)
+            )
+        }
     }
 
     private suspend fun refreshPhotos(g: CameraGateway) {
@@ -949,11 +994,16 @@ class CameraController(
 
     /** 自动出片循环：由界面的 `LaunchedEffect(gateway, tetherOn)` 驱动。 */
     suspend fun runTetherLoop(g: CameraGateway) {
-        val processor = TetherProcessor(log = { line -> appendDiag(line) })
+        // 记账按网关保存、活过循环重启（见 [tetherProcessor]）：这条循环随时会被取消
+        // （拨开关 / 离开相机页），每次重启都 new 一个状态机的话，上一轮交付了却没处理完的
+        // 那张从此不会再被交付，开关关着时拍的也要靠重新播种才会被当成新片。
+        val processor = processorFor(g)
+        val resumedLoop = processor.baselineSeeded
         try {
             // 基线播种（审计 01 P0-2）：查询失败（null）绝不进轮询 ——
             // 无基线轮询会把全卡旧片当新片逐轮导出。每 TETHER_POLL_MS 重试
             // 播种，直到成功 / 断开 / 取消（LaunchedEffect 取消时 delay 抛 CE）。
+            // 同一会话只播一次：重启时沿用记账，开关关着时拍的照常出片。
             var seedAttempt = 0
             while (true) {
                 seedAttempt += 1
@@ -974,16 +1024,28 @@ class CameraController(
                     return
                 }
             }
-            appendDiag("自动出片已就绪：卡上已有 ${processor.knownCount} 个对象（不计入新片）")
+            // 上一轮在途的（下载 / 渲染中途被取消）放回候选，重新出片。
+            // 「已导出却没记账」的窗口不存在：记账与导出成功之间没有挂起点，不会重复导出。
+            val resumed = processor.releaseInFlight()
+            if (resumedLoop) {
+                appendDiag(
+                    if (resumed.isEmpty()) "自动出片已恢复"
+                    else "自动出片已恢复：上次没处理完的 ${resumed.size} 张重新出片"
+                )
+            } else {
+                appendDiag("自动出片已就绪：卡上已有 ${processor.knownCount} 个对象（不计入新片）")
+            }
             DebugLog.i(
-                DebugLog.TAG_CAMERA, "tether baseline seeded",
+                DebugLog.TAG_CAMERA, if (resumedLoop) "tether loop resumed" else "tether baseline seeded",
                 mapOf(
                     "sid" to g.diagId,
                     "objects" to processor.knownCount,
-                    "attempts" to seedAttempt
+                    "attempts" to seedAttempt,
+                    "resumed" to resumed.size
                 )
             )
             var pollFails = 0
+            var roundFails = 0
             while (true) {
                 // 事件唤醒（ObjectAdded）或轮询节拍，二者谁先到算谁
                 val wokeByEvent = withTimeoutOrNull(TETHER_POLL_MS) { tetherWake.receive() } != null
@@ -991,49 +1053,71 @@ class CameraController(
                     notice = "相机连接已断开，自动出片已停止"
                     return
                 }
-                val handles = g.objectHandles()
-                if (handles == null) {
-                    // 轮询查询失败（P0-2）：跳过本轮、不 collect —— 拿不到
-                    // 全卡句柄时任何「新片」判定都不可信。连续失败只记
-                    // 首次与每 10 次，避免日志被同一故障刷满。
-                    pollFails += 1
-                    if (pollFails == 1 || pollFails % 10 == 0) {
-                        appendDiag("自动出片轮询查询失败（连续 $pollFails 次），跳过本轮")
-                        DebugLog.w(
-                            DebugLog.TAG_CAMERA, "tether poll handles failed, round skipped",
-                            mapOf("sid" to g.diagId, "consecutive" to pollFails)
+                try {
+                    val handles = g.objectHandles()
+                    if (handles == null) {
+                        // 轮询查询失败（P0-2）：跳过本轮、不 collect —— 拿不到
+                        // 全卡句柄时任何「新片」判定都不可信。连续失败只记
+                        // 首次与每 10 次，避免日志被同一故障刷满。
+                        pollFails += 1
+                        if (pollFails == 1 || pollFails % 10 == 0) {
+                            appendDiag("自动出片轮询查询失败（连续 $pollFails 次），跳过本轮")
+                            DebugLog.w(
+                                DebugLog.TAG_CAMERA, "tether poll handles failed, round skipped",
+                                mapOf("sid" to g.diagId, "consecutive" to pollFails)
+                            )
+                        }
+                        continue
+                    }
+                    if (pollFails > 0) {
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "tether poll handles recovered",
+                            mapOf("sid" to g.diagId, "afterFails" to pollFails, "objects" to handles.size)
+                        )
+                        pollFails = 0
+                    }
+                    val fresh = processor.collectNewPhotos(handles) { h -> g.objectInfo(h) }
+                    if (fresh.isNotEmpty()) {
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "tether new photos",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "trigger" to if (wokeByEvent) "event" else "poll",
+                                "fresh" to fresh.size,
+                                "objects" to handles.size
+                            )
+                        )
+                    } else if (wokeByEvent) {
+                        // 事件到了却没有新片：可能是重复事件或对象还没落卡，留一行可查
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "tether wake, no new photos",
+                            mapOf("sid" to g.diagId, "objects" to handles.size)
                         )
                     }
-                    continue
-                }
-                if (pollFails > 0) {
-                    DebugLog.i(
-                        DebugLog.TAG_CAMERA, "tether poll handles recovered",
-                        mapOf("sid" to g.diagId, "afterFails" to pollFails, "objects" to handles.size)
-                    )
-                    pollFails = 0
-                }
-                val fresh = processor.collectNewPhotos(handles) { h -> g.objectInfo(h) }
-                if (fresh.isNotEmpty()) {
-                    DebugLog.i(
-                        DebugLog.TAG_CAMERA, "tether new photos",
-                        mapOf(
-                            "sid" to g.diagId,
-                            "trigger" to if (wokeByEvent) "event" else "poll",
-                            "fresh" to fresh.size,
-                            "objects" to handles.size
+                    for (photo in fresh) {
+                        processNewPhoto(g, processor, photo)
+                        if (isDead(g)) return
+                    }
+                    roundFails = 0
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    // 单轮异常不再结束整条循环：旧口径一个 Throwable 就让自动出片悄悄停到
+                    // 下次重连 —— 用户还在拍，这边再也不出片，只有一行被滚走的日志。
+                    roundFails += 1
+                    if (roundFails == 1 || roundFails % 10 == 0) {
+                        appendDiag("自动出片本轮异常：${t.message ?: t.javaClass.simpleName}（下轮继续）")
+                        DebugLog.w(
+                            DebugLog.TAG_CAMERA, "tether round failed, continuing",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "consecutive" to roundFails,
+                                "err" to (t.message ?: t.javaClass.simpleName)
+                            )
                         )
-                    )
-                } else if (wokeByEvent) {
-                    // 事件到了却没有新片：可能是重复事件或对象还没落卡，留一行可查
-                    DebugLog.i(
-                        DebugLog.TAG_CAMERA, "tether wake, no new photos",
-                        mapOf("sid" to g.diagId, "objects" to handles.size)
-                    )
-                }
-                for (photo in fresh) {
-                    processNewPhoto(g, processor, photo)
-                    if (isDead(g)) return
+                        notice = "自动出片遇到异常，已跳过本轮（继续监听新片）"
+                    }
+                    delay(TETHER_POLL_MS)
                 }
             }
         } catch (c: CancellationException) {
@@ -1052,7 +1136,29 @@ class CameraController(
         processor: TetherProcessor,
         photo: CameraPhoto
     ) = outputMutex.withLock {
-        processNewPhotoLocked(g, processor, photo)
+        try {
+            processNewPhotoLocked(g, processor, photo)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            // 这一张处理途中抛了异常：交还重试（次数有上界，由 TetherProcessor 记账）——
+            // 留在「在途」里它从此不会再被交付，一个坏对象也不该让整条自动出片退出。
+            val err = t.message ?: t.javaClass.simpleName
+            processor.releaseForRetry(photo.handle)
+            val suffix =
+                if (processor.failCount(photo.handle) < TetherProcessor.MAX_RETRY_PER_PHOTO) "（将自动重试）" else ""
+            lastShot = lastShot?.copy(status = "出片异常：$err$suffix", ok = false)
+            appendDiag("${photo.filename} → 出片异常：$err$suffix")
+            // 新片照样进列表：自动出片救不回来的，用户还能手动选中补出
+            photos = listOf(photo) + photos.filter { it.handle != photo.handle }
+            DebugLog.w(
+                DebugLog.TAG_CAMERA, "tether process crashed",
+                mapOf(
+                    "sid" to g.diagId, "handle" to photo.handle, "file" to photo.filename,
+                    "err" to err, "failCount" to processor.failCount(photo.handle)
+                )
+            )
+        }
     }
 
     private suspend fun processNewPhotoLocked(
@@ -1104,12 +1210,13 @@ class CameraController(
                 val reason = item?.message ?: "无结果"
                 // 审计 01 P1-2：可重试失败（拉取/导出）交还句柄下一轮重拉，
                 // 上限与坏对象记账在 TetherProcessor 内；确定性失败保持记账，
-                // 不反复下载整张。releaseForRetry 自带诊断行。
+                // 不反复下载整张（因配对被跳过的另一格式会放回来当备胎）。
+                // releaseForRetry / markFailed 自带诊断行。
                 val retryable = item?.retryable == true
                 if (retryable) {
                     processor.releaseForRetry(photo.handle)
                 } else {
-                    processor.markDone(photo.handle)
+                    processor.markFailed(photo.handle)
                 }
                 val retrySuffix = if (retryable) "（将自动重试）" else ""
                 lastShot = lastShot?.copy(status = "出片失败：$reason$retrySuffix", ok = false)
@@ -1168,11 +1275,25 @@ class CameraController(
     }
 
     fun selectAllOrNone() {
-        selectedHandles = if (selectedHandles.size == photos.size && photos.isNotEmpty()) {
-            emptySet()
-        } else {
-            photos.map { it.handle }.toSet()
-        }
+        selectedHandles = PhotoSelection.toggle(selectedHandles, photos.map { it.handle }.toSet())
+    }
+
+    /** 只选星标的（正好已全选星标时再点是全不选）：拍完先挑片、再一键出片。 */
+    fun selectStarredOrNone() {
+        val handles = photos.map { it.handle }
+        selectedHandles = PhotoSelection.toggle(
+            selectedHandles,
+            PhotoSelection.pick(handles, starredHandles, inMarked = true)
+        )
+    }
+
+    /** 只选还没出片的：自动出片关过一阵、或个别失败之后，补出剩下的那几张。 */
+    fun selectUnexportedOrNone() {
+        val handles = photos.map { it.handle }
+        selectedHandles = PhotoSelection.toggle(
+            selectedHandles,
+            PhotoSelection.pick(handles, exportedHandles, inMarked = false)
+        )
     }
 
     /** 加载一张缩略图（已加载 / 已判定失败则立即返回）。 */

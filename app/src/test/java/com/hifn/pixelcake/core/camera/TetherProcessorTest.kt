@@ -174,4 +174,152 @@ class TetherProcessorTest {
         assertEquals(0, p.failCount(7))
         assertTrue(p.collectNewPhotos(listOf(7), info).isEmpty())
     }
+
+    // ---- v2：记账活过循环重启 ----
+
+    @Test
+    fun v2_baselineIsSeededOncePerSession_andRestartsKeepBookkeeping() = runTest {
+        val p = processor()
+        assertTrue(p.seedBaseline(listOf(1, 2)))
+        assertEquals(
+            listOf(3),
+            p.collectNewPhotos(listOf(1, 2, 3), fakeInfoOf(3 to info("C.JPG"))).map { it.handle }
+        )
+        p.markDone(3)
+        // 循环重启又来播种：不改账 —— 开关关着时拍的 #4 仍然算新片
+        assertTrue(p.seedBaseline(listOf(1, 2, 3, 4)))
+        assertEquals(
+            "重新播种不得把本会话的新片并进基线",
+            listOf(4),
+            p.collectNewPhotos(listOf(1, 2, 3, 4), fakeInfoOf(4 to info("D.JPG"))).map { it.handle }
+        )
+    }
+
+    @Test
+    fun v2_unfinishedPhotoIsRedeliveredAfterLoopRestart() = runTest {
+        val p = processor()
+        val info = fakeInfoOf(5 to info("DSC00005.JPG"))
+        assertEquals(listOf(5), p.collectNewPhotos(listOf(5), info).map { it.handle })
+        // 在途期间不会被重复交付
+        assertTrue(p.collectNewPhotos(listOf(5), info).isEmpty())
+        // 循环被取消（没走到 markDone）后重启：必须重新交付，而不是从此漏掉
+        assertEquals(listOf(5), p.releaseInFlight())
+        assertEquals(listOf(5), p.collectNewPhotos(listOf(5), info).map { it.handle })
+        // 处理完之后重启：不再交付，也没有可放回的在途对象
+        p.markDone(5)
+        assertTrue(p.releaseInFlight().isEmpty())
+        assertTrue(p.collectNewPhotos(listOf(5), info).isEmpty())
+    }
+
+    @Test
+    fun v2_transientInfoFailureIsRetriedBeforeBooking() = runTest {
+        val p = processor()
+        var reads = 0
+        val lookup: suspend (Int) -> PtpObjectInfo? = { h ->
+            reads += 1
+            if (reads == 1) null else info("DSC00008.JPG")
+        }
+        // 事件刚到、机身正忙：第一次读不到 —— 不能当成坏对象永久跳过
+        assertTrue(p.collectNewPhotos(listOf(8), lookup).isEmpty())
+        assertEquals(listOf(8), p.collectNewPhotos(listOf(8), lookup).map { it.handle })
+    }
+
+    // ---- v2：RAW + JPEG 双格式配对 ----
+
+    @Test
+    fun v2_rawJpegInSameRound_keepsRawAndSkipsJpeg() = runTest {
+        val p = processor()
+        val info = fakeInfoOf(10 to info("DSC04836.ARW"), 11 to info("DSC04836.JPG"))
+        val out = p.collectNewPhotos(listOf(10, 11), info)
+        assertEquals(listOf(10), out.map { it.handle })
+        assertTrue(out[0].isRaw)
+        // 被跳过的 JPEG 已记账（在途的 RAW 还没进 known）
+        assertEquals(1, p.knownCount)
+        p.markDone(10)
+        assertEquals(2, p.knownCount)
+        // 之后两个都不会再单独出片
+        assertTrue(p.collectNewPhotos(listOf(10, 11), info).isEmpty())
+    }
+
+    @Test
+    fun v2_jpegArrivingAfterRaw_isSkipped() = runTest {
+        val p = processor()
+        // 第一轮：只有 RAW 落卡（它的事件先到）
+        assertEquals(
+            listOf(10),
+            p.collectNewPhotos(listOf(10), fakeInfoOf(10 to info("DSC04836.ARW"))).map { it.handle }
+        )
+        // 下一轮：同名 JPEG 才落卡 —— 同一张照片，不出片
+        val info = fakeInfoOf(10 to info("DSC04836.ARW"), 11 to info("DSC04836.JPG"))
+        assertTrue(p.collectNewPhotos(listOf(10, 11), info).isEmpty())
+    }
+
+    @Test
+    fun v2_jpegFirstOnDualFormatCamera_waitsOneRoundForRaw() = runTest {
+        val p = processor()
+        // 先见到一对 ⇒ 知道这张卡在拍双格式
+        p.collectNewPhotos(listOf(1, 2), fakeInfoOf(1 to info("DSC04835.ARW"), 2 to info("DSC04835.JPG")))
+        p.markDone(1)
+        // 下一张：JPEG 先落卡 ⇒ 暂缓一轮，不急着出片
+        assertTrue(p.collectNewPhotos(listOf(1, 2, 3), fakeInfoOf(3 to info("DSC04836.JPG"))).isEmpty())
+        // RAW 落卡 ⇒ 配对后出 RAW、跳过 JPEG
+        val out = p.collectNewPhotos(
+            listOf(1, 2, 3, 4),
+            fakeInfoOf(3 to info("DSC04836.JPG"), 4 to info("DSC04836.ARW"))
+        )
+        assertEquals(listOf(4), out.map { it.handle })
+    }
+
+    @Test
+    fun v2_deferredJpegWithoutRaw_isExportedAfterGrace() = runTest {
+        val p = processor()
+        p.collectNewPhotos(listOf(1, 2), fakeInfoOf(1 to info("DSC04835.ARW"), 2 to info("DSC04835.JPG")))
+        p.markDone(1)
+        val info = fakeInfoOf(3 to info("DSC04836.JPG"))
+        assertTrue("先暂缓一轮", p.collectNewPhotos(listOf(1, 2, 3), info).isEmpty())
+        assertEquals(
+            "等不到 RAW 就自己出片，不能一直卡着",
+            listOf(3),
+            p.collectNewPhotos(listOf(1, 2, 3), info).map { it.handle }
+        )
+    }
+
+    @Test
+    fun v2_jpegOnlyCamera_isNeverDelayed() = runTest {
+        val p = processor()
+        val info = fakeInfoOf(7 to info("DSC00007.JPG"), 8 to info("DSC00008.JPG"))
+        // 没观察到双格式：单张 JPEG 立即交付
+        assertEquals(listOf(7), p.collectNewPhotos(listOf(7), info).map { it.handle })
+        p.markDone(7)
+        assertEquals(listOf(8), p.collectNewPhotos(listOf(7, 8), info).map { it.handle })
+    }
+
+    @Test
+    fun v2_failedRawReleasesJpegSiblingAsFallback() = runTest {
+        val p = processor()
+        val info = fakeInfoOf(10 to info("DSC04836.ARW"), 11 to info("DSC04836.JPG"))
+        assertEquals(listOf(10), p.collectNewPhotos(listOf(10, 11), info).map { it.handle })
+        // RAW 解码 / 渲染确定性失败 ⇒ 被跳过的 JPEG 放回候选当备胎，且不再暂缓
+        p.markFailed(10)
+        assertEquals(listOf(11), p.collectNewPhotos(listOf(10, 11), info).map { it.handle })
+    }
+
+    @Test
+    fun v2_pairPreferenceOff_exportsBothFormats() = runTest {
+        val p = TetherProcessor(log = { logs.add(it) }, pairPreference = TetherProcessor.PairPreference.OFF)
+        val out = p.collectNewPhotos(
+            listOf(10, 11),
+            fakeInfoOf(10 to info("DSC04836.ARW"), 11 to info("DSC04836.JPG"))
+        )
+        assertEquals(listOf(10, 11), out.map { it.handle })
+    }
+
+    @Test
+    fun v2_stemIgnoresExtensionAndCase() {
+        assertEquals("DSC04836", TetherProcessor.stemOf("DSC04836.ARW"))
+        assertEquals("DSC04836", TetherProcessor.stemOf("dsc04836.jpg"))
+        assertEquals("NOEXT", TetherProcessor.stemOf("NOEXT"))
+        // 开头的点不是扩展名分隔符
+        assertEquals(".HIDDEN", TetherProcessor.stemOf(".hidden"))
+    }
 }

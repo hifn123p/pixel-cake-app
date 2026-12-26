@@ -585,6 +585,32 @@ class PtpTransport private constructor(
     private fun writeChunk(sink: OutputStream, buf: ByteArray, len: Int): Boolean =
         runCatching { sink.write(buf, 0, len) }.isSuccess
 
+    // ——— 事务日志的节流状态（只在 [txnLogLock] 内访问）———
+
+    private val txnLogLock = Any()
+
+    /** 每种操作还剩几条逐条 DEBUG 的事务。 */
+    private val txnVerboseLeft = HashMap<String, Int>()
+
+    /** 自上一行汇总以来每种操作的条数 / 最长耗时 / 失败数。 */
+    private val txnStats = HashMap<String, TxnStat>()
+
+    /** 自上一行汇总以来的事务数。 */
+    private var txnSinceSummary = 0
+
+    private class TxnStat {
+        var count = 0
+        var maxMs = 0L
+        var fails = 0
+    }
+
+    /**
+     * 事务日志。取景每秒十几帧、每帧一次事务：逐条 DEBUG 会在十几分钟里写满 2 MB 的
+     * 日志环，把真正的故障行挤出去。口径：
+     * - 每种操作只留前 [VERBOSE_TXN_PER_OP] 条逐条 DEBUG（握手 / 首帧的细节仍看得见）；
+     * - 之后只记**失败**与**慢事务**（下载 GetObject 几十 MB 本来就要几秒，不算慢）；
+     * - 每 [TXN_SUMMARY_EVERY] 条事务出一行汇总：各操作的条数 / 失败数 / 最长耗时。
+     */
     private fun logTransaction(
         operationCode: Int,
         txId: Int,
@@ -592,16 +618,54 @@ class PtpTransport private constructor(
         data: ByteArray?,
         startedAt: Long
     ) {
-        DebugLog.d(
-            DebugLog.TAG_CAMERA, "ptp txn",
-            mapOf(
-                "op" to PtpProtocol.operationName(operationCode),
-                "txId" to txId,
-                "resp" to PtpProtocol.responseName(responseCode),
-                "data" to (data?.size ?: 0),
-                "ms" to (System.currentTimeMillis() - startedAt)
-            )
-        )
+        val ms = System.currentTimeMillis() - startedAt
+        val op = PtpProtocol.operationName(operationCode)
+        val resp = PtpProtocol.responseName(responseCode)
+        val ok = PtpProtocol.isOk(responseCode)
+        synchronized(txnLogLock) {
+            txnSinceSummary += 1
+            val stat = txnStats.getOrPut(op) { TxnStat() }
+            stat.count += 1
+            if (ms > stat.maxMs) stat.maxMs = ms
+            if (!ok) stat.fails += 1
+            val left = txnVerboseLeft.getOrDefault(op, VERBOSE_TXN_PER_OP)
+            txnVerboseLeft[op] = left - 1
+            when {
+                left > 0 -> DebugLog.d(
+                    DebugLog.TAG_CAMERA, "ptp txn",
+                    mapOf(
+                        "op" to op,
+                        "txId" to txId,
+                        "resp" to resp,
+                        "data" to (data?.size ?: 0),
+                        "ms" to ms
+                    )
+                )
+                !ok -> DebugLog.w(
+                    DebugLog.TAG_CAMERA, "ptp txn failed",
+                    mapOf("op" to op, "txId" to txId, "resp" to resp, "ms" to ms)
+                )
+                ms >= SLOW_TXN_MS && operationCode != PtpProtocol.OP_GET_OBJECT -> DebugLog.w(
+                    DebugLog.TAG_CAMERA, "ptp txn slow",
+                    mapOf("op" to op, "txId" to txId, "resp" to resp, "ms" to ms)
+                )
+            }
+            if (txnSinceSummary >= TXN_SUMMARY_EVERY) {
+                val slowest = txnStats.maxByOrNull { it.value.maxMs }
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "ptp txn summary",
+                    mapOf(
+                        "txns" to txnSinceSummary,
+                        "ops" to txnStats.entries.joinToString(" ") { (name, s) ->
+                            "$name=${s.count}" + if (s.fails > 0) "/fail${s.fails}" else ""
+                        },
+                        "slowest" to (slowest?.let { "${it.key}=${it.value.maxMs}ms" } ?: "-")
+                    )
+                )
+                txnStats.clear()
+                txnSinceSummary = 0
+            }
+        }
     }
 
     /** 事件端点排空循环（守护线程；[close] 经 [eventLock] 与它互斥）。 */
@@ -666,6 +730,15 @@ class PtpTransport private constructor(
         private const val EVENT_BUFFER_BYTES = 64
         private const val DEFAULT_PACKET_SIZE = 512
         private const val DESYNC_MESSAGE = "会话已失步（上次传输中断），请重新连接相机"
+
+        /** 每种操作保留逐条 DEBUG 的事务数（见 [logTransaction]）。 */
+        private const val VERBOSE_TXN_PER_OP = 3
+
+        /** 事务耗时超过它算「慢」；GetObject 下载不计。 */
+        private const val SLOW_TXN_MS = 3_000L
+
+        /** 每多少条事务出一行汇总日志（取景约 15 fps 时 ≈ 每 40 秒一行）。 */
+        private const val TXN_SUMMARY_EVERY = 600
 
         /** 标准 PTP 事件：新增对象（参数 = 对象句柄）。 */
         const val EVENT_OBJECT_ADDED = 0x4002

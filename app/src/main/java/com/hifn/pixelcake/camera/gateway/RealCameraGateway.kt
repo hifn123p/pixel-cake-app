@@ -7,6 +7,7 @@ import com.hifn.pixelcake.camera.CameraSession
 import com.hifn.pixelcake.camera.PtpObjectInfo
 import com.hifn.pixelcake.camera.PtpTransport
 import com.hifn.pixelcake.camera.SonyRemote
+import com.hifn.pixelcake.core.camera.HandleQueryMerge
 import com.hifn.pixelcake.core.edit.preset.Preset
 import com.hifn.pixelcake.diag.DebugLog
 import kotlinx.coroutines.CancellationException
@@ -69,10 +70,13 @@ class RealCameraGateway(
      * 审计 01 P0-2：失败一律返回 null，与「卡上确实无对象」（空列表）严格区分。
      * 无存储 / 查询被拒 / 异常都打 WARN 带原因 —— 旧口径把三者都吞成空列表，
      * 基线失败时全卡旧片会被当新片导出。
+     *
+     * 双卡机身逐张卡查询后合并（[HandleQueryMerge]）：只查第一张卡时，写到第二张卡的
+     * 新片会出现在相册列表里，却永远不会自动出片。任一张卡查询失败整体算失败。
      */
     override suspend fun objectHandles(): List<Int>? {
-        val storageId = session.storageIds.firstOrNull()
-        if (storageId == null) {
+        val storages = session.storageIds
+        if (storages.isEmpty()) {
             DebugLog.w(
                 DebugLog.TAG_CAMERA, "object handles failed: no storage",
                 mapOf("sid" to diagId, "label" to label)
@@ -80,19 +84,22 @@ class RealCameraGateway(
             return null
         }
         return try {
-            val query = session.objectHandles(storageId)
-            if (!query.ok) {
+            val queries = storages.map { session.objectHandles(it) }
+            val failed = queries.firstOrNull { !it.ok }
+            val merged = HandleQueryMerge.merge(queries.map { if (it.ok) it.handles else null })
+            if (merged == null) {
                 DebugLog.w(
                     DebugLog.TAG_CAMERA, "object handles query rejected",
                     mapOf(
                         "sid" to diagId,
-                        "mode" to query.mode,
-                        "failure" to (query.failure ?: "-")
+                        "storages" to storages.size,
+                        "mode" to (failed?.mode ?: "-"),
+                        "failure" to (failed?.failure ?: "-")
                     )
                 )
                 null
             } else {
-                query.handles
+                merged
             }
         } catch (c: CancellationException) {
             throw c

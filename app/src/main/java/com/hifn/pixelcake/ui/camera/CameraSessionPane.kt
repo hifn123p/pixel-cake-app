@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifn.pixelcake.camera.CameraPhoto
 import com.hifn.pixelcake.camera.gateway.CameraGateway
+import com.hifn.pixelcake.core.camera.PhotoSelection
 import com.hifn.pixelcake.ui.components.CapsuleNote
 import com.hifn.pixelcake.ui.components.SectionHeader
 import com.hifn.pixelcake.ui.components.amberChipColors
@@ -503,6 +504,30 @@ private fun FilmStrip(controller: CameraController, gateway: CameraGateway, onOp
             }
         }
     )
+    // 一键挑片：拍完先给几张点星，再「选星标」批量出片；自动出片关过一阵、或个别失败之后，
+    // 「选未出片」把剩下的一次选上补出。手感与「全选」一致：正好已选中时再点一次是取消。
+    val handles = photos.map { it.handle }
+    val starredTarget = PhotoSelection.pick(handles, controller.starredHandles, inMarked = true)
+    val unexportedTarget = PhotoSelection.pick(handles, controller.exportedHandles, inMarked = false)
+    if (photos.isNotEmpty()) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s)
+        ) {
+            PickChip(
+                label = "选星标" + if (starredTarget.isEmpty()) "" else " · ${starredTarget.size}",
+                selected = controller.selectedHandles.isNotEmpty() && controller.selectedHandles == starredTarget,
+                enabled = starredTarget.isNotEmpty() && !controller.batchRunning,
+                onClick = { controller.selectStarredOrNone() }
+            )
+            PickChip(
+                label = "选未出片" + if (unexportedTarget.isEmpty()) "" else " · ${unexportedTarget.size}",
+                selected = controller.selectedHandles.isNotEmpty() && controller.selectedHandles == unexportedTarget,
+                enabled = unexportedTarget.isNotEmpty() && !controller.batchRunning,
+                onClick = { controller.selectUnexportedOrNone() }
+            )
+        }
+    }
     val listState = rememberLazyListState()
     // 新片插在最前时把视口拉回去：LazyRow 按 key 锚定「原来排第一的那张」，
     // 不拉的话新片会落在视口左侧外面 —— 拍完反而看不到自己刚拍的（走查截图实证）。
@@ -524,6 +549,25 @@ private fun FilmStrip(controller: CameraController, gateway: CameraGateway, onOp
             ThumbItem(controller, gateway, photo, onOpen)
         }
     }
+}
+
+/** 挑片芯片（选星标 / 选未出片）：与预设行同一套琥珀配色与尺寸。 */
+@Composable
+private fun PickChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        shape = Radius.chip,
+        modifier = Modifier.height(36.dp),
+        label = {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+            )
+        },
+        colors = amberChipColors()
+    )
 }
 
 @Composable
