@@ -161,6 +161,18 @@ def back():
     time.sleep(1.2)
 
 
+def editor_open(txt):
+    """编辑器是否已打开。返回 True/False。
+
+    ⚠️ 不能拿「导出」当判据：v0.9.7 首页的「自动出片」说明卡里就有「自动精修导出」，
+    导入失败退回首页时会被误判成「编辑器已开」—— abort 标记不写、防假绿闸门跟着失效
+    （2026-12-26 走查核对发现）。只用编辑器独有的语义：撤销（顶栏图标的读屏名，禁用态也在树上）、
+    Deck 把手（展开 / 收起两种描述）。
+    """
+    t = txt or ""
+    return ("撤销" in t) or ("调整参数面板高度" in t) or ("展开参数面板" in t)
+
+
 PKG = "com.hifn.pixelcake.debug"  # debug 变体的 applicationId（suffix=.debug）
 
 
@@ -200,7 +212,8 @@ shot("01_home")
 #     后备：Photo Picker）。SAF 的 */* 接受 jpg：openInEditor 按 mime/后缀路由解码。
 def import_via_saf(tag):
     """打开「文件 ARW」→ Recent 直接点目标文件；不在 Recent 就走根目录导航。"""
-    if not tap("text", "文件 ARW", f"{tag}_saf_open", wait=3.0):
+    # v0.9.7 首页入口卡是「标签 + 说明」两行 Text：contains=True 在「合并 / 不合并」两种 dump 模型下都命中
+    if not tap("text", "文件 ARW", f"{tag}_saf_open", wait=3.0, contains=True):
         return False
     # v0.7.4：SAF Recent 首次打开可能为空（ExternalStorageProvider 首扫竞态）
     # ⇒ 轮询最多 30s，而不是一次 dump 定成败。
@@ -249,7 +262,7 @@ for import_attempt in range(3):
     saf_ok = import_via_saf(f"B{import_attempt}")
     if not saf_ok:
         # 后备：Photo Picker（MediaStore 就绪时才有效）；picker 列表加载也带重试
-        tap("text", "相册", f"02_tap_gallery{import_attempt}", wait=3.0)
+        tap("text", "相册", f"02_tap_gallery{import_attempt}", wait=3.0, contains=True)
         shot("03_photo_picker")
         photo_nodes = []
         for pick_try in range(4):
@@ -269,7 +282,7 @@ for import_attempt in range(3):
     # 编辑器是否已开（重试轮里任一路成功即算）——没开就回首页重试
     time.sleep(6.0)
     root_chk, t_chk = dump(f"editor_check{import_attempt}")
-    if "导出" in (t_chk or "") or "撤销" in (t_chk or ""):
+    if editor_open(t_chk):
         editor_opened = True
         results.append(f"IMPORT OK on attempt {import_attempt}")
         break
@@ -308,7 +321,7 @@ if not editor_opened:
             if import_via_saf(f"BF{_try}"):
                 time.sleep(6.0)
                 _rc, _tc = dump(f"editor_check_final{_try}")
-                if "导出" in (_tc or "") or "撤销" in (_tc or ""):
+                if editor_open(_tc):
                     editor_opened = True
                     results.append(f"IMPORT OK on final try {_try}")
                     break
@@ -318,8 +331,8 @@ if not editor_opened:
 time.sleep(6.0)
 root, txt = dump("editor")
 shot("05_editor_first_frame")
-# 进入校验：编辑器的顶栏特征文案（撤销/导出）。没进去就记录，后续步骤自会 NOT FOUND。
-editor_in = "导出" in txt or "撤销" in txt
+# 进入校验：编辑器独有的读屏名 / 把手描述（见 editor_open）。没进去就记录，后续步骤自会 NOT FOUND。
+editor_in = editor_open(txt)
 results.append(f"EDITOR OPEN: {editor_in}")
 print("editor open:", editor_in)
 if not editor_in:
@@ -551,9 +564,9 @@ shot("40_double_tap_zoom")
 # —— v0.7.4 复测：直方图悬浮小卡 → 展开全宽条 ——
 tap("content-desc", "RGB 直方图", "40b_hist_expand", wait=1.2, contains=True, allow_missing=True, attempts=3)
 shot("40c_hist_expanded")
-# —— v0.7.4 复测：直方图悬浮小卡 → 展开全宽条 ——
-tap("content-desc", "RGB 直方图", "40b_hist_expand", wait=1.2, contains=True, allow_missing=True, attempts=3)
-shot("40c_hist_expanded")
+# 再点一下收回小卡（后面的步骤都在收起态上跑）；截图另存，别覆盖上面那张展开态的证据
+tap("content-desc", "RGB 直方图", "40b_hist_collapse", wait=1.2, contains=True, allow_missing=True, attempts=3)
+shot("40d_hist_collapsed")
 # 复位胶囊
 tap("text", "复位", "41_zoom_reset", wait=1.0, contains=True, allow_missing=True)
 
@@ -591,7 +604,7 @@ time.sleep(1.5)
 run(["shell", "am", "start", "-n", "com.hifn.pixelcake.debug/com.hifn.pixelcake.MainActivity"])
 time.sleep(9.0)
 root, t = dump("61b_session_restore")
-restored = "导出" in t and "撤销" in t
+restored = editor_open(t)
 # 冷启动自动恢复：有会话存档就**直接恢复进编辑器**（MainActivity 的冷启动恢复 effect，
 # 顶部提示「已恢复上次的编辑会话」）；首页的「继续上次编辑」胶囊是误触返回之后的另一条入口。
 # 旧判据只认首页胶囊 —— 与自动恢复的实际行为相反，于是永远判 False。
@@ -657,16 +670,34 @@ try:
         root, t = dump("K2_camera_live")
         shot("42_camera_liveview")
         has_frame = bool(find_nodes(root, "content-desc", "取景画面"))
+        # 电量胶囊 v0.9.7 起不再上手机（在机身上看）：反向断言它没出现，免得永远记一笔 False。
+        # 悬浮遥控快门只在机身声明遥控能力时出现（演示相机声明了）：这里一并记录它在不在。
+        shutter_btn = bool(find_nodes(root, "content-desc", "遥控快门"))
         results.append(f"CAMERA LIVEVIEW: frame-desc={has_frame} live-badge={'LIVE' in (t or '')} "
-                       f"battery={'电量 78%' in (t or '')} exposure={'1/125s' in (t or '')} "
+                       f"exposure={'1/125s' in (t or '')} shutter-btn={shutter_btn} "
+                       f"battery-hud-gone={'电量' not in (t or '')} "
                        f"demo-label={'演示相机' in (t or '')} disconnect-btn={'断开' in (t or '')} "
                        f"home-tabbar-gone={'调色台' not in (t or '')}")
 
-        # 遥控快门：演示模式 350ms 回执 → 状态循环取「刚拍的那张」→ 自动出片（演示不写相册）
+        # 遥控快门（取景区右下角的悬浮钮）：演示模式 350ms 回执 → 状态循环取「刚拍的那张」
+        # → 自动出片（演示不写相册）。状态条在控制区最上面，不用滚就读得到。
         tap("content-desc", "遥控快门", "K2_shutter", wait=0.5, allow_missing=True)
         time.sleep(3.0)
         root, t = dump("K2_camera_after_shot")
         shot("43_camera_after_shutter")
+        results.append(f"CAMERA SHOT: last-shot-card={'刚拍的' in (t or '')} "
+                       f"exported={'已导出到相册' in (t or '')}")
+
+        # 缩略图栏 v0.9.7 起排在控制区靠下（状态条 / 出片预设 / 自动出片开关之后），首屏只露一条边：
+        # 把控制区往上滚再选片；一屏没露出来就再滚（最多 3 次）。手势起点落在控制区内，
+        # 落到取景框上会被当成「点按暂停」。
+        thumbs = []
+        for scroll_try in range(3):
+            swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.40), ms=500, wait=1.4)
+            root, _ = dump(f"K2_thumb_scan{scroll_try}")
+            thumbs = find_contains(root, "content-desc", "照片 DSC0")
+            if thumbs:
+                break
         # 新片要排在缩略图栏**最左**（可视第一位）：LazyRow 按 key 锚定旧的首页项，
         # 不主动滚回去的话新片会落在视口左侧外面
         fresh = find_nodes(root, "content-desc", "照片 DSC04836.ARW")
@@ -674,23 +705,22 @@ try:
         fresh_c = bounds_center(fresh[0]) if fresh else None
         old_c = bounds_center(old[0]) if old else None
         newest_leftmost = bool(fresh_c and old_c and fresh_c[0] < old_c[0])
-        results.append(f"CAMERA SHOT: last-shot-card={'刚拍的' in (t or '')} "
-                       f"exported={'已导出到相册' in (t or '')} new-thumb={bool(fresh)} "
-                       f"newest-leftmost={newest_leftmost}")
+        results.append(f"CAMERA NEW THUMB: new-thumb={bool(fresh)} "
+                       f"newest-leftmost={newest_leftmost} scrolls={scroll_try + 1}")
 
-        # 选片：点第二张缩略图（第一张是刚拍的新片）→ 吸底操作条变成「批量出片 1 张」
-        root, _ = dump("K2_thumb_scan")
-        thumbs = find_contains(root, "content-desc", "照片 DSC0")
+        # 选片：点第二张缩略图（第一张是刚拍的新片）→ 底部操作条变成「批量出片 1 张」
         target = next((n for n in thumbs if n.get("content-desc") == "照片 DSC04834.ARW"),
                       thumbs[1] if len(thumbs) > 1 else None)
-        if target is not None:
-            c = bounds_center(target)
+        c = bounds_center(target) if target is not None else None
+        if c:
             run(["shell", "input", "tap", str(c[0]), str(c[1])])
             results.append(f"CAMERA SELECT: tapped {target.get('content-desc')} at {c} "
                            f"(visible thumbs={len(thumbs)})")
             time.sleep(1.2)
         else:
-            results.append(f"CAMERA SELECT: no thumbnail found (thumbs={len(thumbs)})")
+            # 零尺寸 bounds（被裁到只剩一条边）以前会在这里抛 TypeError ⇒ 整段 K2 被 except 吞掉、
+            # 末尾的 back() 不执行，相机页一直开着连带设置页走查全灭。
+            results.append(f"CAMERA SELECT: no tappable thumbnail (thumbs={len(thumbs)})")
         root, t = dump("K2_camera_selected")
         shot("44_camera_selected")
         results.append(f"CAMERA SELECT STATE: batch-1={'批量出片 1 张' in (t or '')} "
@@ -708,12 +738,19 @@ try:
                 time.sleep(0.4)
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
 
-        # 下半页：预设 / 自动出片开关 / 会话诊断（取景框与快门在首屏，滚一屏才看得到）
-        swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.26), ms=500, wait=1.4)
+        # 下半页：预设 / 自动出片开关 / 会话诊断。v0.9.7 起控制区自己滚、取景框恒在上半屏；
+        # 选片时已经滚到底，「出片预设」若被顶出视口就往回滚一点再读一次（两处读到的合并判断）。
+        swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.40), ms=500, wait=1.4)
         root, t = dump("K2_camera_lower")
         shot("46_camera_lower")
-        results.append(f"CAMERA LOWER: presets={'出片预设' in (t or '')} auto-export={'拍完自动出片' in (t or '')} "
-                       f"diag={'会话诊断' in (t or '')} action-bar={'批量出片' in (t or '')}")
+        t_lower = t or ""
+        if "出片预设" not in t_lower:
+            swipe(int(W * 0.5), int(H * 0.55), int(W * 0.5), int(H * 0.80), ms=400, wait=1.2)
+            root, t2 = dump("K2_camera_lower_top")
+            shot("46b_camera_lower_top")
+            t_lower += t2 or ""
+        results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} auto-export={'拍完自动出片' in t_lower} "
+                       f"diag={'会话诊断' in t_lower} action-bar={'批量出片' in t_lower}")
 
         # 断开：会话释放，回到连接页（诊断里留下本次会话的记录）
         tap("text", "断开", "K2_disconnect", wait=2.5, allow_missing=True, attempts=3)
@@ -775,8 +812,8 @@ results.append(f"SETTINGS RESET CANCELLED: {'恢复全部默认设置' not in (r
 # ———— L. 边界：tiny.jpg ————
 tap("text", "调色台", "70_back_darkroom", wait=1.5, contains=True, allow_missing=True)
 # tiny 走同一条 SAF 路：Pictures 里点 tiny.jpg（文件名可点，无歧义）
-if not tap("text", "文件 ARW", "71_saf_open", wait=3.0, allow_missing=True):
-    tap("text", "相册", "71_open_gallery2", wait=3.0, allow_missing=True)
+if not tap("text", "文件 ARW", "71_saf_open", wait=3.0, contains=True, allow_missing=True):
+    tap("text", "相册", "71_open_gallery2", wait=3.0, contains=True, allow_missing=True)
 root, _ = dump("72_saf_tiny")
 t_node = find_contains(root, "text", "tiny.jpg")
 if not t_node:
@@ -796,7 +833,7 @@ else:
 time.sleep(6.0)
 root, ttxt = dump("tiny_editor")
 shot("73_tiny_editor")
-results.append(f"TINY EDITOR OPEN: {'导出' in ttxt or '撤销' in ttxt}")
+results.append(f"TINY EDITOR OPEN: {editor_open(ttxt)}")
 # —— 平色疑点复现探针（§19.5）：首帧渲染期间就横拖参数 ——
 # tier=low 模拟器首帧可达十几秒；此窗口内拖曝光曾在旧轮次复现「渲染完成后短暂平色」。
 # 若 shot 75（渲染沉降后）出现均匀平色 + 直方图三尖峰，疑点坐实（app-debuglog 同步取证）；
