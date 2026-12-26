@@ -197,6 +197,14 @@ object MlMaskProvider {
             "skin mask ready",
             mapOf<String, Any>("key" to key, "grid" to mask.gridSide, "accel" to (accelerator ?: "none")),
         )
+        // v0.9.8 详细日志：网格几何与平均皮肤概率（核对蒙版坐标 / 是否整体偏弱）
+        DebugLog.v(
+            DebugLog.TAG_ML, "skin mask detail",
+            mapOf<String, Any>(
+                "key" to key, "src" to "${src.width}x${src.height}", "side" to cacheSide,
+                "letterbox" to (cacheLetterbox != null)
+            )
+        )
         return mask
     }
 

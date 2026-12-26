@@ -879,10 +879,28 @@ class CameraController(
             // 400ms 一行全量状态只会把日志刷爆。
             var prevD221: Int? = null
             var prevCapturedReady: Boolean? = null
+            var verboseTick = 0
             while (true) {
                 val state = g.state()
                 if (state != null) {
                     liveState = state
+                    // v0.9.8 详细日志：每约 4 秒（10 次轮询）一行完整状态快照 ——
+                    // 电量 / 曝光 / 对焦 / 对象计数；常规日志仍只记变化，不刷屏。
+                    verboseTick += 1
+                    if (verboseTick % 10 == 0) {
+                        DebugLog.v(
+                            DebugLog.TAG_CAMERA, "sony state tick",
+                            mapOf(
+                                "sid" to g.diagId,
+                                "battery" to (state.batteryPercent ?: -1),
+                                "exposure" to (state.exposureLabel() ?: "-"),
+                                "d221" to (state.liveViewStatus ?: -1),
+                                "focus" to (state.focusFound ?: -1),
+                                "objectInMemory" to (state.objectInMemory ?: -1),
+                                "records" to state.recordCount
+                            )
+                        )
+                    }
                     if (state.liveViewStatus != prevD221) {
                         DebugLog.i(
                             DebugLog.TAG_CAMERA, "D221 changed",
@@ -1098,6 +1116,18 @@ class CameraController(
                         processNewPhoto(g, processor, photo)
                         if (isDead(g)) return
                     }
+                    // v0.9.8 详细日志：每轮（事件或 2.5s 节拍）记一行「查了几个对象 / 有没有新片」，
+                    // 真机上「拍了没反应」时能分清是没轮询、轮询失败、还是没新片。
+                    DebugLog.v(
+                        DebugLog.TAG_CAMERA, "tether round",
+                        mapOf(
+                            "sid" to g.diagId,
+                            "trigger" to if (wokeByEvent) "event" else "poll",
+                            "objects" to handles.size,
+                            "fresh" to fresh.size,
+                            "known" to processor.knownCount
+                        )
+                    )
                     roundFails = 0
                 } catch (c: CancellationException) {
                     throw c
@@ -1304,6 +1334,8 @@ class CameraController(
             val bytes = g.thumb(handle)
             if (bytes == null) {
                 thumbFailed.add(handle)
+                // v0.9.8：缩略图读不出（占位圈转不停）—— 详细模式留一行；常规模式不刷屏
+                DebugLog.v(DebugLog.TAG_CAMERA, "thumb failed", mapOf("handle" to handle, "sid" to g.diagId))
                 return
             }
             // 缩略图与取景帧共用同一条 USB 会话：让出一拍，取景先走

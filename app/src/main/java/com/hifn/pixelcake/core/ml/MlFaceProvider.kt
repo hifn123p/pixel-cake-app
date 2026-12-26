@@ -110,6 +110,18 @@ object MlFaceProvider {
                     "maxScore" to (faces.maxOfOrNull { it.score } ?: -1f),
                 ),
             )
+            // v0.9.8 详细日志：每张脸的框与分数（真机核对「框住的是不是脸、分数够不够门槛」）
+            if (faces.isNotEmpty()) {
+                DebugLog.v(
+                    DebugLog.TAG_ML, "face boxes",
+                    mapOf(
+                        "key" to key,
+                        "boxes" to faces.joinToString("; ") {
+                            "%.0f,%.0f-%.0f,%.0f@%.2f".format(it.xmin, it.ymin, it.xmax, it.ymax, it.score)
+                        }
+                    )
+                )
+            }
             faces
         } catch (t: Throwable) {
             if (t is OutOfMemoryError) {

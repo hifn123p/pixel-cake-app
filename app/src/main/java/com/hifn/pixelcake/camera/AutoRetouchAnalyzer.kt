@@ -237,6 +237,27 @@ object AutoRetouchAnalyzer {
                 AutoParams.Result(preset.params, 0f, 0f)
             }
 
+            // v0.9.8 详细日志：皮肤统计与修正量 —— 真机核对「为什么曝光没动 / 白平衡修了多少」
+            // 时先看这一行（sRGB 均值、线性亮度、覆盖率、是否可信、最终 EV / 温度修正）。
+            if (stats != null) {
+                DebugLog.v(
+                    DebugLog.TAG_CAMERA, "auto retouch skin stats",
+                    mapOf(
+                        "file" to photo.filename,
+                        "meanR" to fmt(stats.meanR), "meanG" to fmt(stats.meanG), "meanB" to fmt(stats.meanB),
+                        "luma" to fmt(stats.luma), "lumaLinear" to fmt(stats.lumaLinear),
+                        "coverage" to fmt(stats.coverage), "reliable" to stats.reliable,
+                        "expDeltaEv" to fmt(corrected.exposureDeltaEv),
+                        "tempDelta" to fmt(corrected.temperatureDelta)
+                    )
+                )
+            } else {
+                DebugLog.v(
+                    DebugLog.TAG_CAMERA, "auto retouch skin stats",
+                    mapOf("file" to photo.filename, "stats" to "unavailable")
+                )
+            }
+
             return done(
                 plan = plan,
                 params = corrected.params,

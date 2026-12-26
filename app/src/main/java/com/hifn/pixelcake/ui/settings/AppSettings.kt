@@ -73,6 +73,7 @@ private const val KEY_TETHER_AUTO_EXPORT = "tether_auto_export"
 private const val KEY_CAMERA_PRESET = "camera_default_preset"
 private const val KEY_CAMERA_HOST_PRIORITY = "camera_host_priority"
 private const val KEY_CAMERA_AUTO_RETOUCH = "camera_auto_retouch"
+private const val KEY_VERBOSE_LOG = "verbose_log"
 
 /** 版本戳存放的键。它自己不需要迁移，也不对应任何设置项。 */
 private const val KEY_SETTINGS_VERSION = "settings_version"
@@ -342,6 +343,19 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean(KEY_CAMERA_AUTO_RETOUCH, value).apply()
         }
 
+    /**
+     * 详细调试日志（v0.9.8，真机测试期默认开）。为真时 [com.hifn.pixelcake.diag.DebugLog.v]
+     * 才落盘：逐轮状态快照 / 人脸与皮肤统计 / 逐条事务 / 每张出片参数等排障细节。
+     * 由 MainActivity 通过 `DebugLog.setVerbose` 下发；新增键无需迁移（读不到走默认值）。
+     */
+    private var verboseLogState by mutableStateOf(prefs.getBoolean(KEY_VERBOSE_LOG, true))
+    var verboseLog: Boolean
+        get() = verboseLogState
+        set(value) {
+            verboseLogState = value
+            prefs.edit().putBoolean(KEY_VERBOSE_LOG, value).apply()
+        }
+
     /** 自动蒙版（AI 皮肤识别）默认开关。编辑页里的开关与它是**同一个状态**。 */
     private var autoMaskState by mutableStateOf(prefs.getBoolean(KEY_AUTO_MASK, true))
     var autoMask: Boolean
@@ -369,6 +383,7 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         cameraHostPriority = false
         tetherAutoExport = true
         cameraAutoRetouch = true
+        verboseLog = true
         cameraDefaultPresetId = "portra"
         exportFormat = ExportFormat.JPEG
         jpegQuality = JpegQuality.Standard

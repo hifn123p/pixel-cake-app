@@ -498,7 +498,18 @@ class CameraSession private constructor(
                 PtpProtocol.OP_GET_THUMB, intArrayOf(handle), maxDataBytes = THUMB_MAX_BYTES
             )
             val bytes = r.data
-            if (!r.ok || bytes == null || bytes.isEmpty()) null else bytes
+            val ok = r.ok && bytes != null && bytes.isNotEmpty()
+            if (!ok) {
+                // v0.9.8：缩略图读不出是「占位圈转不停」的直接原因 —— 详细模式下留一行可查
+                DebugLog.v(
+                    DebugLog.TAG_CAMERA, "thumb unavailable",
+                    mapOf(
+                        "sid" to diagId, "handle" to handle,
+                        "resp" to (r.failure ?: r.responseName()), "bytes" to (bytes?.size ?: 0)
+                    )
+                )
+            }
+            if (ok) bytes else null
         }
     }
 
@@ -608,7 +619,18 @@ class CameraSession private constructor(
     }
 
     private suspend fun readObjectInfo(handle: Int): PtpObjectInfo? = withContext(Dispatchers.IO) {
-        transport.execute(PtpProtocol.OP_GET_OBJECT_INFO, handle).data?.let { parseObjectInfo(it) }
+        val r = transport.execute(PtpProtocol.OP_GET_OBJECT_INFO, handle)
+        val info = r.data?.let { parseObjectInfo(it) }
+        if (info == null) {
+            DebugLog.v(
+                DebugLog.TAG_CAMERA, "object info unavailable",
+                mapOf(
+                    "sid" to diagId, "handle" to handle,
+                    "resp" to (r.failure ?: r.responseName()), "bytes" to (r.data?.size ?: 0)
+                )
+            )
+        }
+        info
     }
 
     private suspend fun listPhotosUnlocked(maxItems: Int): CameraPhotoList =

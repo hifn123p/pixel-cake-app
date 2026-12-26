@@ -382,6 +382,8 @@ object CameraBatch {
                     logItemFailed(name, stage, "RAW 渲染返回 null", renderMs)
                     ItemResult(name, false, null, "RAW 渲染失败", 0L, handle = photo.handle, status = status)
                 } else {
+                    // v0.9.8 详细日志：这一张到底带了什么参数进渲染（真机对照成片用）
+                    logRenderParams(name, outcome, bitmap.width, bitmap.height)
                     DebugLog.i(
                         DebugLog.TAG_CAMERA, "batch render ok",
                         mapOf(
@@ -432,6 +434,7 @@ object CameraBatch {
                         )
                         val renderMs = System.currentTimeMillis() - renderStarted
                         if (!ok) throw IllegalStateException("srgb render size mismatch ${w}x$h")
+                        logRenderParams(name, outcome, w, h)
                         DebugLog.i(
                             DebugLog.TAG_CAMERA, "batch render ok",
                             mapOf(
@@ -461,6 +464,30 @@ object CameraBatch {
                 retryable = stage == "导出"
             )
         }
+    }
+
+    /**
+     * v0.9.8 详细日志：一张成片进渲染时的实际参数（只在「详细调试日志」开启时落盘）。
+     * 真机对照「状态行说已精修，成片看起来没变化」时，先看这一行：磨皮强度 / 半径 /
+     * 曝光与白平衡修正量 / 调色基值到底是多少。
+     */
+    private fun logRenderParams(name: String, outcome: AutoRetouchAnalyzer.Outcome, w: Int, h: Int) {
+        val p = outcome.params
+        DebugLog.v(
+            DebugLog.TAG_CAMERA, "batch render params",
+            mapOf(
+                "file" to name, "out" to "${w}x${h}",
+                "status" to outcome.plan.status.label, "reason" to outcome.plan.reason,
+                "smoothing" to outcome.retouch.neutralGray.strength,
+                "radiusNorm" to outcome.retouch.neutralGray.radiusNorm,
+                "hasMask" to (outcome.mask != null),
+                "expEv" to p.exposureEv, "contrast" to p.contrast,
+                "temperature" to p.temperature, "tint" to p.tint,
+                "vibrance" to p.vibrance, "saturation" to p.saturation,
+                "colorRef" to outcome.retouch.colorTransfer.refId,
+                "colorIntensity" to outcome.retouch.colorTransfer.intensity
+            )
+        )
     }
 
     /** 单张失败统一日志：阶段名 + 原因 + 下一步提示（真机验收按 stage 分流排查）。 */

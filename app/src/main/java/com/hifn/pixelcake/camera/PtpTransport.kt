@@ -630,6 +630,9 @@ class PtpTransport private constructor(
             if (!ok) stat.fails += 1
             val left = txnVerboseLeft.getOrDefault(op, VERBOSE_TXN_PER_OP)
             txnVerboseLeft[op] = left - 1
+            // 详细调试日志开启时，每种操作前几条之后的常规事务也逐条落盘
+            // （取景帧的 GetObject 除外 —— 每秒十几帧，只靠汇总）；失败 / 慢事务照常 WARN。
+            val verboseTxn = DebugLog.verbose && operationCode != PtpProtocol.OP_GET_OBJECT
             when {
                 left > 0 -> DebugLog.d(
                     DebugLog.TAG_CAMERA, "ptp txn",
@@ -648,6 +651,16 @@ class PtpTransport private constructor(
                 ms >= SLOW_TXN_MS && operationCode != PtpProtocol.OP_GET_OBJECT -> DebugLog.w(
                     DebugLog.TAG_CAMERA, "ptp txn slow",
                     mapOf("op" to op, "txId" to txId, "resp" to resp, "ms" to ms)
+                )
+                verboseTxn -> DebugLog.v(
+                    DebugLog.TAG_CAMERA, "ptp txn",
+                    mapOf(
+                        "op" to op,
+                        "txId" to txId,
+                        "resp" to resp,
+                        "data" to (data?.size ?: 0),
+                        "ms" to ms
+                    )
                 )
             }
             if (txnSinceSummary >= TXN_SUMMARY_EVERY) {

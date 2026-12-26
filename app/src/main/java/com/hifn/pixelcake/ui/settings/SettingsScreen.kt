@@ -401,14 +401,16 @@ fun SettingsScreen(
                             onDismissRequest = { confirmReset = false },
                             title = { Text("恢复全部默认设置？") },
                             // v0.9.6（功能审计）：文案必须与 `AppSettings.reset()` 实际重置的
-                            // **十二项**逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
+                            // 各项逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
                             // 结果相机自动打开 / 自动导出 / 默认修图参数 / 导出长边都被重置了。
+                            // v0.9.8：新增「详细调试日志」→ 十三项。
                             text = {
                                 Text(
-                                    "以下 12 项会回到默认值：主题模式、降低透明度、放大文本、" +
+                                    "以下 13 项会回到默认值：主题模式、降低透明度、放大文本、" +
                                         "自动蒙版、导出格式、JPEG 质量、导出长边、" +
                                         "USB 相机接入后自动打开相机页、相机默认修图参数、" +
-                                        "拍摄完成后自动导出相册、自动出片 AI 精修、连接时写主机优先。缓存与照片不受影响。"
+                                        "拍摄完成后自动导出相册、自动出片 AI 精修、连接时写主机优先、" +
+                                        "详细调试日志。缓存与照片不受影响。"
                                 )
                             },
                             confirmButton = {
@@ -434,6 +436,16 @@ fun SettingsScreen(
                 ) {
                     TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = { showModelCenter = true }) { Text("查看") }
                 }
+
+                Spacer(Modifier.height(Spacing.s))
+
+                // v0.9.8：真机测试期的详细调试日志（逐轮状态 / 皮肤统计 / 事务明细），默认开
+                SettingSwitchRow(
+                    title = "详细调试日志",
+                    subtitle = "逐轮状态 / 皮肤统计 / 事务明细（真机排障，默认开）",
+                    checked = settings.verboseLog,
+                    onChange = { settings.verboseLog = it }
+                )
 
                 Spacer(Modifier.height(Spacing.s))
 

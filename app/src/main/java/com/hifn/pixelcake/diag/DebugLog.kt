@@ -86,6 +86,29 @@ object DebugLog {
     @Synchronized
     fun e(tag: String, msg: String, kv: Map<String, Any>? = null) = write("ERROR", tag, msg, kv)
 
+    /**
+     * 详细调试日志开关（v0.9.8，设置页「详细调试日志」，默认开）。
+     *
+     * 为真时 [v] 才落盘：逐轮状态快照 / 皮肤统计 / 逐条事务等排障细节。
+     * 真机测试期默认开着；关掉后日志里只剩常规 INFO/WARN/ERROR。
+     */
+    @Volatile
+    var verbose: Boolean = false
+        private set
+
+    /** 切换详细日志（只在值变化时记一行生命周期日志）。 */
+    fun setVerbose(on: Boolean) {
+        if (verbose == on) return
+        verbose = on
+        i(TAG_LIFECYCLE, "debug log verbose", mapOf("verbose" to on))
+    }
+
+    /** 详细模式专用日志（DEBUG 级）：[verbose] 关闭时不写盘，不占日志环。 */
+    @Synchronized
+    fun v(tag: String, msg: String, kv: Map<String, Any>? = null) {
+        if (verbose) write("DEBUG", tag, msg, kv)
+    }
+
     private fun write(level: String, tag: String, msg: String, kv: Map<String, Any>?) {
         if (!ready.get()) return
         try {
@@ -160,15 +183,32 @@ object DebugLog {
         if (!f.exists()) return false
         flushNow()
         return try {
-            val uri: Uri = FileProvider.getUriForFile(
-                context.applicationContext,
-                context.applicationContext.packageName + AUTHORITY_SUFFIX,
-                f
-            )
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val authority = context.applicationContext.packageName + AUTHORITY_SUFFIX
+            val current: Uri = FileProvider.getUriForFile(context.applicationContext, authority, f)
+            // 轮转过的上一份日志（log_<session>.old.txt）一并分享：2MB 写满后的前半段证据也在里面
+            val old = File(f.parentFile, "${f.nameWithoutExtension}.old.txt")
+            val oldUri: Uri? = if (old.exists() && old.length() > 0) {
+                try {
+                    FileProvider.getUriForFile(context.applicationContext, authority, old)
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            val intent = if (oldUri != null) {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "text/plain"
+                    // API 33+ 的带类型重载（compileSdk 36）：无需 Suppress，lint 也不会报弃用
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList<Uri>(listOf(current, oldUri)))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, current)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             context.startActivity(Intent.createChooser(intent, "导出调试日志"))
             true

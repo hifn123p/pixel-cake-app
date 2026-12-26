@@ -145,6 +145,8 @@ class MainActivity : ComponentActivity() {
             // ⚠️ 设置对象必须建在**主题包装之外**：主题模式本身是一个设置项，
             // 主题要读它 ⇒ 它不能是主题的后代（否则「改主题要重组主题」形成循环依赖的写法）。
             val settings = rememberAppSettings()
+            // v0.9.8：详细调试日志开关下发给 DebugLog（默认开；关掉后只剩常规 INFO/WARN/ERROR）
+            LaunchedEffect(settings.verboseLog) { DebugLog.setVerbose(settings.verboseLog) }
             PixelCakeTheme(darkTheme = settings.themeMode.isDark(isSystemInDarkTheme())) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     // 「放大文本」（UI3.0 §6.1 红线，设置页有同名开关）：生效字号 =
