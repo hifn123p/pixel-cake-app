@@ -274,7 +274,7 @@ object BodyShaping {
                 if (stretch > 0f && ay > hipY) {
                     // 纵向拉伸后向映射：源 y 向髋线压缩，横向只在人物横向
                     // 范围内满量、边缘衰减（背景不跟着拉）
-                    val extent = contour.extentAt(minOf(ay, contour.bottom))
+                    val extent = contour.extentAt(minOf(ay.toFloat(), contour.bottom))
                     val lateral = if (extent != null) {
                         val (l, r) = extent
                         val d = when {
