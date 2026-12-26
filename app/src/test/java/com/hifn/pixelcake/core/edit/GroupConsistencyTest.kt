@@ -18,7 +18,9 @@ class GroupConsistencyTest {
     @Test
     fun smallDriftFallsInDeadband() {
         val anchor = skin(0.56f, 0.44f, 0.36f)
-        val current = skin(0.57f, 0.45f, 0.37f)
+        // 漂移按线性光算 EV：编码域 +0.01 已是 0.066EV（超 0.06 死区），
+        // 这里 +0.005 ≈ 0.033EV，才真落在死区内。
+        val current = skin(0.565f, 0.445f, 0.365f)
         val al = GroupConsistency.align(base, current, anchor)
         assertEquals(0f, al.exposureDeltaEv, 0f)
         assertEquals(0f, al.temperatureDelta, 0f)
