@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.ui.theme.LocalDarkTheme
 import com.hifn.pixelcake.ui.theme.Motion
@@ -64,9 +66,11 @@ import kotlin.math.round
  * ## 比例与精度（「修图时不好控制」的三个解）
  *
  * ① **双层 56dp**：上 22dp 标签/数值行（与轨道各归其位，不再挤在一层），下 34dp 纯轨道区；
- *    触控 = 整个 56dp 盒（≥48 达标）。轨道 3→**4dp**、拇指 18→**22dp** + 按下 1.15 放大 ——
- *    「亮照片上 3dp 细线几乎不可见、拇指难抓」的实测反馈。
- * ② **± 步进钮**：轨道两侧，**视觉 28dp 圆点 / 命中区 48dp**（视觉与命中分离，见
+ *    触控 = 整个 56dp 盒（≥48 达标）。轨道 **3dp**（未激活轨 alpha 略升保可见）、
+ *    拇指 **20dp** + 按下 1.08 克制放大 —— 热区由 Slider 本身保证，视觉不必再撑大。
+ *    双极参数的填充**从零点向外**长（负值向左、正值向右），单极从左端填；
+ *    零点刻度加深、1/4 与 3/4 处留弱刻度，偏离量一眼可读。
+ * ② **± 步进钮**：轨道两侧，**视觉 26dp 圆点 / 命中区 48dp**（视觉与命中分离，见
  *    [StepButton]），圆点贴轨道两端 **4dp**；单击 = ±1 步（无 step 时 = ±1% 量程）——
  *    「全宽拖动一步 9.5dp 难停在 +0.30」的精度问题由步进兜底，松手即入撤销栈。
  * ③ **零点磁吸 + 触感**：双极参数（量程跨 0）落进 ±2% 量程自动吸附 0，并给
@@ -74,9 +78,9 @@ import kotlin.math.round
  *
  * ## 禁用态口径（UI3.1 §03「禁用态统一」）
  *
- * 禁用 = **整条轨道与拇指一起降级**：活动轨不再用琥珀（否则会出现「灰拇指 + 琥珀填充」
- * 这种自相矛盾、读起来像「已调过但被锁住」的组合），改为与未激活轨同色；拇指与步进钮
- * 统一降 alpha 到 0.38。
+ * 禁用 = **整条轨道、拇指与标签一起降级**：填充不再用琥珀（否则会出现「灰拇指 + 琥珀填充」
+ * 这种自相矛盾、读起来像「已调过但被锁住」的组合），改为中性灰 alpha 保留偏离量可读性；
+ * 拇指、步进钮与标签/数值统一降 alpha 到 0.38，降对比但不显脏。
  *
  * ## 拖动状态上报（[onDraggingChange]）
  *
@@ -117,7 +121,11 @@ fun ParamSlider(
     val dark = LocalDarkTheme.current
 
     val valueColor by animateColorAsState(
-        targetValue = if (dragging) accent else MaterialTheme.colorScheme.onSurface,
+        targetValue = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            dragging -> accent
+            else -> MaterialTheme.colorScheme.onSurface
+        },
         animationSpec = Motion.springEffects(),
         label = "paramValueColor"
     )
@@ -129,6 +137,8 @@ fun ParamSlider(
 
     val thumbColor = if (dark) Color.White else MaterialTheme.colorScheme.onSurface
     val trackInactive = if (dark) SliderTrackDark else SliderTrackLight
+    // 禁用填充：中性灰 alpha —— 还看得出「偏离零点多少」，但不再冒充可调的琥珀。
+    val disabledFill = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
 
     // 零点磁吸：双极（量程跨 0）且吸附带 = ±2% 量程
     val bipolar = valueRange.start < 0f && valueRange.endInclusive > 0f
@@ -166,9 +176,9 @@ fun ParamSlider(
     }
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        // —— 减步进钮：命中区 48dp / 视觉圆点 28dp，圆点贴轨道左端 4dp ——
+        // —— 减步进钮：命中区 48dp / 视觉圆点 26dp，圆点贴轨道左端 4dp ——
         StepButton(
-            glyph = "−",
+            isPlus = false,
             description = "$label 减一格",
             enabled = enabled,
             atLimit = value <= valueRange.start,
@@ -191,17 +201,26 @@ fun ParamSlider(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    // 禁用态标签与拇指/数值同档降级（此前标签不降，看起来像还能调）。
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    }
                 )
                 Text(
                     text = format(value),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = valueColor,
+                    // 等宽数字（labelMedium 已带 tnum）+ 固定最小宽度右对齐：
+                    // 位数变化时读数右缘不动，拖动中不跳。
+                    textAlign = TextAlign.End,
                     modifier = Modifier
                         .scale(valueScale)
+                        .widthIn(min = 60.dp)
                         .background(
-                            if (dragging) accent.copy(alpha = 0.12f) else Color.Transparent,
+                            if (dragging) accent.copy(alpha = 0.14f) else Color.Transparent,
                             Radius.pill
                         )
                         .padding(horizontal = Spacing.s, vertical = Spacing.xs)
@@ -237,20 +256,21 @@ fun ParamSlider(
                 colors = SliderDefaults.colors(
                     thumbColor = thumbColor,
                     activeTrackColor = accent,
-                    inactiveTrackColor = trackInactive,
+                    inactiveTrackColor = trackInactive.copy(alpha = 0.18f),
                     disabledThumbColor = thumbColor.copy(alpha = 0.38f),
-                    // 禁用态统一：活动轨不再琥珀，与未激活轨同色（消除「灰拇指 + 琥珀填充」）。
-                    disabledActiveTrackColor = trackInactive,
-                    disabledInactiveTrackColor = trackInactive
+                    // 禁用态统一：填充走中性灰 alpha（消除「灰拇指 + 琥珀填充」），
+                    // 与下面自绘 track 的取色保持同一口径。
+                    disabledActiveTrackColor = disabledFill,
+                    disabledInactiveTrackColor = trackInactive.copy(alpha = 0.12f)
                 ),
                 thumb = {
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .scale(if (thumbPressed || dragging) 1.15f else 1f)
+                            .size(20.dp)
+                            .scale(if (thumbPressed || dragging) 1.08f else 1f)
                             .alpha(if (enabled) 1f else 0.38f)
                             .shadow(
-                                elevation = 4.dp,
+                                elevation = 3.dp,
                                 shape = Radius.pill,
                                 clip = false,
                                 ambientColor = SliderThumbShadow,
@@ -260,35 +280,61 @@ fun ParamSlider(
                     )
                 },
                 track = { state ->
-                    val fraction = if (state.valueRange.endInclusive - state.valueRange.start > 0f) {
-                        ((state.value - state.valueRange.start) /
-                            (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
+                    val span = state.valueRange.endInclusive - state.valueRange.start
+                    val fraction = if (span > 0f) {
+                        ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
                     } else 0f
                     val bipolarTrack = state.valueRange.start < 0f && state.valueRange.endInclusive > 0f
-                    // 禁用态统一：活动轨与未激活轨同色，不再保留琥珀填充。
-                    val trackColor = if (enabled) accent else trackInactive
+                    // 零点在轨道上的位置（不对称量程也不假设在正中）；单极以左端为起点。
+                    val zeroFraction = if (bipolarTrack && span > 0f) {
+                        ((0f - state.valueRange.start) / span).coerceIn(0f, 1f)
+                    } else 0f
+                    // 禁用态统一：填充中性灰 alpha，未激活轨再压一档。
+                    val fillColor = if (enabled) accent else disabledFill
+                    val inactiveColor = trackInactive.copy(alpha = if (enabled) 0.18f else 0.12f)
+                    val tickColor = thumbColor.copy(alpha = if (enabled) 0.22f else 0.14f)
+                    val zeroTickColor = thumbColor.copy(alpha = if (enabled) 0.65f else 0.35f)
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        // 轨道画在盒高 62% 处（标签行正下方），4dp + 圆帽
+                        // 轨道画在盒高 62% 处（标签行正下方），3dp + 圆帽；
+                        // 未激活轨 alpha 由 token 的 0.13 提到 0.18，细而不消失。
                         val y = size.height * 0.62f
+                        val stroke = 3.dp.toPx()
                         drawLine(
-                            color = trackInactive,
+                            color = inactiveColor,
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
-                            strokeWidth = 4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = trackColor,
-                            start = Offset(0f, y),
-                            end = Offset(size.width * fraction, y),
-                            strokeWidth = 4.dp.toPx(),
+                            strokeWidth = stroke,
                             cap = StrokeCap.Round
                         )
                         if (bipolarTrack) {
+                            // 1/4、3/4 弱刻度：只作量感参照，克制不抢零点。
+                            for (q in listOf(0.25f, 0.75f)) {
+                                drawLine(
+                                    color = tickColor,
+                                    start = Offset(size.width * q, y - 3.dp.toPx()),
+                                    end = Offset(size.width * q, y + 3.dp.toPx()),
+                                    strokeWidth = 1.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                        // 填充：双极从零点向外（负左正右），单极从左端；
+                        // 贴近零点/左端时不画，避免圆帽在原点留一个假圆点。
+                        if (abs(fraction - zeroFraction) > 0.001f) {
                             drawLine(
-                                color = thumbColor.copy(alpha = 0.55f),
-                                start = Offset(size.width / 2f, y - 5.dp.toPx()),
-                                end = Offset(size.width / 2f, y + 5.dp.toPx()),
+                                color = fillColor,
+                                start = Offset(size.width * zeroFraction, y),
+                                end = Offset(size.width * fraction, y),
+                                strokeWidth = stroke,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        if (bipolarTrack) {
+                            // 零点刻度画在填充之上：拇指离开零点后仍能对位磁吸点。
+                            drawLine(
+                                color = zeroTickColor,
+                                start = Offset(size.width * zeroFraction, y - 6.dp.toPx()),
+                                end = Offset(size.width * zeroFraction, y + 6.dp.toPx()),
                                 strokeWidth = 1.5.dp.toPx(),
                                 cap = StrokeCap.Round
                             )
@@ -299,7 +345,7 @@ fun ParamSlider(
         }
         // —— 加步进钮：圆点贴轨道右端 4dp ——
         StepButton(
-            glyph = "+",
+            isPlus = true,
             description = "$label 加一格",
             enabled = enabled,
             atLimit = value >= valueRange.endInclusive,
@@ -310,12 +356,13 @@ fun ParamSlider(
 }
 
 /**
- * 步进钮（UI3.1 §03）：**命中区 48dp / 视觉圆点 28dp**，圆点贴轨道端 4dp。
+ * 步进钮（UI3.1 §03）：**命中区 48dp / 视觉圆点 26dp**，圆点贴轨道端 4dp。
+ * −/+ 用 Canvas 画线而非文字字形：粗细/长度与轨道同节奏，不随字体漂移。
  *
  * ## 视觉与命中分离的写法
  *
  * 外层 `Box` 用 `.size(48.dp)` 给出**命中区**并挂 `clickable`（热区 ≥48dp 达标）；
- * 内层用 `Modifier.wrapContentSize(Alignment.Center).size(28.dp)` 给出**视觉圆点**。
+ * 内层用 `Modifier.wrapContentSize(Alignment.Center).size(26.dp)` 给出**视觉圆点**。
  *
  * ⚠️ 为什么不是把 `wrapContentSize` 写在 `size(48.dp)` **之后**的同一条链上：
  * `wrapContentSize` 只在 `min != max` 时才放开最小约束，而 `.size(48.dp)` 把 min/max
@@ -327,13 +374,13 @@ fun ParamSlider(
  * 「命中区 48dp」在旧实现里从来没真正生效过。8 + 48 = 56 正好放满，48dp 是实测尺寸。
  *
  * 圆点对齐轨道：轨道画在滑块盒 62% 处再叠 `translationY = 8dp` ⇒ 中心 ≈ 42.7dp；
- * 圆点贴命中区底边（56 − 28 = 28 → 中心 42dp）与轨道同高。
+ * 圆点贴命中区底边（56 − 26/2 = 43dp 中心）与轨道同高。
  *
  * @param alignToTrackStart true = 圆点靠**左**（贴轨道右端，用于加号）；false = 靠右（减号）
  */
 @Composable
 private fun StepButton(
-    glyph: String,
+    isPlus: Boolean,
     description: String,
     enabled: Boolean,
     atLimit: Boolean,
@@ -368,18 +415,34 @@ private fun StepButton(
                     .padding(start = if (alignToTrackStart) Spacing.xs else 0.dp)
                     .padding(end = if (alignToTrackStart) 0.dp else Spacing.xs)
                     .wrapContentSize(Alignment.Center)
-                    // 视觉圆点 28dp
-                    .size(28.dp)
+                    // 视觉圆点 26dp（命中区仍是外层 48dp）
+                    .size(26.dp)
                     .alpha(dim)
                     .clip(Radius.pill)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    glyph,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val glyphColor = MaterialTheme.colorScheme.onSurfaceVariant
+                Canvas(modifier = Modifier.size(12.dp)) {
+                    val cy = size.height / 2f
+                    drawLine(
+                        color = glyphColor,
+                        start = Offset(0f, cy),
+                        end = Offset(size.width, cy),
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    if (isPlus) {
+                        val cx = size.width / 2f
+                        drawLine(
+                            color = glyphColor,
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, size.height),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
             }
         }
     }

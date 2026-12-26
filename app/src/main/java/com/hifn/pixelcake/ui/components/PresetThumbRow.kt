@@ -1,6 +1,7 @@
 package com.hifn.pixelcake.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,11 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -158,8 +161,15 @@ private fun PresetThumb(
             )
             .alpha(if (enabled) 1f else 0.4f)
             .clip(Radius.chip)
-            // 占位底色用 High 档：缩略图未就绪时不是「空洞」，而是一块与卡片同族的浅浮面。
-            .background(ContainerLevel.High.containerColor())
+            // 占位：暖石墨渐变（缩略图未就绪时是一块有温度的浮面，不是卡通头像/空洞）。
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        ContainerLevel.High.containerColor(),
+                        ContainerLevel.Low.containerColor()
+                    )
+                )
+            )
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = borderColor,
@@ -201,13 +211,15 @@ private fun PresetThumb(
                     .background(accent),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "✓",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    // v0.7.5 复测（审计 P1-4）：白字压琥珀 #FFB454 对比 1.76:1 →
-                    // onPrimary (#3A2A05) 对比 7.87:1
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
+                // 对勾用 Canvas 画线（原 "✓" 文字字形与线性图标不同族）；
+                // 勾色 onPrimary 压琥珀 7.87:1（审计 P1-4 口径不变）。
+                val checkColor = MaterialTheme.colorScheme.onPrimary
+                Canvas(modifier = Modifier.size(11.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    drawLine(checkColor, Offset(w * 0.08f, h * 0.55f), Offset(w * 0.38f, h * 0.85f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(checkColor, Offset(w * 0.38f, h * 0.85f), Offset(w * 0.94f, h * 0.15f), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                }
             }
         }
     }

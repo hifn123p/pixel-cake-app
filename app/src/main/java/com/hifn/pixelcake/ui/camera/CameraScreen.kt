@@ -102,9 +102,9 @@ fun isDebuggable(context: Context): Boolean =
  *
  * ## 为什么不是底部 Sheet
  *
- * 取景画面要占住整块屏：Sheet 里塞一个 3:2 的取景框，下面还得挤快门、相册、预设，
- * 结果是每样都看得见、每样都只有一指宽。相机是「插线 → 取景 → 按快门 → 看出片」的
- * 一条完整动线，值得独占一屏。
+ * 取景画面要占住整块屏：Sheet 里塞一个取景框，下面还得挤相册、预设，
+ * 结果是每样都看得见、每样都只有一指宽。手机端只监看 + 自动出片（快门在机身上），
+ * 动线是「插线 → 监看取景 → 机身按快门 → 手机看自动出片」，值得独占一屏。
  *
  * ## 为什么挂在根组合而不是首页
  *
@@ -233,7 +233,7 @@ private fun BoxScope.NoticeToast(text: String?, onConsume: () -> Unit) {
         exit = fadeOut(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 132.dp)
+            .padding(bottom = 96.dp)
     ) {
         CapsuleNote(
             text = text ?: "",

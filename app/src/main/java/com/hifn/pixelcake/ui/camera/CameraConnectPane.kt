@@ -1,5 +1,7 @@
 package com.hifn.pixelcake.ui.camera
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,10 +20,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -94,15 +100,12 @@ internal fun CameraConnectPane(
                         )
                     }
                     Spacer(Modifier.height(Spacing.s))
-                    Button(
+                    SoftCapsuleButton(
+                        text = "连接相机",
                         onClick = { controller.selectedDevice?.let { controller.connect(it) } },
                         enabled = controller.selectedDevice != null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(Spacing.controlHeight)
-                    ) {
-                        Text("连接相机")
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Spacer(Modifier.height(Spacing.m))
                     ModeHintCard()
                 }
@@ -114,12 +117,11 @@ internal fun CameraConnectPane(
 
         if (showDemo) {
             Spacer(Modifier.height(Spacing.m))
-            TextButton(
+            OutlineCapsuleButton(
+                text = "演示模式（不接相机，预览界面）",
                 onClick = { controller.connectDemo() },
-                modifier = Modifier.heightIn(min = Spacing.controlHeight)
-            ) {
-                Text("演示模式（不接相机，预览界面）")
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -172,14 +174,7 @@ private fun ConnectErrorCard(reason: String, onRetry: () -> Unit) {
             .padding(Spacing.l)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .border(1.5.dp, WsErr, Radius.pill),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("!", style = MaterialTheme.typography.labelSmall, color = WsErr)
-            }
+            AlertMark()
             Text(
                 "连接失败",
                 style = MaterialTheme.typography.labelMedium,
@@ -194,15 +189,13 @@ private fun ConnectErrorCard(reason: String, onRetry: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = Spacing.s)
         )
-        Button(
+        SoftCapsuleButton(
+            text = "重新连接",
             onClick = onRetry,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = Spacing.m)
-                .height(Spacing.controlHeight)
-        ) {
-            Text("重新连接")
-        }
+        )
     }
 }
 
@@ -271,7 +264,7 @@ private fun ModeHintCard() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "要实时取景和遥控快门，机身的「USB 连接」需设为「PC Remote」；" +
+            "要实时取景，机身的「USB 连接」需设为「PC Remote」；" +
                 "MTP 模式下只能浏览照片与出片。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -309,7 +302,7 @@ private fun NoDeviceCard(onRescan: () -> Unit) {
         StepRow(
             "1",
             "机身「USB 连接」设为「PC Remote」",
-            "实时取景和遥控快门需要它；只想传照片可以设为 MTP"
+            "实时取景需要它；只想传照片可以设为 MTP"
         )
         StepRow(
             "2",
@@ -322,14 +315,11 @@ private fun NoDeviceCard(onRescan: () -> Unit) {
             "弹出授权框时点「允许」；若被文件管理占用，先退出它的 USB 设备页"
         )
         Spacer(Modifier.height(Spacing.m))
-        Button(
+        SoftCapsuleButton(
+            text = "重新检测",
             onClick = onRescan,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(Spacing.controlHeight)
-        ) {
-            Text("重新检测")
-        }
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -340,7 +330,7 @@ private fun StepRow(number: String, title: String, detail: String) {
             modifier = Modifier
                 .size(24.dp)
                 .clip(Radius.pill)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -417,5 +407,92 @@ internal fun DiagnosticsCard(title: String, lines: List<String>) {
             }
             Spacer(Modifier.height(Spacing.s))
         }
+    }
+}
+
+/**
+ * 主操作胶囊：与编辑页导出钮同一套软底语言 —— primary 14% 软底 + primary 文字
+ * + 45% 描边 + [Radius.pill]。就地用 [ButtonDefaults] 模拟，不引新组件；
+ * 会话页吸底操作条也用它（同包 internal）。
+ */
+@Composable
+internal fun SoftCapsuleButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = Radius.pill,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            contentColor = MaterialTheme.colorScheme.primary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+            disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        ),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.45f else 0.2f)
+        ),
+        modifier = modifier.height(Spacing.controlHeight)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 次操作胶囊：描边 + 正文色，形状与 [SoftCapsuleButton] 一致。 */
+@Composable
+internal fun OutlineCapsuleButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = Radius.pill,
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (enabled) {
+                MaterialTheme.colorScheme.outlineVariant
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = modifier.height(Spacing.controlHeight)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 连接失败标记：Canvas 圆圈 + 感叹号，不用 "!" 文字字形。 */
+@Composable
+private fun AlertMark() {
+    Canvas(modifier = Modifier.size(16.dp)) {
+        val stroke = 1.5.dp.toPx()
+        drawCircle(
+            color = WsErr,
+            radius = size.minDimension / 2f - stroke / 2f,
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color = WsErr,
+            start = Offset(size.width / 2f, size.height * 0.28f),
+            end = Offset(size.width / 2f, size.height * 0.62f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = WsErr,
+            radius = stroke * 0.75f,
+            center = Offset(size.width / 2f, size.height * 0.76f)
+        )
     }
 }

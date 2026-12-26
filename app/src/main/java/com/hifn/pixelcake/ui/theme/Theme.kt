@@ -132,6 +132,9 @@ private fun SystemBarIcons(lightBars: Boolean) {
  * `primary` 同样用 [SeedOnDark]：编辑页是深色场景，强调色必须走降饱和版本，
  * 否则选中态会既刺眼又对比度不足。
  */
+/** 编辑页 chrome 明暗动画的深色端（与 [PaperChromeColors] 成对插值）。 */
+internal val WorkspaceChromeColors get() = WorkspaceColors
+
 private val WorkspaceColors = darkColorScheme(
     primary = SeedOnDark,
     onPrimary = Color(0xFF3A2A05),
