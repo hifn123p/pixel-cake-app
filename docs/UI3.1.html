@@ -305,6 +305,18 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
     <div class="p-card"><b><i>01</i>一块屏只有一个主信息</b><span>首页主信息是「开始一次修图」，会话是它的附属；编辑器主信息是照片，读数与状态都让路。</span></div>
     <div class="p-card"><b><i>02</i>空场要么有语义，要么收掉</b><span>没有内容的渐变卡降到 37% 屏高；保留区里放读数，不放空气。</span></div>
     <div class="p-card"><b><i>03</i>浮层永不压内容</b><span>直方图、状态胶囊、提示条一律进「读数带」，不再盖在照片上；Deck 内容不再被底缘裁切。</span></div>
+    <div class="p-card" style="flex-basis:100%;">
+      <b><i>v0.9.7</i>UI 优化修订（2026-12-26）—— 本稿未重绘，界面以代码为准</b>
+      <span>v0.9.7 的 UI 优化落在代码里，本稿的样机没有跟着重画：设计语言与 token 仍以本稿为准，
+      下面几处以代码为真值，后文样机只作历史对照。</span>
+      <ul style="margin:6px 0 0 16px; font-size:13px; color:var(--ink-2);">
+        <li><strong>首页</strong>：紫金渐变成片卡退役 → 暖石墨主卡（只做作品位，不是入口）+ 卡下三张并排入口卡（相册 / 文件 ARW / 相机直连）+「最近」/「自动出片」区，整页可滚动；</li>
+        <li><strong>滑杆</strong>：轨道 3dp、拇指 20dp（按下 1.08×）、步进钮视觉 26dp / 热区 48dp；双极参数填充从零点向外，零点与 1/4、3/4 处有刻度；</li>
+        <li><strong>相机会话页</strong>：取景沉浸式占满上部（角上只留 LIVE / 当前预设 / 曝光）+ 右下角悬浮遥控快门（68dp，仅机身声明遥控能力时出现）；电量 / 卡内张数 HUD 不再上手机；</li>
+        <li><strong>直方图三通道</strong>：<code>#D97B6C</code> / <code>#7FB08A</code> / <code>#7E9DBB</code>（降饱和入库），不再是 <code>#FF6B6B</code> / <code>#58C98B</code> / <code>#6FA8FF</code>；</li>
+        <li><strong>字阶</strong>：M3 未覆盖的样式（displayMedium / headline* / titleLarge / titleSmall / bodyLarge / labelLarge）全部别名回既有五级，不新增字号；</li>
+        <li><strong>转场</strong>：编辑器进出 240ms Crossfade，相机页 220ms 淡入 + 轻缩放。</li>
+      </ul></div>
   </div>
 </div>
 
@@ -338,7 +350,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
         <td>改 3 列（<code>GridCells.Fixed(3)</code>），一屏 6 个；名称胶囊黑底 55% → 68%。</td></tr>
       <tr><td><b>编辑器</b></td><td>步进钮 34dp、离轨道两端很远，读起来像孤儿<span class="tag p1">P1</span></td>
         <td>步进钮与轨道之间是 <code>Spacer</code> 撑开的空白。</td>
-        <td>视觉 28dp 圆点 + 48dp 热区，贴轨道两端 4dp。</td></tr>
+        <td>视觉 28dp 圆点 + 48dp 热区，贴轨道两端 4dp（v0.9.7 起视觉收到 26dp）。</td></tr>
       <tr><td><b>编辑器</b></td><td>Rail 未选中标签 2.97:1，六个工具里五个读不清<span class="tag p2">已过期</span></td>
         <td>旧审计说未选中色取 <code>colorScheme.outline</code>（#6B6963）；<strong>复核后 <code>Rail.kt:201-202</code> 已是 <code>onSurfaceVariant</code></strong>（#A5A29A，6.4:1），此条不成立。</td>
         <td>无需改动 —— 记在这里只为避免下一轮重复排查。</td></tr>
@@ -426,7 +438,8 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
         <li>大卡有了理由：内容分三段 —— 上部取景框（作品位）、中部标题、下部三入口</li>
         <li>空态补一句引导，不再是「一大块渐变 + 三个按钮」</li>
         <li>顶栏<strong>去掉设置钮</strong>：设置只留 TabBar 一个入口，消除重复</li>
-        <li>TabBar 收成 196dp 居中胶囊，不再各占半屏</li></ul></div>
+        <li>TabBar 收成 196dp 居中胶囊，不再各占半屏</li>
+        <li>⚠ v0.9.7 起主卡改暖石墨（不再用紫金渐变），三入口移到卡下方并排成卡，另加「最近」/「自动出片」区 —— 样机未重绘，见文首「v0.9.7 UI 优化修订」</li></ul></div>
     </div>
 
     <!-- 改后 B -->
@@ -565,7 +578,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
         <div class="hi"></div>
       </div></div>
       <div class="cap"><b><i>改后</i>编辑器 · 默认态</b>
-        <ul><li>新增 40dp 读数带：直方图小卡靠左、状态胶囊靠右，<strong>都在照片上方</strong></li><li>照片保留区 = 读数带底 → Deck 上沿，居中，不再被任何浮层压</li><li>Deck 高度按内容自适应（此屏 196dp），底部 28dp 渐隐提示「还有内容」</li><li>步进钮视觉 28dp / 热区 48dp，贴轨道两端</li><li>Rail 未选中标签改 <code>onSurfaceVariant</code>，六项都读得清</li></ul></div>
+        <ul><li>新增 40dp 读数带：直方图小卡靠左、状态胶囊靠右，<strong>都在照片上方</strong></li><li>照片保留区 = 读数带底 → Deck 上沿，居中，不再被任何浮层压</li><li>Deck 高度按内容自适应（此屏 196dp），底部 28dp 渐隐提示「还有内容」</li><li>步进钮视觉 26dp / 热区 48dp，贴轨道两端（v0.9.7 起；本稿原为 28dp，现轨道 3dp、拇指 20dp，填充从零点向外）</li><li>Rail 未选中标签改 <code>onSurfaceVariant</code>，六项都读得清</li></ul></div>
     </div>
 
     <!-- 改后 预设 -->
@@ -835,8 +848,8 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
             <span>连接页：按顺序检查「PC Remote / 数据线 OTG / USB 授权」→「重新检测」</span></div>
           <div class="mrow"><span class="k">会话页（已连接）</span><span class="v mono">演示相机 · 取景中</span></div>
           <div class="crow"><div class="th"><div class="ph ph-portrait"></div></div><span class="nm">取景画面</span><span class="meta mono">LIVE · 10 fps</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-flat"></div></div><span class="nm">电量 / 曝光读数</span><span class="meta mono">78% · 1/125s</span></div>
-          <div class="crow"><div class="th"><div class="ph ph-portrait hue1"></div></div><span class="nm">遥控快门</span><span class="meta mono">64dp 圆钮</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-flat"></div></div><span class="nm">取景角上读数（LIVE / 当前预设 / 曝光）</span><span class="meta mono">电量 / 卡内张数在机身看</span></div>
+          <div class="crow"><div class="th"><div class="ph ph-portrait hue1"></div></div><span class="nm">遥控快门（取景区右下角悬浮）</span><span class="meta mono">68dp · 仅机身声明遥控能力时</span></div>
           <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">机身照片缩略图栏</span><span class="meta mono">最左 = 新片</span></div>
           <div class="crow"><div class="th"><div class="ph ph-flat hue2"></div></div><span class="nm">出片预设 / 自动出片</span><span class="meta mono">吸底操作条</span></div>
           <div class="deck-fade" style="height:40px;"></div>
@@ -847,7 +860,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
       <div class="cap"><b><i>现状</i>相机直连（v0.9.7 已改全屏取景页）</b>
         <ul><li>从底部 Sheet 改为<strong>全屏路由</strong> <code>AppScreen.Camera</code>：盖住 Tab 条、够到屏幕底边</li>
         <li>连接页：三步排查（PC Remote / OTG / USB 授权）+ 重新检测 + 可展开的连接诊断</li>
-        <li>会话页：取景画面（LIVE / fps / 电量 / 曝光）+ 遥控快门 + 机身照片缩略图栏（新片滚到最左）+ 预设 + 自动出片 + 吸底操作条</li>
+        <li>会话页：沉浸式取景画面（角上只留 LIVE / fps / 当前预设 / 曝光；电量 / 卡内张数在机身上看）+ 右下角悬浮遥控快门（仅机身声明遥控能力时出现）+ 机身照片缩略图栏（新片滚到最左）+ 预设 + 自动出片 + 吸底操作条 —— v0.9.7 UI 优化后的形态</li>
         <li>拔线即关会话回连接页；已授权机身开页即连；动线 `工作台 → 相机 → 编辑器` 返回仍回相机页</li>
         <li>⚠️ 真机 USB 链路尚未验证——模拟器走「演示模式」，详见 <code>ENGINEERING_NOTES.md</code> §31</li></ul></div>
     </div>
@@ -867,7 +880,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
       <tr><td>3</td><td><code>ui/editor/EditorScreen.kt</code></td><td>新增 40dp 读数带（直方图小卡靠左 + 状态胶囊靠右）；照片保留区顶边改为「读数带底」；<code>CapsuleNote</code> 改挂读数带。</td><td>⚠ 改 <code>photoTopPx</code> 口径 ⇒ 照片 fit / HUD 位置 / 缩放锚点都要跟着核</td></tr>
       <tr><td>4</td><td><code>ui/editor/EditorScreen.kt</code></td><td>Deck 高度改内容自适应（≤330dp），内容区加底部渐隐遮罩与下边距。</td><td>⚠ Deck 高度变化会改 <code>photoBottomPx</code> ⇒ 拖动期布局必须静止</td></tr>
       <tr><td>5</td><td><code>ui/components/PresetThumbRow.kt</code></td><td>两列 → 三列；名称胶囊黑底 55% → 68%；对勾改 <code>onPrimary</code>。</td><td>缩略图生成尺寸要跟着改（3 列后单格更小）</td></tr>
-      <tr><td>6</td><td><code>ui/components/ParamSlider.kt</code></td><td>步进钮视觉 28dp / 热区 48dp，贴轨道两端 4dp；禁用态统一。</td><td>滑块行高变化会改 Deck 内容实高 ⇒ 与第 4 条一起算</td></tr>
+      <tr><td>6</td><td><code>ui/components/ParamSlider.kt</code></td><td>步进钮视觉 28dp / 热区 48dp，贴轨道两端 4dp；禁用态统一。<strong>v0.9.7 起：</strong>视觉收到 26dp，轨道 3dp、拇指 20dp，双极填充从零点向外，−/+ 改 Canvas 画线。</td><td>滑块行高变化会改 Deck 内容实高 ⇒ 与第 4 条一起算</td></tr>
       <tr><td>7</td><td><code>ui/editor/Rail.kt</code></td><td>未选中标签色 <code>outline</code> → <code>onSurfaceVariant</code>。</td><td>低</td></tr>
       <tr><td>8</td><td><code>ui/settings/SettingsScreen.kt</code></td><td>组标题只留名词；行副标题压缩；删实现注脚；<code>ChipSelector</code> → <code>FlowRow</code>；开关行 48dp。</td><td>低（纯文案与排版）</td></tr>
       <tr><td>9</td><td><code>ui/home/CameraPanel.kt</code> / <code>CameraSheet.kt</code>（v0.9.7 已删，见 <code>ui/camera/</code>）</td><td>照片列表改 <code>LazyColumn</code>；顶部提示改一行警示条；主按钮吸底。</td><td>⚠ <code>LazyColumn</code> 不能套在 <code>verticalScroll</code> 的 <code>Column</code> 里（嵌套同向滚动会崩）</td></tr>

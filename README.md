@@ -21,9 +21,9 @@
 
 在手机上做**人像精修**：导入相册照片（JPEG / HEIF / Sony ARW）→ 非破坏式调色与美化 → 导出成片。
 
-> **产品定位（Q1）**：**专业向手工精修 + 真 RAW + 全本地** —— 影调/色彩/曲线逐项手调、16-bit RAW 管线、零上传零账号；不做「一键美颜流水线」定位。
+> **产品定位（Q1）**：**专业向手工精修 + 真 RAW + 全本地** —— 影调/色彩/曲线逐项手调、16-bit RAW 管线、零上传零账号；编辑器不做「一键美颜流水线」定位（相机连拍出片另有一条**可关闭的保守自动精修**，液化恒关，见下文「联机自动修图 MVP」）。
 
-后续会扩展到：连接 Sony A7C II **边拍边看成片**，以及把修图任务交给家里 NAS **批量后台处理**。
+连接 Sony A7C II **边拍边看成片**已合入（P2，真机待验）；后续把修图任务交给家里 NAS **批量后台处理**。
 
 - **参考对象**：像素蛋糕（商业人像精修软件）、Snapseed（交互形态）
 - **算力策略**：日常编辑**全在手机端**（CPU 分带管线 + LiteRT 端侧推理），只有「重 AI 增强 / 批量 / 老设备」才唤醒 NAS 上的 Rust 引擎
@@ -43,7 +43,7 @@
 
 ## 📱 截图
 
-> 真机截图待补充。设计稿参见 [`docs/UI3.1.html`](docs/UI3.1.html)（布局与层级修订稿，当前界面真值）；
+> 真机截图待补充。设计稿参见 [`docs/UI3.1.html`](docs/UI3.1.html)（布局与层级修订稿，设计参考；**v0.9.7 UI 优化之后界面以代码为准**，已知差异见其文首「v0.9.7 UI 优化修订」）；
 > UI 3.0「Aperture」原稿在 [`docs/UI3.0.html`](docs/UI3.0.html)（基准骨架与 token）。
 
 | 调色台 | 编辑器 | 系留仪表盘 |
@@ -83,14 +83,15 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 🧴 人像精修 | 皮肤画笔与 AI 肤色蒙版、磨皮、美型液化（人脸锚点）、祛瑕、追色 |
 | 🪄 对象作用域调色 | **批次 5**：同一套调色参数可作用在「整图」或识别到的对象（8 个作用域 = 模型原生 6 类 + 2 个派生），图层栈可叠加 |
 | 🤖 端侧 ML | LiteRT `CompiledModel`（GPU→CPU 级联、永不崩的降级链）：6 类人体分割染色蒙版 + 人脸框/关键点，模型随包内置 |
-| 📸 **系留出片 v2** | 连接 Sony A7C II → 仪表盘（电量/存储/曝光）→ **拍摄到达流**（轮询新对象→自动下载→套默认修图参数→导出相册，事件唤醒 + 2.5s 兜底）→ 会话批量 |
-| 📷 相机直连 | **全屏取景页**：Sony 远程扩展（PC Remote 模式）下实时取景画面 + 遥控快门；机身照片缩略图栏（RAW / 精修 / 已出片标记）→ 单张导入精修或批量套预设导出。⚠ 真机 USB 链路尚未验证，详见 `ENGINEERING_NOTES.md` §31 |
+| 📸 **系留出片 v2** | 连接 Sony A7C II → 全屏取景页（取景角上读曝光；电量 / 卡内张数在机身上看）→ **拍摄到达流**（轮询新对象→自动下载→套预设 + 自动 AI 精修（默认开，可关）→导出相册，事件唤醒 + 2.5s 兜底）→ 会话批量 |
+| 📷 相机直连 | **全屏取景页**：Sony 远程扩展（PC Remote 模式）下的沉浸式取景画面（角上只留 LIVE / 当前预设 / 曝光）+ 右下角**悬浮遥控快门**（仅机身声明遥控能力时出现）+ 拍完自动出片；机身照片缩略图栏（RAW / 精修 / 已出片标记）→ 单张导入精修或批量套预设导出。⚠ 真机 USB 链路尚未验证，详见 `ENGINEERING_NOTES.md` §31 |
+| 🤖 **联机自动修图 MVP** | 系留 / 批量出片前先做代理分析（人脸 + 皮肤分割）→ 保守磨皮（封顶 0.35、多人降档）+ 预设追色 + 皮肤统计的曝光 / 白平衡修正；**液化恒关**；前置条件不满足时明确标注「仅调色 + 原因」，不静默降级。设置页「自动出片 AI 精修」可关；真机待验，详见 `ENGINEERING_NOTES.md` §31.13 |
 | 💾 导出 | JPEG / PNG（可选画质）；**可取消**（逐带检查点，取消不留幽灵文件）；**最小 EXIF 回写**（机身/拍摄参数 + 方向恒正）；RAW 全分辨率分带渲染，非 RAW 按设备档位选分辨率；导出成功后按钮切换形态 |
 | 📊 工具 | 曲线编辑器（黑场/中间调/白场锚点）+ **RGB 三通道直方图**（明暗页，叠加显示） |
 | 🐞 调试日志 | 结构化端侧日志（`files/debug/log_<session>.txt`），可通过系统分享导出 |
 | ♻️ 会话恢复 | 进程死亡后重新打开 App：上次编辑的照片、参数、历史（含撤销/重做位置）与旋转完整续上（v0.7.2） |
-| 🔍 云端模拟器走查 | CI 在 KVM runner 上无头启动模拟器，按 UI3.0 全链路截图走查（`emulator-audit.yml`，v0.7.2；2026-12 第 15 轮零失败断言） |
-| 🖱️ 预览优先交互 | 直方图悬浮小卡、Deck 三档收起（44dp 单行/176/330）、滑块 ± 步进 + 零点磁吸触感，预览面积 49%→65%（v0.7.4） |
+| 🔍 云端模拟器走查 | **手动触发**（`workflow_dispatch`）在 KVM runner 上无头启动模拟器，按 UI3.0 全链路截图走查（`emulator-audit.yml`，v0.7.2）；最近一次零失败断言是 2026-12-13 第 15 轮，**早于 v0.9.7 的 UI 改版**；脚本已按新版界面适配，尚未重跑 |
+| 🖱️ 预览优先交互 | 直方图悬浮小卡、Deck 可收起（44dp 单行；展开按内容自适应，160–330dp）、滑块 ± 步进 + 零点磁吸触感，预览面积 49%→65%（v0.7.4） |
 
 ### 规划中
 
@@ -128,12 +129,12 @@ com.hifn.pixelcake
 ├── arw/           ARW 容器解析（IFD 链择最大预览）、内嵌预览提取、全量解码编排
 ├── core/
 │   ├── decode/    JPEG/HEIF、RAW 线性解码（RawLinearSource 分带）与导出
-│   ├── edit/      参数管线（PixelProgram/ColorMath）、对象图层、预设、EditDocument JSON、会话旋转
+│   ├── edit/      参数管线（PixelProgram/ColorMath）、对象图层、预设、EditDocument JSON、会话旋转、AutoParams（自动出片的曝光 / 白平衡修正）
 │   │   ├── preset/   54 套内置预设 + 用户预设库（CustomPresets，JSON 原子写）
 │   │   └── retouch/  磨皮 / 液化 / 祛瑕 / 追色 + RetouchLayer 分带编排
 │   ├── ml/        LiteRT 皮肤/对象分割与人脸检测；FloatGrid / 掩码 / Provider 与降级链
-│   └── camera/    TetherProcessor（系留轮询纯逻辑状态机，K1/K2/K3 可测）
-├── camera/        USB PTP（PtpProtocol/PtpData/PtpTransport）、Sony 远程扩展（SonyRemote）、长会话、批量处理
+│   └── camera/    TetherProcessor（系留轮询纯逻辑状态机，K1/K2/K3 可测）+ AutoRetouchPolicy（自动精修决策：强度封顶 / 液化恒关 / 降级矩阵）
+├── camera/        USB PTP（PtpProtocol/PtpData/PtpTransport）、Sony 远程扩展（SonyRemote）、长会话、批量处理、AutoRetouchAnalyzer（自动精修的代理分析）
 ├── ui/            shell（2-Tab 外壳）· home（调色台）· camera（全屏取景页：连接页 / 会话页 / 三个循环）· editor（编辑器 + 生命周期）
 │                  · nav（AppScreen + NavStack）· components · settings（含模型中心）· theme
 └── diag/          DebugLog（结构化日志 + 导出分享）
@@ -167,7 +168,7 @@ com.hifn.pixelcake
 |---|---|---|
 | **P1a / P1b / P1+ / 批次 1~5** | 已完成 | 编辑链路、人像修图、RAW 全量、LiteRT 端侧模型、调色参数体系与对象图层 |
 | **UI 3.0 / 3.1** | 已完成 | 「Aperture」改版与逐屏修订（真机视觉验收仍在进行） |
-| **P2 相机直连** | 已完成，**真机待验** | USB PTP 传输、批量预设、全屏取景页（Sony 远程扩展实时取景 + 遥控快门）已合入 main，见 `ENGINEERING_NOTES.md` §31；真机 USB 链路未验证 |
+| **P2 相机直连** | 已完成，**真机待验** | USB PTP 传输、批量预设、全屏取景页（Sony 远程扩展实时取景 + 右下角悬浮遥控快门，仅机身声明遥控能力时出现）与联机自动修图 MVP 已合入 main，见 `ENGINEERING_NOTES.md` §31；真机 USB 链路未验证 |
 | **P3 NAS 后台引擎** | 未启动 | Docker 化服务 + 任务队列（手机控 NAS、单张/批量后台修图） |
 
 > 各阶段的详细目标与判据见 [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md)；这里只区分「已完成 / 在途 / 未启动」。
@@ -185,7 +186,8 @@ com.hifn.pixelcake
 
 > 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
 > 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
-> **已发布版本**：`v0.9.7`（`versionCode = 35`），Release 页可下载签名 APK。真机 USB 相机链路仍待验证。
+> **已发布版本**：`v0.9.7`（`versionCode = 35`，tag @ `ba9e2b4`），Release 页可下载签名 APK。真机 USB 相机链路仍待验证。
+> **main 现状（v0.9.7 之后，未发版）**：遥控快门以取景画面右下角的悬浮键补回（仅机身声明遥控能力时出现；v0.9.7 发版提交里曾整键去掉），电量 / 卡内张数仍在机身上看。
 
 ---
 ## 📱 设备要求
@@ -212,7 +214,7 @@ git push origin main        # 推送后 GitHub Actions 自动接管
 | `build` | `assembleDebug` → `testDebugUnitTest`（**拦门**）→ 上传 debug APK + 构建摘要 |
 | `lint` | `lintDebug`（Android Lint **拦门**，无 `continue-on-error`），与 `build` 并行 |
 | `check-signing` | 探测 `KEYSTORE_BASE64` 是否存在 |
-| `release` | `needs: [build, lint, check-signing]` 且 Secrets 已配 ⇒ `assembleRelease` 签名 |
+| `release` | `needs: [build, lint, check-signing]` 且 Secrets 已配 ⇒ `assembleRelease` 签名 → `apksigner verify` 断言证书非 Android Debug（失败即红） |
 | `publish` | `needs: [build, lint, release]` 且 **仅 ref 为 `v*` tag** ⇒ 发 GitHub Release |
 
 所有 Gradle 调用都带 `--no-build-cache`（连续 rebase 后 build cache 会提供陈旧编译结果，
@@ -239,7 +241,7 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 - 格式：`yyyy-MM-dd HH:mm:ss.SSS [LEVEL] TAG: msg {kv}`
 - TAG：`LIFECYCLE` `IMPORT` `DECODE` `EDIT` `ML` `CAMERA` `API` `ERROR`
 - 启动即 dump 设备能力 + 版本 + 分辨率选档结果；ML 段额外 dump「LiteRT 版本 / 实际选中的 accelerator / 模型 sha256 前 8 位」
-- 编辑页可「导出调试日志」→ 系统分享
+- 设置页可「导出调试日志」→ 系统分享
 
 真机复现问题后把日志回传，即可定位。
 
@@ -254,9 +256,9 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 |---|---|
 | [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md) | **开发计划（唯一有效）**：项目介绍 / 功能矩阵 / 核心原理 / 技术路线 / 代码架构 / 设备要求 / 风险 / 文档索引 |
 | [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | **工程笔记（改代码前必读）**：仓库与协作约定、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）。**每一条都是被真机 bug 逼出来的** |
-| [`docs/UI3.1.html`](docs/UI3.1.html) | **UI 3.1 布局与层级修订稿（当前界面真值）**：逐屏重做后的布局 / 层级 / token（相机直连已是全屏取景页） |
+| [`docs/UI3.1.html`](docs/UI3.1.html) | **UI 3.1 布局与层级修订稿（设计参考）**：逐屏重做后的布局 / 层级 / token（相机直连已是全屏取景页）；v0.9.7 UI 优化之后界面以代码为准，已知差异见其文首「v0.9.7 UI 优化修订」 |
 | [`docs/UI3.0.html`](docs/UI3.0.html) | **UI 3.0「Aperture」设计稿（基准骨架）**：14 屏 + 2 横屏 + 动效系统 + 性能字号审计 + token；被 UI3.1 逐屏修订，冲突时以 UI3.1 为准 |
-| [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §10 已知偏离（编号被代码 KDoc 引用，数值真值见 `UI3.1.html`） |
+| [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §10 已知偏离（编号被代码 KDoc 引用，数值真值见 `UI3.1.html`；v0.9.7 UI 优化之后以代码为准） |
 | [`docs/TONING_DESIGN.md`](docs/TONING_DESIGN.md) | 调色参数体系：参数全表、管线顺序、分批实施与落地记录（批次 1~4） |
 | [`docs/OBJECT_TONE_DESIGN.md`](docs/OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表、数据模型、单趟逐层 lerp、验收方式 |
 | [`docs/ONDEVICE_MODEL_PLAN.md`](docs/ONDEVICE_MODEL_PLAN.md) | **端侧模型规划**：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 |

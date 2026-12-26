@@ -11,10 +11,10 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布版本 | **`v0.9.7`**（`versionCode 35`） |
-| 发版 run | main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮 |
-| 单测 | 383 个 `@Test`（v0.9.6 时点）；当前工作树 404 个（含相机 60 个） |
-| main 现状 | v0.9.7：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿** |
+| 已发布版本 | **`v0.9.7`**（`versionCode 35`，tag @ `ba9e2b4`） |
+| 发版 run | v0.9.6：main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮；v0.9.7：main `51904993041`（`ba9e2b4`）全绿，tag `51909090911` 五个 job 全绿（含 Publish GitHub Release） |
+| 单测 | 383 个 `@Test`（v0.9.6 时点）；当前工作树 430 个（PR #1 新增 AutoRetouchPolicy / AutoParams / LetterboxMask 等 26 个；camera/ 包 60 个） |
+| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿** |
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
 
@@ -22,8 +22,13 @@
 
 | 轮次 | run | 结论 |
 |---|---|---|
-| main 合并后 CI | `49084168607`（`3db4407`） | **全绿**：Lint / Build（`assembleDebug` + `testDebugUnitTest`）通过，release/publish 按设计跳过 |
-| 模拟器走查收敛 | `49077247916`（`4e21363`，走查分支） | **零失败断言**（137 行日志无 `False` / `NOT FOUND`）；相机段 10 条 + 编辑器段全部转绿 |
+| PR #1 合并（`e1b220e`） | `51772879467` | **全绿**：阶段0 P0 止血 + 诊断日志 + 自动 AI 修图流水线 MVP |
+| PR #2 头提交（`45c710c`，pull_request） | `51900844178` | **全绿**：全量 UI 优化 |
+| PR #2 合并提交（`3e64e54`） | `51904837463` | **cancelled**：被下一次推送顶掉（concurrency 取消，不是失败） |
+| v0.9.7 发版提交（`ba9e2b4`） | `51904993041` | **全绿**：Build / Lint / Check signing / Signed Release |
+| v0.9.7 tag | `51909090911` | **全绿**：Build / Lint / Check signing / Signed Release / Publish GitHub Release —— 发版闭环，Release 页已挂签名 APK |
+| v0.9.7 之后的 main 提交（`c6c22b6` ~ `43fc7ae`：收口清理 / 悬浮遥控快门 / 走查脚本与工作流适配） | `51910527729`（`43fc7ae`） | **全绿**：Build（含单测）/ Lint / Check signing / Signed Release。中间两次推送的轮次（`51909148207`、`51909773293`）在 Build / Lint 通过后被下一次推送按 concurrency 取消，不是失败 |
+| 模拟器走查（第 15 轮，2026-12-13） | `49077247916`（`4e21363`，走查分支） | **零失败断言**（137 行日志无 `False` / `NOT FOUND`）；相机段 10 条 + 编辑器段全部转绿。**早于 v0.9.7 的 UI 改版，之后未重跑**；脚本已按新版界面适配（`a18859c`），待首次重跑 |
 
 ---
 
@@ -31,14 +36,17 @@
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `android.yml` | push `main` / `v*` tag / 指向 main 的 PR / 手动 | 5 job：`build`（assembleDebug + 单测）→ `lint` → `check-signing` → `release`（签名包）→ `publish`（仅 tag，发 GitHub Release） |
-| `emulator-audit.yml` | 手动 `workflow_dispatch`（或 push 一个 `emulator-audit` 分支） | 构建 → 启 API 36 模拟器 → `scripts/emulator_audit_drive.py` 全链路走查 → 截图 / dump / logcat 提交回分支，并上传 `pixelcake-debug-<sha>` 工件（真机验证用） |
+| `android.yml` | push `main` / `v*` tag / 指向 main 的 PR / 手动 | 5 job：`build`（assembleDebug + 单测）→ `lint` → `check-signing` → `release`（签名包 + `apksigner verify` 断言证书非 Android Debug）→ `publish`（仅 tag，发 GitHub Release） |
+| `emulator-audit.yml` | 手动 `workflow_dispatch`（或 push 一个 `emulator-audit` 分支；该分支当前不存在，远端只剩 `main`） | 构建 → 启 API 36 模拟器 → `scripts/emulator_audit_drive.py` 全链路走查 → 截图 / dump / logcat 上传为 artifact（仅 `emulator-audit` 分支触发时另提交回该分支），并上传 `pixelcake-debug-<sha>` 工件（真机验证用） |
 
-**走查分支的纪律**：走查跑在 `emulator-audit` 分支上（用完可删），只存放「代码 + 走查证据」、**不发布**。证据由 CI 机器人以
-`ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支。
+**走查分支的纪律**：仓库只保留 `main`，`emulator-audit` 分支**当前不存在**，日常只靠手动 `workflow_dispatch`。
+手动跑（默认 ref = main）**不落 git** —— 证据与失败日志只进 artifact（`emulator-audit` / `build-and-test-log`），不会再把该分支推出来；
+只有 push `emulator-audit` 分支触发时，证据才由 CI 机器人以
+`ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支（只存放「代码 + 走查证据」、**不发布**，用完可删）。
+走查脚本绑定界面文案：v0.9.7 UI 改版后尚未重跑，脚本已按新版界面适配（`a18859c`），首次重跑后按实际版式微调。
 
-> ?? 拿真机调试包**不要**手动触发 `android.yml`：它的失败分支写死 `git push origin HEAD:main`，
-> 在非 main 分支上触发、一旦失败会把日志提交推上 main。要真机调试包就用 `emulator-audit.yml` 的 debug 工件。
+> ?? 拿真机调试包建议用 `emulator-audit.yml` 的 debug 工件。`android.yml` 的失败日志提交自 2026-12-25 起**只在 ref 为 main 时**执行
+> （`if: failure() && github.ref == 'refs/heads/main'`），在非 main 分支 / PR / tag 上触发失败只会把日志作为 artifact 上传，不会再推上 main；main 上失败仍会由 ci-log-bot 提交日志。
 
 ---
 
@@ -90,6 +98,8 @@ CI 失败时用 `git add -f` 提交的**历史证据**（已在 `.gitignore`，2
 ## 7. 遗留（需真机 / 视觉 / 立项）
 
 - **相机直连真机验证**：USB 握手、取景帧率、遥控快门、拔线重连（`ENGINEERING_NOTES.md` §31.6）。
+- **v0.9.7 自动修图与悬浮遥控快门真机验收**：阶段0 批次A/B 的 CAMERA/ML 日志判据见 `ENGINEERING_NOTES.md` §31.12–31.13；悬浮遥控快门只做过 CI 编译验证。
+- **v0.9.7 UI 优化真机视觉验收**：首页 / 滑杆 / 相机页 / 设置的改版只做过 CI 编译验证；走查脚本已按新版界面适配（`a18859c`），但尚未在模拟器重跑。
 - **UI 3.1 逐屏真机视觉验收**：CI 只保证编译 / Lint / 单测 / 走查断言，不等于视觉验收。
 - 其余待验收项见 `DEV_PLAN.md` §10（唯一权威清单）。
 - **M-2/T5** release 变体真机性能基线；TalkBack 走查。

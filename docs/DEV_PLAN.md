@@ -2,7 +2,7 @@
 title: 像素蛋糕 App — 开发计划（唯一有效文档 v3.1）
 status: active
 created: 2026-09-05
-updated: 2026-12-06
+updated: 2026-12-26
 project: D:\AI_Project
 replaces: [PLAN.md, FEASIBILITY_REPORT.md, P1_MVP_DESIGN.md, PLAN_REVIEW.md]
 description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划：项目介绍、功能矩阵、核心原理、技术路线、代码架构（当前真实模块树）、设备要求、交付调试与风险、文档索引。历史设计（阶段稿 / UI2.0 备选稿 / 外部审计快照）已移至本地 docs/archive/（不入库），原件可 git show 取回。
@@ -28,18 +28,19 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度
 
-> **已发布**：`v0.9.7`（`versionCode 35`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> **已发布**：`v0.9.7`（`versionCode 35`，tag @ `ba9e2b4`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
 > **v0.9.7 内容**：相机直连全屏取景页、阶段0五项P0止血、联机自动AI修图流水线MVP、诊断日志、全量UI优化。
+> **main 现状（v0.9.7 之后，未发版）**：遥控快门以取景画面右下角的悬浮键补回（仅机身声明遥控能力时出现）。
 > **真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
 > | M0a / M0b / P1a / P1b / P1+ | 已完成 | 最小编辑链路 → LibRaw 全量 RAW + 人像算子 → LiteRT 端侧双模型 |
-> | P2 相机直连 | 传输与批量已完成，**真机待验** | USB PTP 传输 / 批量预设 / 全屏取景页（§31） |
+> | P2 相机直连 | 传输与批量已完成，**真机待验** | USB PTP 传输 / 批量预设 / 全屏取景页 + 联机自动修图 MVP（§31） |
 > | 调色批次 1~5 | 已完成 | 参数体系 81 项 + 对象作用域图层（8 作用域），见 `TONING_DESIGN.md` / `OBJECT_TONE_DESIGN.md` |
-> | UI 3.0 / 3.1 | 已完成 | 设计真值 `UI3.1.html`；真机逐屏视觉验收仍在进行 |
+> | UI 3.0 / 3.1 | 已完成 | 设计参考 `UI3.1.html`（v0.9.7 UI 优化之后以代码为准）；真机逐屏视觉验收仍在进行 |
 > | P3 NAS 后台引擎 | 未启动 | Docker 化 Rust 引擎 + 任务队列 |
 > | 端侧模型 P6/P7 | 规划中 | 见 `ONDEVICE_MODEL_PLAN.md` |
 
@@ -93,7 +94,8 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 | 局部调整 + 手动画笔蒙版（CPU `RasterMask` 描迹蒙版；AGSL 未采用） | | ✅ | | |
 | 内置人像预设（**54 套**：参数栈，按分类组织） | | ✅ | | |
 | A7C2 直连（USB PTP 拉图 + 批量套预设导出） | | | ✅ | |
-| 边拍边预览（实时取景 + 遥控快门；Sony 远程扩展，v0.9.7 候选已实现） | | | ⚠ 真机待验 | |
+| 边拍边预览（沉浸式实时取景 + 右下角悬浮遥控快门（仅机身声明遥控能力时出现）；Sony 远程扩展，v0.9.7 已合入） | | | ⚠ 真机待验 | |
+| 联机自动修图 MVP（系留 / 批量出片：人脸 + 皮肤分割 → 保守磨皮 + 预设追色 + 曝光 / 白平衡修正；液化恒关；仅调色时标注原因） | | | ⚠ 真机待验 | |
 | NAS 目录控制 / 单张·批量后台修图 | | | | ✅ |
 | ML 自动皮肤蒙版（P1p-1：LiteRT + MediaPipe 皮肤分割；编辑器「自动蒙版」开关，默认开） | | ✅(P1+) | | |
 | ML 人脸检测 / 关键点（P1p-2：喂液化 `centroid`） | | ✅(P1+) | | |
@@ -227,7 +229,7 @@ P3   NAS Docker 化 + axum API（注意 API 37 本地网络权限）
 
 > P3 需"去 Tauri 化"：新增 `axum` HTTP 层替换 Tauri IPC，ONNX EP 从 CUDA/DirectML 改为 **OpenVINO / Vulkan / CPU**。
 
-### 5.2 代码架构（当前真实模块树，2026-12-06 复核）
+### 5.2 代码架构（当前真实模块树，2026-12-26 复核）
 
 ```
 com.hifn.pixelcake
@@ -237,11 +239,12 @@ com.hifn.pixelcake
 │   ├── ArwFullDecoder.kt                   #   全量解码编排 + 缓存（落盘 → LibRaw / releaseCache）
 │   ├── ArwPreviewDecoder.kt                #   内嵌预览解码（秒开占位图）
 │   └── ArwPreviewExtractor.kt              #   预览字节提取（JVM 单测覆盖）
-├── camera/                                 # Sony USB PTP 直连（10 文件 + gateway/）
+├── camera/                                 # Sony USB PTP 直连（11 文件 + gateway/）
 │   ├── PtpProtocol / PtpData / PtpTransport#   协议层（事务 / 数据集 / USB 传输，整包对齐读）
 │   ├── SonyRemote                            #   Sony 远程扩展的纯逻辑：0x9209 属性块解析 / 取景帧 / 遥控开关量
 │   ├── CameraSession / CameraConnection    #   长会话（握手 / 列图 / 拉图 / 取景 / 快门，I/O 串行化）+ 体检
 │   ├── CameraBatch / CameraPhoto(List|Filter) / CameraPtpReport
+│   ├── AutoRetouchAnalyzer                   #   自动精修的代理分析（≤1024 长边代理 → 人脸 + 皮肤分割 → AutoRetouchPolicy 决策）
 │   ├── gateway/                            #   CameraGateway + Real / Sim（界面唯一入口；Sim 供演示模式）
 │   └── CameraProbe / UsbCameraScanner / UsbPermission
 ├── core/
@@ -249,7 +252,7 @@ com.hifn.pixelcake
 │   │   ├── Decoder.kt                      #   路由 JPEG/HEIF/ARW + EXIF 方向烘焙（applyExifOrientation）
 │   │   ├── Exporter.kt                     #   相册导出（取消双检查点 + 最小 EXIF 回写）
 │   │   ├── LinearImage.kt / RawLinearSource.kt / RawNative.kt   # 16-bit 线性母版（分带）
-│   ├── edit/                               # 编辑管线（19 文件）
+│   ├── edit/                               # 编辑管线（20 文件）
 │   │   ├── EditModel.kt                    #   EditParams(81 项)/HslMix/ColorGrading（@Serializable）
 │   │   ├── EditEngine.kt                   #   三条渲染入口（sRGB/Linear/LinearFile，分带 + 取消）
 │   │   ├── EditSnapshotJson.kt             #   T1：EditDocument(version+params+retouch+layers) ⇄ JSON
@@ -259,7 +262,7 @@ com.hifn.pixelcake
 │   │   ├── Histogram / ToneCurve           #   直方图 + 曲线锚点
 │   │   ├── CubeLut.kt                      #   v0.9.0 3D cube LUT（自制 PCB3 二进制表 + 三线性采样）
 │   │   ├── EditCrop.kt / EditRotation.kt   #   v0.8.0 裁剪 / Q5 旋转的纯几何层（JVM 可测）
-│   │   ├── Mask / ObjectLayers / RetouchScale / RetouchState / EditLerp / AutoEnhance
+│   │   ├── Mask / ObjectLayers / RetouchScale / RetouchState / EditLerp / AutoEnhance / AutoParams（自动出片的曝光 / 白平衡修正）
 │   │   ├── preset/Presets.kt               #   54 套分类预设（参数栈）
 │   │   └── retouch/                        #   磨皮/液化/祛瑕/追色（NeutralGray/Beauty/Inpaint/ColorTransfer/RetouchLayer）
 │   ├── ml/                                 # LiteRT 端侧推理（15 文件）
@@ -267,15 +270,17 @@ com.hifn.pixelcake
 │   │   ├── ObjectMasks.kt                  #   6 类分割 → 8 作用域蒙版 + scopeAt 命中 + coveredScopes 判空
 │   │   ├── MaskContour.kt                  #   蒙版等值线（marching squares，拾取可视化虚线轮廓）
 │   │   └── FaceDetection* / FaceDetector / LiteRtFaceDetector / FaceAnchors / MlFaceProvider / Letterbox / FloatGrid
-│   └── camera/TetherProcessor.kt           #   系留轮询纯逻辑状态机（K1/K2/K3 可测）
+│   └── camera/                             #   系留 + 自动精修决策（纯 Kotlin，可 JVM 单测）
+│       ├── TetherProcessor.kt              #   系留轮询纯逻辑状态机（K1/K2/K3 可测）
+│       └── AutoRetouchPolicy.kt            #   自动精修决策（磨皮强度封顶 / 液化恒关 / 降级矩阵）
 ├── session/SessionStore.kt                 # 编辑会话记录落盘（v0.7.2 进程死亡恢复，独立于 AppSettings）
 ├── diag/DebugLog.kt                        # 结构化日志落盘 + 导出分享
-└── ui/                                     # （34 文件）
+└── ui/                                     # （35 文件）
     ├── shell/AppShell.kt                   #   2-Tab 工作台外壳
-    ├── nav/AppNav.kt                       #   AppScreen sealed（Workspace/Editor）+ NavStack（push/pop/replaceTop）
-    ├── home/                               #   HomeScreen（Hero 卡）/ CameraPanel（直连+系留）/ CameraSheet / DeviceCapabilities / ResolutionProfile
+    ├── nav/AppNav.kt                       #   AppScreen sealed（Workspace/Editor/Camera）+ NavStack（push/pop/replaceTop）
+    ├── home/                               #   HomeScreen（暖石墨主卡 + 三入口卡 + 最近 / 自动出片区）/ DeviceCapabilities / ResolutionProfile（CameraPanel / CameraSheet 已随全屏取景页删除）
     ├── editor/                             #   EditorScreen（One-Surface + 双通道手势 + 拾取）/ EditorSession（生命周期决策）/ ParamPanel / Rail（PathParser 图标引擎）/ ParamAdjust / EditorToolbar / ExportSheet
-    ├── components/                         #   ParamSlider（HUD）/ CurveEditor / GlassCard / GlassChipRow / ActionTile / PresetThumbRow / GlassCircleButton / StrengthDial
+    ├── components/                         #   ParamSlider（双层 56dp：标签/数值行 + 3dp 轨道，± 步进钮 26dp 视觉 / 48dp 命中）/ CurveEditor / GlassCard / GlassChipRow / PresetThumbRow / StrengthDial（ActionTile / GlassCircleButton 已于 v0.9.7 删除）
     ├── settings/                           #   SettingsScreen / AppSettings（版本化迁移）/ AboutSheet / ModelCenterSheet
     └── theme/                              #   Color / Type / Spacing / Radius / Glass / Motion / Theme / Backdrop（暖石墨+琥珀）
 ```
@@ -381,19 +386,19 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 |---|---|---|
 | [`DEV_PLAN.md`](DEV_PLAN.md) | **本文**：唯一有效计划 | 想了解「要做什么、做到哪了」 |
 | [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) | **工程纪律**：仓库与协作约定（CI 是唯一编译器）、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）；§7 起历史台账已归档 | **动代码之前必读** |
-| [`UI3.1.html`](UI3.1.html) | **UI 3.1 布局与层级修订稿（当前界面真值）**：逐屏重做后的布局 / 层级 / token（含相机全屏取景页） | **改 UI 前先看这份** |
+| [`UI3.1.html`](UI3.1.html) | **UI 3.1 布局与层级修订稿（设计参考）**：逐屏重做后的布局 / 层级 / token（含相机全屏取景页）；v0.9.7 UI 优化之后以代码为准，已知差异见其文首「v0.9.7 UI 优化修订」 | **改 UI 前先看这份** |
 | [`UI3.0.html`](UI3.0.html) | **UI 3.0 规范（基准骨架）**：One-Surface 骨架、token 真值（`:root` 与 CSS）、Rail/Deck/顶栏规格、动效与字号红线、launcher 图标规范 | 改 token / 骨架前对照 |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | UI 规范与**编号锚点**：§1 竞品基线 / §2 设计语言五支柱 / §5 动效 / §6 无障碍 / §8 设计决策点 / §9 静态预览 / §10 已知偏离；§4.0.x 修正表的**编号**被代码 KDoc 引用（数值已由 UI3.1 接管） | 查一个被 KDoc 引用的规范条目时 |
 | [`TONING_DESIGN.md`](TONING_DESIGN.md) | 调色参数体系：参数全表 / 管线顺序 / 批次 1~4 落地记录 | 改 tonal 参数或管线顺序时 |
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
 | [`Github_CI.md`](Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 | 想知道上一次 CI 红/绿与原因 |
-| `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7 候选）：分层、传输层加固、取景与遥控快门、验证边界 | 改相机 / USB / PTP 代码之前 |
+| `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7）：分层、传输层加固、取景与遥控快门、验证边界；§31.12–31.13：阶段0 P0 修复与联机自动 AI 修图流水线 MVP | 改相机 / USB / PTP 代码之前 |
 | `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 + 旧 UI 审计报告 / 旧版文档快照 | 追历史决策或审计证据链时（取回命令见其 `README.md`） |
 
 ## 10. 当前版本与待验收
 
-- **已发布版本**：`v0.9.7`（`versionCode = 35`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **已发布版本**：`v0.9.7`（`versionCode = 35`，tag @ `ba9e2b4`）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。真机相机链路仍待验证。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
@@ -409,4 +414,8 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
   **v0.7.1 新增**：旋转 4 次回到原图（零累积损失）/
   `Orientation=6` 与手动旋转叠加结果正确 / 旋转后画笔描迹与人脸锚点仍落在原位 /
   RAW 导出旋转后 16-bit 线性无精度损失 / **release 变体跑一次性能基线**（M-2/T5 仍未闭环）。
+  **v0.9.7 新增（至今未闭环）**：阶段0 批次A 五项 P0（0x9205 默认不写 / 基线失败不误报 / 能力门控 /
+  SessionAlreadyOpen 恢复 / 签名闸门）与批次B 联机自动修图的真机日志验收（按 `ENGINEERING_NOTES.md`
+  §31.12–31.13 的 grep 清单）/ 全量 UI 优化（首页 / 滑杆 / 相机页 / 设置）与其后的悬浮遥控快门
+  只做过 CI 编译验证，**未真机、未做视觉验收**；模拟器走查在 UI 改版后未重跑（脚本已适配，待首次重跑）。
 - **未启动**：P3（NAS Docker 化 Rust 引擎）；端侧模型 P6/P7（`ONDEVICE_MODEL_PLAN.md`）。

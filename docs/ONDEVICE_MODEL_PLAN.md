@@ -11,7 +11,7 @@
 |---|---|---|---|---|---|---|
 | M1 | **点击式精确分割**（点哪修哪 v2） | MediaPipe **Interactive Segmenter**（MagicTouch，image 512） | ~8–12 MB | 30–80ms | MediaPipe Tasks（自带 runtime） | P6 |
 | M2 | **人脸 478 关键点**（精细美型锚点：唇形/眼距/眉骨） | MediaPipe **Face Landmarker**（face_landmarker.task） | ~3–6 MB | 10–20ms | MediaPipe Tasks | P6 |
-| M3 | **照片自动增强**（曝光/白平衡/对比度建议） | ① 启发式（直方图分位 + 灰世界，零模型）② 小型回归 CNN（<2MB int8，自训） | 0 / <2 MB | ① <5ms ② ~10ms | LiteRT | P6 |
+| M3 | **照片自动增强**（曝光/白平衡/对比度建议） | ① 启发式（直方图分位 + 灰世界，零模型）——**已落地**（编辑器 `AutoEnhance`；v0.9.7 另有系留自动出片用的 `AutoParams`）② 小型回归 CNN（<2MB int8，自训） | 0 / <2 MB | ① <5ms ② ~10ms | LiteRT | ① 已落地 ② P6 |
 | M4 | **图像超分 / 细节增强**（导出 2x） | **Real-ESRGAN-x4v3-tiny** 或 ESRGAN-mobile 变体（int8，输入 ≤512 tile） | ~8–20 MB | 0.5–2s（分 tile） | LiteRT + 分块推理 | P6 |
 | M5 | **人像背景虚化**（景深估计） | **MiDaS-small / Depth-Anything-mobile**（int8） | ~20–50 MB | 50–150ms | LiteRT | P7 |
 | M6 | **场景理解 / 智能推荐预设** | **MobileCLIP-S0**（图像塔 int8 + 文本塔按需） | ~40 MB | 30–60ms | LiteRT | P7 |
@@ -32,7 +32,7 @@ core/ml/
 ├── SkinMaskModel / FaceDetector        # 已有（LiteRT CompiledModel + GPU→CPU 级联）
 ├── InteractiveSegmenter（M1）           # MediaPipe Tasks 封装：image + 点击点 → mask
 ├── FaceLandmarker（M2）                 # 输出喂 Beauty 的锚点（替代质心猜）
-├── AutoEnhance（M3）                    # 直方图 → EditParams 建议（纯函数，可 JVM 单测）
+├── AutoEnhance（M3）                    # 直方图 → EditParams 建议（纯函数，可 JVM 单测）—— ① 启发式已有（`core/edit/AutoEnhance.kt`；系留侧另有 `AutoParams`）
 ├── SuperRes（M4）                       # 分块 tile 推理 + 接缝羽化（复用 DetailPass 分带纪律）
 └── ModelRegistry                        # 模型中心（§N）的数据源：状态/体积/sha/延迟/开关
 ```
