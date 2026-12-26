@@ -14,7 +14,7 @@
 | 已发布版本 | **`v0.9.8`**（`versionCode 36`，tag @ `35b89b4`，Release 页已挂 `pixelcake-v0.9.8-release.apk`） |
 | 发版 run | v0.9.6：main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮；v0.9.7：main `51904993041`（`ba9e2b4`）全绿，tag `51909090911` 五个 job 全绿（含 Publish GitHub Release） |
 | 单测 | 383 个 `@Test`（v0.9.6 时点）→ 463（v0.9.8）→ **547**（PR #3 合并后：新增 84 个，覆盖 GroupConsistency / PersonProfile / SceneClassifier / BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等） |
-| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档） |
+| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档） |；v0.9.8 之后已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）并整合文档（`4c69be3`）
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
 
@@ -33,6 +33,10 @@
 | 批次C 文档回填（`b1d1176`） | `51922625479`（`b1d1176`） | **全绿**：Build（assembleDebug + 单测）/ Lint / Check signing / Signed Release |
 | v0.9.8 发版提交（`35b89b4`：详细调试日志 + 仓库清理与归档） | `51937850949`（`35b89b4`） | **全绿**：Build（assembleDebug + 单测）/ Lint / Check signing / Signed Release |
 | v0.9.8 tag | `51938847941`（`35b89b4`） | **全绿**：Build / Lint / Check signing / Signed Release / Publish GitHub Release —— 发版闭环，Release 页已挂签名 APK（33,467,748 字节） |
+| 手动上传关键点模型（`859ead5`） | `51946113958` | **全绿**：Build / Lint / Check signing / Signed Release |
+| PR #3 头提交（`699d469`，dev/gap-fix） | `51950003235` | **全绿**：Build / Lint / Check signing / Signed Release（547 单测全过） |
+| PR #3 合并（`5157da2`） | `51962509237` | **cancelled**：被紧随其后的文档整合提交按 concurrency 取消，不是失败；合并后代码由 `4c69be3` 的 CI 轮验证 |
+| PR #3 文档整合（`4c69be3`：归档临时审计文档、对齐 5 类菜单 / 三模型 / 547 单测） | `51962958390` | **全绿**：Build（assembleDebug + 单测）/ Lint / Check signing / Signed Release |
 | 模拟器走查（第 15 轮，2026-12-13） | `49077247916`（`4e21363`，走查分支） | **零失败断言**（137 行日志无 `False` / `NOT FOUND`）；相机段 10 条 + 编辑器段全部转绿。**早于 v0.9.7 的 UI 改版，之后未重跑**；脚本已按新版界面适配（`a18859c`），待首次重跑（批次C 的挑片芯片又把缩略图栏往下推约 48dp，重跑时留意相机段坐标） |
 
 ---
