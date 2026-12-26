@@ -178,9 +178,9 @@ jobs:
             exit 1
           fi
 
-      # 真机验证用的调试包：审计分支只出工件、不发布（发布走 main 的发版流程）。
-      # ⚠️ 别为了拿包去手动触发 Android CI（android.yml）：它的失败分支写死 `git push origin HEAD:main`，
-      #    在非 main 分支上触发、一旦失败就会把日志提交推上 main。
+      # 真机验证用的调试包：走查只出工件、不发布（发布走 main 的发版流程）。
+      # （android.yml 的失败日志提交自 2026-12-25 起只在 main 上执行，在别的 ref 上触发它
+      #   不会再把日志推上 main；但拿调试包仍优先用这里的工件 —— 它不重复占发版流水线。）
       # 挂 always()：走查步骤失败（模拟器抖动）时包已经编出来了，照传 —— 真机复现正需要它。
       - name: Upload debug APK (for on-device verification)
         if: always()
@@ -190,8 +190,11 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
-      - name: Commit walkthrough evidence (git 是唯一匿名可读通道 —— artifact 匿名不可下)
-        if: always()
+      # 证据提交只认 `emulator-audit` 分支上的 push 触发。手动触发（默认 ref = main）一律不落 git：
+      # 仓库的分支纪律是「只保留 main」，否则每手动跑一次就把已删的 emulator-audit 分支重新推出来。
+      # 手动跑的证据全在上面两个 artifact 里。
+      - name: Commit walkthrough evidence (仅 emulator-audit 分支触发时；artifact 匿名不可下)
+        if: always() && github.ref == 'refs/heads/emulator-audit'
         run: |
           git config user.name "ci-log-bot"
           git config user.email "ci-log-bot@users.noreply.github.com"
@@ -199,8 +202,8 @@ jobs:
           git commit -m "ci-shots: emulator walkthrough evidence (run ${{ github.run_id }})" || true
           git push origin HEAD:emulator-audit || true
 
-      - name: Commit failure log (git 是唯一匿名可读通道；-f 顶掉 gitignore)
-        if: failure()
+      - name: Commit failure log (仅 emulator-audit 分支触发时；-f 顶掉 gitignore)
+        if: failure() && github.ref == 'refs/heads/emulator-audit'
         run: |
           git config user.name "ci-log-bot"
           git config user.email "ci-log-bot@users.noreply.github.com"
