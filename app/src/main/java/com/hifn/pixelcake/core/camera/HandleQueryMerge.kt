@@ -20,7 +20,9 @@ object HandleQueryMerge {
      */
     fun merge(perStorage: List<List<Int>?>): List<Int>? {
         if (perStorage.isEmpty()) return null
-        if (perStorage.any { it == null }) return null
-        return perStorage.flatten().distinct().sorted()
+        val handles = perStorage.mapNotNull { it }
+        // 少了一个 = 有存储这一轮没查到
+        if (handles.size != perStorage.size) return null
+        return handles.flatten().distinct().sorted()
     }
 }
