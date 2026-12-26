@@ -28,12 +28,11 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度
 
-> **已发布**：`v0.9.6`（`versionCode 34`，tag @ `ba7f901`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> **已发布**：`v0.9.7`（`versionCode 35`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
-> **已合入 main（未发版）**：相机直连全屏取景页（Sony 远程扩展实时取景 + 遥控快门 + 传输层加固）、
-> 文档优化、走查断言修复已并入 main（`be17bdc` / `3db4407`，main CI 全绿），`build.gradle.kts` 仍为 0.9.6、
-> 未打 tag。**真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31；真机验证通过后再抬版本发 `v0.9.7`。
+> **v0.9.7 内容**：相机直连全屏取景页、阶段0五项P0止血、联机自动AI修图流水线MVP、诊断日志、全量UI优化。
+> **真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
@@ -394,10 +393,8 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 
 ## 10. 当前版本与待验收
 
-- **已发布版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`）。**发版四者必须同时改**：`build.gradle.kts` 的
-  `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。
-  **main 现状（未发版）**：已合入相机全屏取景页 + 文档优化 + 走查断言修复（`3db4407`，main CI 全绿），
-  `build.gradle.kts` 仍 34 / 0.9.6、未打 tag —— 真机相机链路验证后抬版本再发 `v0.9.7`。
+- **已发布版本**：`v0.9.7`（`versionCode = 35`）。**发版四者必须同时改**：`build.gradle.kts` 的
+  `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。真机相机链路仍待验证。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
   A7C2 直连（P2）/ 批次 3 预览↔导出一致性 / 批次 4 锐化必须晚于磨皮 /

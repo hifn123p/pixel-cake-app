@@ -39,8 +39,8 @@ android {
         // 筛选 chips + RAW/已拉取/已导出状态徽章。
         // v0.9.6：UI 3.1 全量落地 —— 首页/编辑器/相机/设置逐屏对齐新 token，
         // 参数滑块与玻璃卡片重做；同步修剪直方图与人脸后处理的冗余逻辑。
-        versionCode = 34
-        versionName = "0.9.6"
+        versionCode = 35
+        versionName = "0.9.7"
 
         // 刻意**不声明** testInstrumentationRunner（审计 M8）：本项目没有 androidTest 源集、
         // 也没有 androidx.test 依赖，裸声明是死配置 —— 一旦有人加仪器测试会因缺依赖直接红；

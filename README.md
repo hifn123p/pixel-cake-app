@@ -9,7 +9,7 @@
 [![targetSdk](https://img.shields.io/badge/targetSdk-36-blue)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3%204285F4?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-v0.9.6-success)](https://github.com/hifn123p/pixel-cake-app/releases)
+[![Version](https://img.shields.io/badge/version-v0.9.7-success)](https://github.com/hifn123p/pixel-cake-app/releases)
 [![Build](https://img.shields.io/badge/Build-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
 [![License](https://img.shields.io/badge/License-TBD-lightgrey)](#许可)
 
@@ -176,6 +176,7 @@ com.hifn.pixelcake
 
 | 版本 | 内容 |
 |---|---|
+| `v0.9.7` | **联机自动修图 + 全量 UI 优化**：相机全屏取景页；阶段0五项P0止血（0x9205默认不写/基线失败不误报/能力门控/SessionAlreadyOpen恢复/签名闸门）；联机自动AI修图流水线MVP（保守强度、液化关闭、降级标注）；诊断日志预留；滑杆重做（零点起填充）、首页暖石墨、相机沉浸式取景（去快门键/电量HUD）、全局样式统一。真机USB链路仍待验证 |
 | `v0.9.6` | **UI 3.1 全量落地**：首页 / 编辑器 / 相机 / 设置逐屏按新版布局与层级修订稿重做；`ParamSlider` / `GlassCard` 重做，连机会话图库化补齐；`MainActivity` 导入/恢复/缩略图重推导链路整理；修剪直方图与人脸后处理冗余逻辑。新增 `docs/UI3.1.html` 设计稿；383 单测全过，两轮 CI 零红 |
 | `v0.9.5` | **对标正版 UI：连机会话图库化**：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
 | `v0.9.4` | **真机连接诊断批**：HomeScreen USB 广播/到场探测全上日志（`usb probe {reason, count}`）+ 相机直连入口点击上日志 + 启动快照带 USB 设备计数 + 未检测到提示补一加 OTG 开关项；versionCode 归位（32） |
@@ -184,9 +185,7 @@ com.hifn.pixelcake
 
 > 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
 > 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
-> **已发布版本**：`v0.9.6`（`versionCode = 34`，tag @ `ba7f901`），Release 页可下载签名 APK。
-> **main 现状（未发版）**：已合入相机全屏取景页 + 文档优化 + 走查断言修复（比 `v0.9.6` 多 17 个提交），
-> `build.gradle.kts` 仍是 0.9.6、未打 tag —— 真机相机链路验证后再抬版本发 `v0.9.7`。
+> **已发布版本**：`v0.9.7`（`versionCode = 35`），Release 页可下载签名 APK。真机 USB 相机链路仍待验证。
 
 ---
 ## 📱 设备要求
