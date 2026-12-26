@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -123,7 +124,12 @@ import com.hifn.pixelcake.core.ml.MaskContour
 import com.hifn.pixelcake.core.ml.ObjectMasks
 import com.hifn.pixelcake.ui.components.CapsuleNote
 import com.hifn.pixelcake.ui.components.LocalHudReporter
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
+import com.hifn.pixelcake.ui.theme.HistogramB
+import com.hifn.pixelcake.ui.theme.HistogramG
+import com.hifn.pixelcake.ui.theme.HistogramR
 import com.hifn.pixelcake.ui.theme.LocalDarkTheme
+import com.hifn.pixelcake.ui.theme.WorkspaceChromeColors
 import com.hifn.pixelcake.ui.theme.Motion
 import com.hifn.pixelcake.ui.theme.PaperChromeColors
 import com.hifn.pixelcake.ui.theme.Radius
@@ -2081,15 +2087,28 @@ fun EditorScreen(
  */
 @Composable
 private fun ChromeSkin(light: Boolean, content: @Composable () -> Unit) {
-    if (light) {
-        CompositionLocalProvider(
-            LocalDarkTheme provides false,
-            LocalContentColor provides PaperChromeColors.onSurface
-        ) {
-            MaterialTheme(colorScheme = PaperChromeColors) { content() }
-        }
-    } else {
-        content()
+    // UI 优化批次：明暗 chrome 不再硬切——关键色逐项 animateColorAsState 插值，
+    // 拖曝光跨过亮度阈值时顶栏/Deck/Rail 平滑过渡而不是整套跳变。
+    val target = if (light) PaperChromeColors else WorkspaceChromeColors
+    val spec = tween<Color>(durationMillis = 280)
+    val primary by animateColorAsState(target.primary, spec, label = "chromePrimary")
+    val onSurface by animateColorAsState(target.onSurface, spec, label = "chromeOnSurface")
+    val surface by animateColorAsState(target.surface, spec, label = "chromeSurface")
+    val surfaceVariant by animateColorAsState(target.surfaceVariant, spec, label = "chromeSurfaceVariant")
+    val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, spec, label = "chromeOnSurfaceVariant")
+    val outline by animateColorAsState(target.outline, spec, label = "chromeOutline")
+    val outlineVariant by animateColorAsState(target.outlineVariant, spec, label = "chromeOutlineVariant")
+    val background by animateColorAsState(target.background, spec, label = "chromeBackground")
+    val scheme = target.copy(
+        primary = primary, onSurface = onSurface, surface = surface,
+        surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant,
+        outline = outline, outlineVariant = outlineVariant, background = background
+    )
+    CompositionLocalProvider(
+        LocalDarkTheme provides !light,
+        LocalContentColor provides onSurface
+    ) {
+        MaterialTheme(colorScheme = scheme) { content() }
     }
 }
 
@@ -2270,10 +2289,10 @@ private fun ExportPill(
 // 直方图条
 // ———————————————————————————————————————————————————————————————
 
-/** 三通道的固定用色（与设计稿 §2.5 直方图组件同源）。 */
-private val HIST_R = Color(0xFFFF6B6B)
-private val HIST_G = Color(0xFF58C98B)
-private val HIST_B = Color(0xFF6FA8FF)
+/** 三通道用色已入库降饱和（见 theme/HistogramR/G/B），不再硬编码高饱和色。 */
+private val HIST_R = HistogramR
+private val HIST_G = HistogramG
+private val HIST_B = HistogramB
 
 /** 回执数值行（规范 §I：标签墨白 13sp）。 */
 @Composable
@@ -2804,7 +2823,7 @@ private fun CropOverlayCanvas(
 /** 裁剪控制条组件：比例/操作 chip（触控 ≥40dp）。 */
 @Composable
 private fun CropChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha)
     else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
     val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Box(

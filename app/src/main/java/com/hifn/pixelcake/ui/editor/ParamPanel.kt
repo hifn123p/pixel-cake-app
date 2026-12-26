@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.core.edit.ColorGrading
 import com.hifn.pixelcake.core.edit.ColorMath
@@ -407,7 +410,12 @@ fun ParamPanel(
     //
     // 包一层 `Column` 之后，`Crossfade` 拿到的就是**一个**节点。`ParamScopeBar` / `ParamSubBar`
     // 之所以从来没有这个问题，是因为它们在 `Crossfade` **外面**、直接就是滚动 `Column` 的子节点。
-    Column(modifier = Modifier.fillMaxWidth()) {
+    // 统一纵向节奏：滑杆行 / 分组标题 / chip 行 / Hint 之间一律 xs 间隔，
+    // 各控件自身的内边距只负责层级（标题上 m、Hint 上 s），不再各行其是。
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
         // ⚠️ 层管理区排在**分类内容之前**，而且**空态分支也必须经过它** —— 否则用户在「细节」分类下
         // 会被困住：他既调不了参数，也看不到「移除本层」，只能先切回别的分类再回来。
         activeLayer?.let { layer ->
@@ -644,12 +652,17 @@ private fun PortraitParams(
     // 作用域开关放最前：它决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
     GroupLabel("作用域")
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("自动蒙版（AI 皮肤识别）", style = MaterialTheme.typography.bodyMedium)
+            // 与滑杆标签同规格（labelMedium），面板内同一层级只用一套字
+            Text(
+                "自动蒙版（AI 皮肤识别）",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
             Text(
                 if (autoMaskEnabled) {
                     "磨皮/美型只作用于识别到的皮肤区，画笔涂抹可补正"
@@ -657,10 +670,30 @@ private fun PortraitParams(
                     "已关闭：作用于整幅或画笔涂抹区"
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs)
             )
         }
-        Switch(checked = autoMaskEnabled, onCheckedChange = onAutoMaskChange)
+        // 琥珀软底选中语言（与 chip 的 primary 14% 底同口径），不用 M3 裸默认配色：
+        // 开 = 琥珀拇指 + 14% 琥珀轨；关 = 中性灰轨 + 弱拇指，边框同档收敛。
+        Switch(
+            checked = autoMaskEnabled,
+            onCheckedChange = onAutoMaskChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                disabledCheckedThumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                disabledCheckedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+            )
+        )
     }
 
     // —— 三页签（v0.7.3 拆组，§04-B「每屏 ≤4 条滑块」）：磨皮 / 美型 / 工具 ——
@@ -778,7 +811,7 @@ private fun PortraitParams(
                         onDraggingChange = onDraggingChange
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -786,7 +819,10 @@ private fun PortraitParams(
                         Text(
                             inpaintCount.toString(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // 与滑杆读数同口径：等宽数字 + 固定最小宽度右对齐
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(min = 32.dp)
                         )
                     }
                     ClearButton("清除瑕疵点", onClearInpaint)
@@ -1692,7 +1728,8 @@ private fun Hint(text: String) {
         text = text,
         style = MaterialTheme.typography.bodySmall,  // 从 labelSmall 提升到 bodySmall，提高可读性
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = Spacing.m)  // 从 Spacing.s 提升到 Spacing.m，增加间距
+        // 根 Column 的 xs 间隔之上再叠 s：与上一控件拉开，但不抢分组标题的 m 档
+        modifier = Modifier.padding(top = Spacing.s)
     )
 }
 

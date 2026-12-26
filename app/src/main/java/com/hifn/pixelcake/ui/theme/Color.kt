@@ -146,17 +146,17 @@ val WsErr = Color(0xFFE5645C)
 val WsInfo = Color(0xFF6FB3FF)
 
 // ———————————————————————————————————————————————————————————————
-// 首页成片卡的占位渐变（金色时刻）。
-//
-// ⚠️ 它象征「这里将是一张照片」（卡片语义 = 成片位），**不是品牌色板**——
-// 品牌面只有暖石墨 + 琥珀（暗房语言由页面底色与选中态承载，渐变只出现在这张卡里）。
-// 四个停靠点从暗房紫黑过渡到琥珀金：讲的是「底片 → 出片」的叙事。
-// 入库原因（§9.3-E）：任何 >3 处引用的颜色不得硬编码在 Composable 里。
+// 首页主卡（UI 优化批次：紫金渐变巨卡退役，回到品牌语言「暖石墨 + 琥珀」）。
+// 主卡是深石墨面 + 琥珀点缀，与编辑页工作台同一温度；不再用紫色叙事渐变。
 // ———————————————————————————————————————————————————————————————
-val HeroCardTop = Color(0xFF241833)
-val HeroCardMid = Color(0xFF5C3450)
-val HeroCardWarm = Color(0xFFB96A4C)
-val HeroCardBottom = Color(0xFFE9A25C)
-val HeroCardGlow = Color(0xFFF2C078) // v0.7.2：补齐规范第 5 停靠点（.ph-golden 100%），Q7 对齐
-// 首页成片卡上的入口胶囊底（.hc-act：rgba(16,14,17,.45)，v0.7.2 从硬编码 0xB8121014 收编）
-val HeroActBg = Color(0x73100E11)
+val HomeCardTop = Color(0xFF33302B)
+val HomeCardBottom = Color(0xFF4A4234)
+val HomeCardGlow = Color(0xFF8A6A3B) // 右下暖光晕，低饱和琥珀棕
+
+/** 选中态琥珀软底的唯一 alpha（此前 0.14/0.16/0.22/0.24 四值并存，并排深浅不一）。 */
+const val AmberSoftAlpha = 0.14f
+
+/** 直方图 RGB（降饱和入库：原 #FF6B6B/#58C98B/#6FA8FF 是读数带上最跳的三个色点）。 */
+val HistogramR = Color(0xFFD97B6C)
+val HistogramG = Color(0xFF7FB08A)
+val HistogramB = Color(0xFF7E9DBD)

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 
@@ -86,7 +87,7 @@ import com.hifn.pixelcake.ui.theme.Spacing
  */
 @Composable
 fun amberChipColors() = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
     selectedLabelColor = MaterialTheme.colorScheme.primary
 )
 
@@ -111,7 +112,7 @@ fun <T> GlassChipRow(
     // ⚠️ 选中态配色必须显式给（审计 A-P1-1，v0.7.2）：不传 `colors` 时 M3 用
     // `secondaryContainer`（基线紫灰）—— 全 App 的「选中 chip」因此与整套
     // 「暗房 + 安全灯」的琥珀语言脱节。规范 `.g.on` 是 `amber-soft(14%)` 底 + 琥珀字，
-    // 与 Rail / 导出胶囊手工写的 `primary.copy(alpha = 0.14f)` 同口径；此处收敛后
+    // 与 Rail / 导出胶囊手工写的 `primary.copy(alpha = AmberSoftAlpha)` 同口径；此处收敛后
     // 全部调用点（分组 / 二级 / 作用域 / LUT / 设置 / 导出格式 / 相机预设）一并生效。
     val selectedChipColors = amberChipColors()
     val chipRow: @Composable () -> Unit = {

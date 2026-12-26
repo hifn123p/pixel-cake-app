@@ -16,6 +16,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1311,6 +1318,9 @@ private fun AppRoot(settings: AppSettings) {
     // AppSettings 的 KDoc 写的是「全 App 生效」，文档必须与实现一致。
     // 编辑页是强制深色 + 自画 Surface，玻璃 tint 经 rememberGlassTint 读这个开关。
     CompositionLocalProvider(LocalLowTransparency provides settings.lowTransparency) {
+    // UI 优化批次：编辑页进出不再整屏硬切明暗——Crossfade 240ms 过渡
+    // （浅色首页 ↔ 深色工作台之间给眼睛一个缓冲；分支语义与原 if/else 一致）。
+    Crossfade(targetState = editorOpen, animationSpec = tween(240), label = "editorRoute") { editorOpen ->
     if (editorOpen) {
         val src = imported
         // `val src = imported` 后必须再判一次 null：`imported` 是被多个 lambda 捕获并修改的
@@ -2004,7 +2014,11 @@ private fun AppRoot(settings: AppSettings) {
                 }
             }
 
-            if (cameraOpen) {
+            AnimatedVisibility(
+                visible = cameraOpen,
+                enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220)),
+                exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.98f, animationSpec = tween(180))
+            ) {
                 CameraScreen(
                     settings = settings,
                     // 出片长边与编辑器导出同口径：AppRoot 这份 profile 正是为此探测的
@@ -2016,6 +2030,7 @@ private fun AppRoot(settings: AppSettings) {
                 )
             }
         }
+    }
     }
     }
 }

@@ -1,5 +1,6 @@
 package com.hifn.pixelcake.ui.camera
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,12 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,23 +26,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,22 +67,26 @@ import com.hifn.pixelcake.ui.theme.WorkspaceBg
 import com.hifn.pixelcake.ui.theme.containerSurface
 import com.hifn.pixelcake.ui.theme.rememberGlassTint
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * 会话页：已连上相机之后的全部操作，自上而下就是一条动线 ——
+ * 会话页：手机端只做**监看 + 自动出片**，快门在相机机身上 ——
+ * 因此本页没有快门键，也不叠电量 / 卡内张数这类机身 HUD（那些读数在机身上看）。
  *
  * ```text
- * 取景画面（读数叠在四角）
- *   遥控快门
- *   刚拍的那张（预览 + 出片进度）
+ * 取景画面（weight 撑满上部，三分线叠加；角上只留连接状态 / 曝光 / 当前预设）
+ *   最近一张（出片状态条）· 本次已出片数
+ *   出片预设 chip · 拍完自动出片开关
  *   机身照片（缩略图横排，点按选择）
- *   出片预设 · 拍完自动出片
+ *   会话诊断（默认折叠）
  * ──────────────────────
- * [导入精修]      [批量出片 N 张]     ← 吸底，内容再长也不漂
+ * [导入精修]      [批量出片 N 张]     ← 吸底，控制区滚动也不漂
  * ```
  *
- * 旧版把这些摊成一个纵向表单（「1. 检测」「2. 握手」「3. 批量」三个按钮 + 文字列表），
- * 没有画面、没有缩略图，连上之后用户其实**看不到任何一张照片**。
+ * 取景区与控制区按 weight 分高（取景略占多）：任何屏高下取景都先保证「看得清构图」，
+ * 控制区装不下就自己滚，不反过来挤压画面。
  */
 @Composable
 internal fun CameraSessionPane(
@@ -100,74 +103,72 @@ internal fun CameraSessionPane(
         LiveStatus.Paused -> "已连接 · 取景已暂停"
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        CameraTopBar(
+            title = gateway.label,
+            subtitle = subtitle,
+            onBack = { controller.onBack(onDismiss) },
+            trailing = {
+                TextButton(
+                    onClick = { controller.disconnect() },
+                    enabled = !controller.batchRunning
+                ) {
+                    Text("断开")
+                }
+            }
+        )
+        Viewfinder(
+            controller,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1.15f)
+        )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.page)
         ) {
-            CameraTopBar(
-                title = gateway.label,
-                subtitle = subtitle,
-                onBack = { controller.onBack(onDismiss) },
-                trailing = {
-                    TextButton(
-                        onClick = { controller.disconnect() },
-                        enabled = !controller.batchRunning
-                    ) {
-                        Text("断开")
-                    }
-                }
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.page)
-            ) {
-                Viewfinder(controller)
-                Spacer(Modifier.height(Spacing.m))
-                ShutterRow(controller)
-                controller.lastShot?.let { shot ->
-                    Spacer(Modifier.height(Spacing.m))
-                    LastShotCard(shot)
-                }
-                Spacer(Modifier.height(Spacing.s))
-                FilmStrip(controller, gateway, onOpenLocalFile)
-                Spacer(Modifier.height(Spacing.s))
-                PresetRow(controller)
-                AutoExportRow(controller)
-                Spacer(Modifier.height(Spacing.m))
-                DiagnosticsCard(title = "会话诊断", lines = controller.diagLines)
-                // 吸底操作条盖在滚动内容之上：末尾留出它的高度（渐变 16 + 进度行 + 按钮 48 +
-                // 内边距 24，含系统导航条），滚到底不被遮。
-                // 顺序不能反：`navigationBarsPadding` 在外，高度才会在 128dp 之上再加导航条高度。
-                Spacer(
-                    Modifier
-                        .navigationBarsPadding()
-                        .height(128.dp)
-                )
+            Spacer(Modifier.height(Spacing.m))
+            val shot = controller.lastShot
+            if (shot != null) {
+                LastShotCard(shot, exportedCount = controller.exportedHandles.size)
+            } else {
+                MonitorHintRow(exportedCount = controller.exportedHandles.size)
             }
+            PresetRow(controller)
+            AutoExportRow(controller)
+            Spacer(Modifier.height(Spacing.s))
+            FilmStrip(controller, gateway, onOpenLocalFile)
+            Spacer(Modifier.height(Spacing.s))
+            DiagnosticsCard(title = "会话诊断", lines = controller.diagLines)
+            Spacer(Modifier.height(Spacing.m))
         }
         ActionBar(controller, onOpenLocalFile)
     }
 }
 
 /**
- * 取景框：3:2 画面 + 四角读数。点按 = 暂停 / 继续拉帧。
- * 没有画面时（启动中 / 不可用 / 已断开）在框里说明**原因和下一步**，不留一块黑。
+ * 取景框：沉浸式占满上部（全宽、weight 撑高，不再是页边距里的 3:2 卡片）。
+ * 画面 Fit 呈现（监看构图不能裁切），三分线静态叠加辅助构图；
+ * 没有真实对焦数据就不画对焦框 —— 假框只会误导判断焦点在哪。
+ * 点按 = 暂停 / 继续拉帧。没有画面时在框里说明**原因和下一步**，不留一块黑。
+ *
+ * 角上只保留监看必需的三样：连接状态（LIVE）、曝光参数、当前出片预设。
+ * 电量 / 卡内张数不在手机上叠（机身上有，手机只监看 + 自动出片）。
  */
 @Composable
-private fun Viewfinder(controller: CameraController) {
+private fun Viewfinder(controller: CameraController, modifier: Modifier = Modifier) {
     val frame = controller.liveFrame
     val status = controller.liveStatus
     val remote = controller.gateway?.remoteReady == true
     val hudTint = rememberGlassTint(opaque = true)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(3f / 2f)
-            .clip(Radius.chip)
+        modifier = modifier
             .background(Color.Black)
             .clickable(
                 interactionSource = null,
@@ -185,6 +186,7 @@ private fun Viewfinder(controller: CameraController) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
+            ThirdsGrid()
         }
 
         when (status) {
@@ -216,7 +218,7 @@ private fun Viewfinder(controller: CameraController) {
             }
         }
 
-        // 四角读数：只在远程扩展可用时出现（不可用时框里已经写了原因，不再叠读数）
+        // 角上读数：只在远程扩展可用时出现（不可用时框里已经写了原因，不再叠读数）
         val showHud = remote && status !is LiveStatus.Unavailable && status !is LiveStatus.Failed
         if (showHud) {
             val liveLabel = when (val s = status) {
@@ -233,15 +235,6 @@ private fun Viewfinder(controller: CameraController) {
                 // 绿点 = 画面在动；琥珀点 = 还没起来 / 已暂停
                 dotColor = if (status is LiveStatus.Running) WsOk else WsWarn
             )
-            controller.liveState?.batteryPercent?.let { percent ->
-                CapsuleNote(
-                    text = "电量 $percent%",
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.s),
-                    tint = hudTint
-                )
-            }
             controller.liveState?.exposureLabel()?.let { label ->
                 CapsuleNote(
                     text = label,
@@ -258,6 +251,21 @@ private fun Viewfinder(controller: CameraController) {
                     .padding(Spacing.s),
                 tint = hudTint
             )
+        }
+    }
+}
+
+/** 三分线：静态 Canvas 线，低 alpha，不抢画面。只在有画面时叠加。 */
+@Composable
+private fun ThirdsGrid() {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val lineColor = Color.White.copy(alpha = 0.18f)
+        val stroke = 1.dp.toPx()
+        for (i in 1..2) {
+            val x = size.width * i / 3f
+            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
+            val y = size.height * i / 3f
+            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
         }
     }
 }
@@ -298,37 +306,35 @@ private fun ViewfinderMessage(title: String, detail: String? = null, spinner: Bo
     }
 }
 
-/** 快门行：左「遥控快门」说明 · 中 76dp 快门 · 右本次出片数。 */
+/**
+ * 还没拍到第一张时的状态条：说明动线（快门在机身上）+ 本次已出片数。
+ * 拍到之后这一行换成 [LastShotCard]，计数收进卡片右侧。
+ */
 @Composable
-private fun ShutterRow(controller: CameraController) {
-    val canShoot = !controller.shutterBusy && !controller.batchRunning
+private fun MonitorHintRow(exportedCount: Int) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Radius.card)
+            .containerSurface(Radius.card)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "遥控快门",
+                "在相机上按快门",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                if (controller.gateway?.remoteReady == true) "机身快门同样生效" else "需要机身开启 PC Remote",
+                "照片会自动传到这里并按下方预设出片",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        ShutterButton(
-            enabled = canShoot,
-            firing = controller.shutterBusy,
-            onClick = { controller.capture() }
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.End
-        ) {
+        Column(horizontalAlignment = Alignment.End) {
             Text(
-                controller.exportedHandles.size.toString(),
+                exportedCount.toString(),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -341,45 +347,9 @@ private fun ShutterRow(controller: CameraController) {
     }
 }
 
-/**
- * 快门钮：外环（可用时琥珀）+ 内芯实心。视觉 76dp，自绘控件必须给读屏名称。
- * 按下不缩放（`pressScale` 只用于大块可点区域，小控件上会显得抖）。
- */
+/** 刚拍的那张：预览 + 出片状态（已精修 / 仅调色 + 原因，文案来自会话层）+ 本次出片数。 */
 @Composable
-private fun ShutterButton(enabled: Boolean, firing: Boolean, onClick: () -> Unit) {
-    val ring = if (enabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-    Box(
-        modifier = Modifier
-            .size(76.dp)
-            .clip(Radius.pill)
-            .border(3.dp, ring, Radius.pill)
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .semantics { contentDescription = "遥控快门" },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .clip(Radius.pill)
-                .background(
-                    if (firing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-        )
-    }
-}
-
-/** 刚拍的那张：预览 + 出片进度。拍完 1 秒内就能在手机上看到构图。 */
-@Composable
-private fun LastShotCard(shot: CameraController.LastShot) {
+private fun LastShotCard(shot: CameraController.LastShot, exportedCount: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -429,6 +399,21 @@ private fun LastShotCard(shot: CameraController.LastShot) {
                     null -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier.padding(top = Spacing.xs)
+            )
+        }
+        Column(
+            modifier = Modifier.padding(end = Spacing.s),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                exportedCount.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "本次已出片",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -554,10 +539,9 @@ private fun ThumbItem(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = if (starred) "★" else "☆",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (starred) {
+            StarMark(
+                filled = starred,
+                tint = if (starred) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     Color.White.copy(alpha = 0.85f)
@@ -589,6 +573,32 @@ private fun ThumbItem(
     }
 }
 
+/** 星标：Canvas 五角星（实心 = 已星标，描边 = 未星标），不用 ★/☆ 文字字形。 */
+@Composable
+private fun StarMark(filled: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(18.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outer = size.minDimension / 2f
+        val inner = outer * 0.45f
+        val path = Path()
+        for (i in 0 until 10) {
+            val radius = if (i % 2 == 0) outer else inner
+            // 从正上方起笔，每步转 36°
+            val angle = -PI / 2.0 + i * PI / 5.0
+            val x = cx + (radius * cos(angle)).toFloat()
+            val y = cy + (radius * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        if (filled) {
+            drawPath(path, tint)
+        } else {
+            drawPath(path, tint, style = Stroke(width = 1.5.dp.toPx()))
+        }
+    }
+}
+
 @Composable
 private fun ThumbBadge(text: String, modifier: Modifier = Modifier, accent: Boolean = false) {
     Text(
@@ -599,7 +609,8 @@ private fun ThumbBadge(text: String, modifier: Modifier = Modifier, accent: Bool
             .clip(Radius.pill)
             .background(
                 if (accent) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    // 选中 / 强调态软底统一 0.14，与 chip / 设备行同口径
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                 } else {
                     Color.Black.copy(alpha = 0.55f)
                 }
@@ -622,6 +633,8 @@ private fun PresetRow(controller: CameraController) {
             FilterChip(
                 selected = p.id == controller.presetId,
                 onClick = { controller.presetId = p.id },
+                shape = Radius.chip,
+                modifier = Modifier.height(36.dp),
                 label = {
                     Text(
                         p.name,
@@ -634,7 +647,7 @@ private fun PresetRow(controller: CameraController) {
     }
 }
 
-/** 「拍完自动出片」开关行：整行可拨，读屏合并成一条。 */
+/** 「拍完自动出片」开关行：整行可拨，读屏合并成一条。开关配色走琥珀软底语言。 */
 @Composable
 private fun AutoExportRow(controller: CameraController) {
     Row(
@@ -659,15 +672,26 @@ private fun AutoExportRow(controller: CameraController) {
             )
             Text(
                 if (controller.tetherOn) {
-                    "机身快门或遥控快门拍到的照片，自动套上面的预设导出到相册"
+                    "机身快门拍到的照片，自动套上面的预设导出到相册"
                 } else {
-                    "关闭后只拍不导出，可以在上面的相册里手动选择出片"
+                    "关闭后只拍不导出，可以在下面的相册里手动选择出片"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = controller.tetherOn, onCheckedChange = null)
+        Switch(
+            checked = controller.tetherOn,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = Color.Transparent,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            )
+        )
     }
 }
 
@@ -675,85 +699,63 @@ private fun AutoExportRow(controller: CameraController) {
  * 吸底操作条：[导入精修]（选中恰好 1 张时可用）+ [批量出片 N 张]。
  * 批量进行中换成「进度 + 取消」—— 取消只在**文件边界**生效，按钮文案如实说明。
  *
- * 两层底色：按钮坐在**实心底**上，上沿只留一小段渐变让滚动内容淡入。
- * 早先整条铺渐变（透明 → 0.94），操作条本身很矮，透明的上半段正好压在按钮下面 ——
- * 下面的预设芯片、开关文字从按钮四周透出来（走查截图实证）。
+ * 现在是布局里的正常一员（不再浮在滚动内容之上）：控制区自己滚，
+ * 操作条恒在底边，按钮底下不会透出滚动文字，也不用给滚动区留垫高。
+ * 按钮走全 App 软底胶囊语言（见 CameraConnectPane 的 SoftCapsuleButton）。
  */
 @Composable
-private fun BoxScope.ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
+private fun ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
     Column(
         modifier = Modifier
-            .align(Alignment.BottomCenter)
             .fillMaxWidth()
+            .background(WorkspaceBg)
+            .navigationBarsPadding()
+            .padding(horizontal = Spacing.page, vertical = Spacing.m)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(Spacing.l)
-                .background(
-                    Brush.verticalGradient(
-                        0f to WorkspaceBg.copy(alpha = 0f),
-                        1f to WorkspaceBg
-                    )
+        if (controller.batchRunning) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = Spacing.s),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = controller.progressText ?: "批量出片中…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
-        )
-        Column(
-            modifier = Modifier
-                .background(WorkspaceBg)
-                .navigationBarsPadding()
-                .padding(horizontal = Spacing.page, vertical = Spacing.m)
-        ) {
-            if (controller.batchRunning) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = Spacing.s),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = controller.progressText ?: "批量出片中…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { controller.cancelBatch() }) {
-                        Text("取消（当前照片处理完即停）")
-                    }
-                }
-            } else {
-                controller.progressText?.let { hint ->
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = Spacing.s)
-                    )
+                TextButton(onClick = { controller.cancelBatch() }) {
+                    Text("取消（当前照片处理完即停）")
                 }
             }
+        } else {
+            controller.progressText?.let { hint ->
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = Spacing.s)
+                )
+            }
+        }
 
-            val single = controller.selectedPhotos.singleOrNull()
-            val count = controller.selectedHandles.size
-            val idle = !controller.busy && !controller.batchRunning
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                OutlinedButton(
-                    onClick = { single?.let { controller.importToEditor(it, onOpen) } },
-                    enabled = single != null && idle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(Spacing.controlHeight)
-                ) {
-                    Text(if (single != null) "导入精修" else "导入精修（选 1 张）")
-                }
-                Button(
-                    onClick = { controller.exportSelected() },
-                    enabled = count > 0 && idle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(Spacing.controlHeight)
-                ) {
-                    Text(if (count > 0) "批量出片 $count 张" else "批量出片")
-                }
-            }
+        val single = controller.selectedPhotos.singleOrNull()
+        val count = controller.selectedHandles.size
+        val idle = !controller.busy && !controller.batchRunning
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            OutlineCapsuleButton(
+                text = if (single != null) "导入精修" else "导入精修（选 1 张）",
+                onClick = { single?.let { controller.importToEditor(it, onOpen) } },
+                enabled = single != null && idle,
+                modifier = Modifier.weight(1f)
+            )
+            SoftCapsuleButton(
+                text = if (count > 0) "批量出片 $count 张" else "批量出片",
+                onClick = { controller.exportSelected() },
+                enabled = count > 0 && idle,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

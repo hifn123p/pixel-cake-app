@@ -22,21 +22,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -48,30 +51,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.hifn.pixelcake.ui.components.CardMaterial
-import com.hifn.pixelcake.ui.components.GlassCard
-import com.hifn.pixelcake.ui.editor.AppIcons
-import com.hifn.pixelcake.ui.editor.IconDef
-import com.hifn.pixelcake.ui.editor.PathIcon
-import com.hifn.pixelcake.ui.theme.Glass
-import com.hifn.pixelcake.ui.theme.HeroActBg
-import com.hifn.pixelcake.ui.theme.HeroCardBottom
-import com.hifn.pixelcake.ui.theme.HeroCardGlow
-import com.hifn.pixelcake.ui.theme.HeroCardMid
-import com.hifn.pixelcake.ui.theme.HeroCardTop
-import com.hifn.pixelcake.ui.theme.HeroCardWarm
-import com.hifn.pixelcake.ui.theme.Ink
 import com.hifn.pixelcake.arw.ArwPreviewDecoder
 import com.hifn.pixelcake.camera.UsbCameraScanner
 import com.hifn.pixelcake.core.edit.SessionRecord
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.session.SessionStore
+import com.hifn.pixelcake.ui.components.CardMaterial
+import com.hifn.pixelcake.ui.components.GlassCard
+import com.hifn.pixelcake.ui.editor.AppIcons
+import com.hifn.pixelcake.ui.editor.IconDef
+import com.hifn.pixelcake.ui.editor.PathIcon
 import com.hifn.pixelcake.ui.settings.AppSettings
 import com.hifn.pixelcake.ui.theme.Radius
-import com.hifn.pixelcake.ui.theme.SeedOnDark
 import com.hifn.pixelcake.ui.theme.Spacing
 import com.hifn.pixelcake.ui.theme.pressScale
-import com.hifn.pixelcake.ui.theme.rememberGlassTint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,48 +75,37 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 调色台（首页，UI 3.0「Aperture」：成片感入口）。
+ * 调色台（首页）。
  *
- * ## 首页只有「一张成片卡 + 三个入口」
+ * ## 布局：暖石墨小卡 + 三入口 + 最近 + 自动出片流程
  *
- * 视觉重心是一张圆角 24dp 的渐变「成片卡」（真机语义：这里会是最新的作品位），
- * 三个入口（相册 / 文件 ARW / 相机直连）以玻璃胶囊沉在卡底 —— 打开哪条路，一眼可选。
+ * 旧版紫金渐变巨卡占掉大半屏、入口沉在卡底，下半屏没有信息量。现改为：
+ * - 顶部约 1/3 屏的暖石墨小卡（`inverseSurface → surfaceContainerHighest` 渐变，
+ *   全部走 [MaterialTheme.colorScheme]，深色模式自动反转成立；有会话时卡面铺会话原图缩略）；
+ * - 三个入口（相册 / 文件 ARW / 相机直连）是独立浅色卡片，相机直连以琥珀描边 +
+ *   `primary` 14% 软底高亮（与全 App 选中软底同一口径）；
+ * - 「最近」区排版已有的会话恢复入口（缩略 + 步数/时间 + 继续），无会话时如实空态，
+ *   不编造历史数据；
+ * - 「自动出片」三步说明卡（连接 → 拍摄 → 自动精修导出）利用下半屏，纯文案。
  *
- * ## v0.9.6（UI 3.1 §02）这一稿改了什么
- *
- * - **卡片高度真正封顶**：外层 `Box` 吃 `weight(1f)`，内层卡自己 `heightIn(max)`。
- *   旧版把 `heightIn` 直接写在带 `weight` 的子项上 —— Column 给 weight 子项的是
- *   **确定高度**约束，`heightIn` 的结果会被 `coerceIn(constraints.minHeight, …)` 顶回原值，
- *   整条失效 ⇒ 卡实际占 ~72% 屏高。`Box` 测量子项时会把 min 约束清零，所以内层的
- *   `heightIn` 才真正生效（见 [HeroCard]）。
- * - **卡内三段式**：上部作品位（无会话 = 取景框四角 + 光圈徽标；有会话 = 会话原图缩略），
- *   中部标题 + 副标题，下部三个入口胶囊；空态补一句引导文案。
- * - **有会话态**：卡面换成会话原图缩略，标题「继续上次编辑」+ 副标题（步数 / 时间）+
- *   一个琥珀实心主按钮「继续」，三入口降为 48dp 次级胶囊。
- * - **顶栏删设置钮**：设置入口唯一化到底部 TabBar（消除「两个设置入口」的重复）。
+ * 整页可滚动：小屏 / 放大文本时内容长高而不是被裁。
  *
  * ## 三个入口直达，不再经过导入 Sheet
  *
- * Sheet 那一跳只是「把同一组选项再念一遍」；入口胶囊本身就是选项。
- * 相机直连是**全屏路由** `AppScreen.Camera`（v0.9.7 起不再是底部 Sheet：取景画面要占满一屏），
- * 由根组合渲染、不套在外壳里 —— 挂在首页里的全屏层会被底部 Tab 条压住、也够不到屏幕底边。
- * 首页只负责两件事：入口胶囊 [onOpenCamera]，以及设置里「接入后自动打开」的 USB 探测。
+ * 相机直连是**全屏路由** `AppScreen.Camera`，由根组合渲染、不套在外壳里。
+ * 首页只负责两件事：入口卡片 [onOpenCamera]，以及设置里「接入后自动打开」的 USB 探测。
  *
- * ## 这一页保留两处玻璃（§1.6 允许的浮层用法）
- *
- * 状态消息卡与成片卡上的入口胶囊是浮层；页面本体是暖纸底。
- *
- * @param onOpenSettings **已停用**（UI 3.1 §02：设置入口唯一化到底部 TabBar）。
+ * @param onOpenSettings **已停用**（设置入口唯一化到底部 TabBar）。
  *   参数保留只为不改动 `MainActivity` 的具名调用点；首页不再渲染任何设置按钮。
  * @param loading 正在解码（33MP ARW 的代理线性解码耗时可见，必须给反馈）
  * @param message 状态消息（解码失败提示），为空则不显示
- * @param onOpenCamera 打开全屏相机直连（入口胶囊 / USB 到场自动打开都走它）
+ * @param onOpenCamera 打开全屏相机直连（入口卡片 / USB 到场自动打开都走它）
  */
 @Composable
 fun HomeScreen(
     settings: AppSettings,
     @Suppress("UNUSED_PARAMETER") onOpenSettings: () -> Unit = {},
-    // v0.7.5（流程审计 J2-P1）：存在未过期的会话存档时，首页给「继续上次编辑」入口
+    // 存在未过期的会话存档时，「最近」区给「继续上次编辑」入口
     onResumeSession: () -> Unit = {},
     onImportPhoto: () -> Unit,
     onImportArw: () -> Unit,
@@ -132,8 +114,7 @@ fun HomeScreen(
     onOpenCamera: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    // v0.9.6（UI 3.1 §02-B）：会话存档在位 ⇒ 成片卡换成会话原图 + 「继续上次编辑」。
-    // 存档读取是磁盘 I/O，不在主线程跑。
+    // 会话存档在位 ⇒ 「最近」区显示恢复行、石墨卡铺会话原图。存档读取是磁盘 I/O，不在主线程跑。
     var sessionRecord by remember { mutableStateOf<SessionRecord?>(null) }
     var sessionTimeLabel by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -141,7 +122,7 @@ fun HomeScreen(
         sessionTimeLabel = withContext(Dispatchers.IO) { sessionSavedLabel(context) }
     }
     // 缩略图与存档分开加载：解一张 33MP RAW 的内嵌预览要几十~几百毫秒，必须在 IO 线程
-    // （见 [loadSessionThumb]）；拿不到就退回空态渐变，不阻断首页。
+    // （见 [loadSessionThumb]）；拿不到就退回石墨渐变，不阻断首页。
     var sessionThumb by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(sessionRecord?.srcUri) {
         val uri = sessionRecord?.srcUri
@@ -152,12 +133,12 @@ fun HomeScreen(
         }
     }
 
-    // v0.7.2（§M「连接后自动打开会话」）：USB 状态广播 + 到场探测。USB_STATE 是系统
-    // 保护广播（targetSdk 34+ 的运行时接收器仍需显式 flag）；组合时相机可能已插着
+    // 「连接后自动打开会话」：USB 状态广播 + 到场探测。USB_STATE 是系统保护广播
+    // （targetSdk 34+ 的运行时接收器仍需显式 flag）；组合时相机可能已插着
     // （设置刚打开 / 冷启动），所以除了接收器还当场探测一次。
     if (settings.cameraAutoOpen) {
         DisposableEffect(Unit) {
-            // v0.9.4 真机连接诊断：USB 广播与到场探测全上日志 —— 用户报「连不上」时
+            // 真机连接诊断：USB 广播与到场探测全上日志 —— 用户报「连不上」时
             // 导出的调试日志必须能区分「系统没发广播 / 广播发了但总线上没有设备」。
             fun probeAndMaybeOpen(reason: String) {
                 val count = UsbCameraScanner.scan(context).size
@@ -185,44 +166,104 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar()
 
-            // 状态消息只在「解码失败」这类真需要看见的场景出现，因此不占固定高度。
-            if (message.isNotEmpty() && !loading) {
-                GlassCard(
-                    material = CardMaterial.Glass,
-                    modifier = Modifier
-                        .padding(horizontal = Spacing.page)
-                        .padding(top = Spacing.s)
-                ) {
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // ⚠️ 外层 `Box` 吃 weight，内层卡自己 heightIn —— 顺序不能反：
-            // Column 给 weight 子项的是**确定高度**约束，直接在它上面写 heightIn 会被
-            // coerceIn 顶回原值（UI 3.1 §06 第 1 条的原始缺陷）。
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.page, vertical = Spacing.m)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.page)
+                    .padding(top = Spacing.s, bottom = Spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(Spacing.l)
             ) {
-                HeroCard(
-                    loading = loading,
+                // 状态消息只在「解码失败」这类真需要看见的场景出现，因此不占固定高度。
+                if (message.isNotEmpty() && !loading) {
+                    GlassCard(material = CardMaterial.Glass) {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                HeroCard(thumb = sessionThumb, hasSession = sessionRecord != null)
+
+                // 三个入口：浅色卡片，相机直连琥珀高亮（主推的自动出片路径）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.m)
+                ) {
+                    EntryCard(
+                        label = "相册",
+                        caption = "选一张照片",
+                        def = AppIcons.Image,
+                        highlighted = false,
+                        enabled = !loading,
+                        onClick = onImportPhoto,
+                        modifier = Modifier.weight(1f)
+                    )
+                    EntryCard(
+                        label = "文件 ARW",
+                        caption = "导入 RAW",
+                        def = AppIcons.Folder,
+                        highlighted = false,
+                        enabled = !loading,
+                        onClick = onImportArw,
+                        modifier = Modifier.weight(1f)
+                    )
+                    EntryCard(
+                        label = "相机直连",
+                        caption = "USB 拍摄",
+                        def = AppIcons.Camera,
+                        highlighted = true,
+                        enabled = !loading,
+                        onClick = {
+                            DebugLog.i(DebugLog.TAG_CAMERA, "camera screen open requested")
+                            onOpenCamera()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                RecentSection(
                     session = sessionRecord,
                     thumb = sessionThumb,
                     timeLabel = sessionTimeLabel,
-                    onResume = onResumeSession,
-                    onPickPhoto = onImportPhoto,
-                    onPickArw = onImportArw,
-                    onConnectCamera = {
-                        DebugLog.i(DebugLog.TAG_CAMERA, "camera screen open requested")
-                        onOpenCamera()
-                    }
+                    enabled = !loading,
+                    onResume = onResumeSession
                 )
+
+                AutoFlowSection()
+            }
+        }
+
+        // 解码中：进度盖在页面中央（不可点态由各入口的 enabled 表达）
+        if (loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(Radius.pill)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = Spacing.l, vertical = Spacing.m),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(Spacing.s))
+                    Text(
+                        "正在解码…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }
@@ -234,9 +275,7 @@ fun HomeScreen(
 
 /**
  * 首页顶栏：只有标题。`statusBarsPadding()` 不可省（`enableEdgeToEdge()` 后内容从 y=0 起画）。
- *
- * v0.9.6（UI 3.1 §02）：右侧的 sliders 设置钮**已删除** —— 设置入口唯一化到底部 TabBar，
- * 一屏里出现两个「设置」只会让人怀疑哪个是真的。
+ * 设置入口唯一化到底部 TabBar，顶栏不放设置钮。
  */
 @Composable
 private fun HomeTopBar() {
@@ -248,7 +287,6 @@ private fun HomeTopBar() {
             .padding(horizontal = Spacing.page),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // v0.7.3（审计 A7）：顶栏字标 20sp → 15sp SemiBold（§02 `.wm` 15px）
         Text(
             "调色台",
             style = MaterialTheme.typography.bodyMedium,
@@ -258,339 +296,415 @@ private fun HomeTopBar() {
 }
 
 // ———————————————————————————————————————————————————————————————
-// 成片卡（首页唯一视觉重心）
+// 暖石墨小卡（约 1/3 屏）
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 成片卡高度上限（UI 3.1 §02-A/B：卡片**填满剩余空间**，只在超大屏上封顶）。
+ * 暖石墨小卡：`inverseSurface → surfaceContainerHighest` 对角渐变 + `primary` 点缀。
  *
- * 旧版想封 344dp 却因 `heightIn` 写在 `weight` 子项上而失效，卡实际吞掉约 72% 屏高且无内容。
- * 本轮改成「外层 Box 吃 weight + 内层卡自己 heightIn」后封顶才真正生效；上限取 520dp：
- * 常规竖屏（≈812dp）上卡片吃满顶栏与 TabBar 之间的空间，卡面承载三段式内容
- * （作品位 / 标题 / 入口），大卡有大卡的理由；平板与横屏上不至于长成一条色带。
- */
-private val HERO_CARD_MAX_HEIGHT = 520.dp
-
-/**
- * 成片卡：圆角 24dp 大卡，**高度封顶**（[HERO_CARD_MAX_HEIGHT]）。
- *
- * ## 为什么 `heightIn` 写在这里而不是调用点
- *
- * 调用点是 `Modifier.weight(1f)` 的子项，Column 给它的是**确定高度**约束；
- * `heightIn` 的测量结果会被 `coerceIn(constraints.minHeight, constraints.maxHeight)`
- * 顶回原值，整条失效（本卡上一版就是「想封顶却失效」，实占 ~72% 屏高）。
- * 本函数是包在 `Box` 里的**内层**节点：`Box` 测量子项时把 min 约束清零，
- * 所以这里的 `heightIn` 才真正生效。
- *
- * ## 卡内三段式（UI 3.1 §02）
- *
- * 上部 = 作品位（无会话：取景框四角 + 右上光圈徽标；有会话：会话原图缩略）；
- * 中部 = 标题 + 副标题（有会话时多一个琥珀实心「继续」主按钮）;
- * 下部 = 三个入口胶囊（无会话 56dp 竖排；有会话降为 48dp 横排次级）。
- *
- * ## 光圈徽标
- *
- * 右上角线性光圈（品牌唯一图形）。
+ * 颜色全部取 [MaterialTheme.colorScheme] 令牌：浅色模式是深石墨卡压暖纸底，
+ * 深色模式令牌自动反转（浅石墨卡），文字统一用 `inverseOnSurface` 与之配对，
+ * 不写死任何浅/深色值。有会话时卡面铺会话原图缩略，底部加 `inverseSurface`
+ * 渐晕保证标题对比度。
  */
 @Composable
 private fun HeroCard(
-    loading: Boolean,
-    session: SessionRecord?,
     thumb: ImageBitmap?,
-    timeLabel: String?,
-    onResume: () -> Unit,
-    onPickPhoto: () -> Unit,
-    onPickArw: () -> Unit,
-    onConnectCamera: () -> Unit,
+    hasSession: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val tint = rememberGlassTint()
-    val hasSession = session != null
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = HERO_CARD_MAX_HEIGHT)
+            .heightIn(min = 224.dp)
             .clip(Radius.shell)
             .background(
-                // 规范 `.ph-golden` 的 5 个停靠点（v0.7.2 补齐第 4/5 档，审计 A-P3-11/Q7）：
-                // 旧版把 E9A25C 放在卡底，缺了最底部 16% 提亮到 F2C078 的「暖光收边」。
-                Brush.verticalGradient(
-                    0f to HeroCardTop,
-                    0.34f to HeroCardMid,
-                    0.62f to HeroCardWarm,
-                    0.84f to HeroCardBottom,
-                    1f to HeroCardGlow
+                Brush.linearGradient(
+                    colors = listOf(scheme.inverseSurface, scheme.surfaceContainerHighest),
+                    start = Offset.Zero,
+                    // 对角方向（像素坐标）；end 取足够大值，低密度屏上渐变走不完也无妨
+                    end = Offset(1200f, 900f)
                 )
             )
-            .border(Glass.borderWidth, tint.border, Radius.shell)
+            .border(1.dp, scheme.outlineVariant, Radius.shell)
     ) {
-        // —— 上部：作品位 ——
         if (thumb != null) {
-            // 有会话：卡面就是会话原图（大卡终于有内容 —— 这本来就是「作品位」的语义）
+            // 有会话：卡面就是会话原图（作品位语义）
             Image(
                 bitmap = thumb,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // 中央琥珀辉光：让大色块「有呼吸」，调高会与「照片是唯一彩色主体」冲突
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                SeedOnDark.copy(alpha = 0.22f),
-                                Color.Transparent
-                            ),
-                            center = Offset(0.62f, 0.55f),
-                            radius = 620f
-                        )
-                    )
+                modifier = Modifier.matchParentSize()
             )
         }
 
-        // 底部暗色渐晕：白字压在照片 / #E9A25C 上对比度仅 2.15:1，
-        // 加 scrim 后 ≥4.5:1（v0.7.5 复测，WCAG AA 达标）。放在内容之下，不压文字。
+        // 底部渐晕：标题压在照片 / 渐变亮端上也要够对比度。放在内容之下，不压文字。
         Box(
             Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.45f)
+                        0.45f to Color.Transparent,
+                        1f to scheme.inverseSurface.copy(alpha = 0.55f)
                     )
                 )
-        )
-
-        // 光圈徽标（右上角，品牌锚点）
-        PathIcon(
-            def = AppIcons.Aperture,
-            tint = Color.White.copy(alpha = 0.8f),
-            size = 40.dp,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(Spacing.l)
         )
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(Spacing.l),
-            verticalArrangement = Arrangement.Bottom
+                .fillMaxWidth()
+                .padding(Spacing.l)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 状态胶囊：本机处理是这张卡要传达的第一件事
+                Text(
+                    "全程本机处理 · RAW 16-bit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.inverseOnSurface,
+                    modifier = Modifier
+                        .clip(Radius.pill)
+                        .background(scheme.inverseOnSurface.copy(alpha = 0.14f))
+                        .padding(horizontal = Spacing.m, vertical = Spacing.xs)
+                )
+                // 光圈徽标（品牌锚点），琥珀点缀
+                PathIcon(def = AppIcons.Aperture, tint = scheme.primary, size = 28.dp)
+            }
+
             // 无会话：取景框四角占位（作品位还在等第一张照片）
             if (!hasSession) {
-                ViewfinderFrame(modifier = Modifier.align(Alignment.CenterHorizontally))
-                Spacer(Modifier.weight(1f).fillMaxWidth())
+                ViewfinderFrame(
+                    color = scheme.inverseOnSurface.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(vertical = Spacing.l)
+                )
+            } else {
+                Spacer(Modifier.height(Spacing.xxxl))
             }
 
-            // —— 中部：标题 + 副标题 ——
             Text(
-                if (hasSession) "继续上次编辑" else "开始一次修图",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White
+                "开始一次修图",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.inverseOnSurface
             )
             Text(
-                if (hasSession) {
-                    val steps = session?.timeline?.size ?: 0
-                    buildString {
-                        append(steps)
-                        append(" 步调整")
-                        if (!timeLabel.isNullOrBlank()) {
-                            append(" · ")
-                            append(timeLabel)
-                        }
-                    }
-                } else {
-                    "全程本机处理 · RAW 16-bit"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.9f),
+                "从相册或 ARW 导入，或连接相机自动出片",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.inverseOnSurface.copy(alpha = 0.85f),
                 modifier = Modifier.padding(top = Spacing.xs)
             )
-
-            // 有会话：唯一琥珀实心主按钮（三入口降为次级，不再和主动作抢）
-            if (hasSession) {
-                HeroCta(
-                    label = "继续",
-                    enabled = !loading,
-                    onClick = onResume,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Spacing.m)
-                )
-            }
-
-            // —— 下部：三个入口 ——
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.m),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s)
-            ) {
-                HeroAction(
-                    "相册", AppIcons.Image, enabled = !loading, onClick = onPickPhoto,
-                    compact = hasSession, modifier = Modifier.weight(1f)
-                )
-                HeroAction(
-                    "文件 ARW", AppIcons.Folder, enabled = !loading, onClick = onPickArw,
-                    compact = hasSession, modifier = Modifier.weight(1f)
-                )
-                HeroAction(
-                    "相机直连", AppIcons.Camera, enabled = !loading, onClick = onConnectCamera,
-                    compact = hasSession, modifier = Modifier.weight(1f)
-                )
-            }
-
-            // 空态引导（UI 3.1 §02-A）：一大块渐变 + 三个按钮此前没有任何解释
-            if (!hasSession) {
-                Text(
-                    "还没有作品。导入一张照片，成片会出现在这里。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.padding(top = Spacing.s)
-                )
-            }
-        }
-
-        // 解码中：进度环盖在卡中央（不可点态由各入口的 enabled 表达）
-        if (loading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x66000000)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(32.dp),
-                    strokeWidth = 3.dp,
-                    color = Color.White
-                )
-            }
         }
     }
 }
 
-/** 取景框四角标记（设计稿 `.hc-frame`：112dp 方框 + 四角 L 形描边）。 */
+/** 取景框四角标记（72dp 方框 + 四角 L 形描边）。 */
 @Composable
-private fun ViewfinderFrame(modifier: Modifier = Modifier) {
+private fun ViewfinderFrame(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(112.dp)
+            .size(72.dp)
             .drawBehind {
-                val len = 18.dp.toPx()
+                val len = 14.dp.toPx()
                 val stroke = 1.5.dp.toPx()
-                val c = Color.White.copy(alpha = 0.55f)
                 val w = size.width
                 val h = size.height
                 // 左上
-                drawLine(c, Offset(0f, 0f), Offset(len, 0f), stroke)
-                drawLine(c, Offset(0f, 0f), Offset(0f, len), stroke)
+                drawLine(color, Offset(0f, 0f), Offset(len, 0f), stroke)
+                drawLine(color, Offset(0f, 0f), Offset(0f, len), stroke)
                 // 右上
-                drawLine(c, Offset(w, 0f), Offset(w - len, 0f), stroke)
-                drawLine(c, Offset(w, 0f), Offset(w, len), stroke)
+                drawLine(color, Offset(w, 0f), Offset(w - len, 0f), stroke)
+                drawLine(color, Offset(w, 0f), Offset(w, len), stroke)
                 // 左下
-                drawLine(c, Offset(0f, h), Offset(len, h), stroke)
-                drawLine(c, Offset(0f, h), Offset(0f, h - len), stroke)
+                drawLine(color, Offset(0f, h), Offset(len, h), stroke)
+                drawLine(color, Offset(0f, h), Offset(0f, h - len), stroke)
                 // 右下
-                drawLine(c, Offset(w, h), Offset(w - len, h), stroke)
-                drawLine(c, Offset(w, h), Offset(w, h - len), stroke)
+                drawLine(color, Offset(w, h), Offset(w - len, h), stroke)
+                drawLine(color, Offset(w, h), Offset(w, h - len), stroke)
             }
     )
 }
 
-/** 成片卡上的琥珀实心主按钮（设计稿 `.hc-cta`：48dp / 12dp 圆角 / 深色字）。 */
+// ———————————————————————————————————————————————————————————————
+// 三入口卡片
+// ———————————————————————————————————————————————————————————————
+
+/**
+ * 入口卡片：浅色底（`surfaceContainerHigh`）+ 细描边（`outlineVariant`）；
+ * [highlighted]（相机直连）换琥珀描边 + `primary` 14% 软底。图标统一 20dp。
+ */
 @Composable
-private fun HeroCta(
+private fun EntryCard(
     label: String,
+    // ⚠️ 类型必须是 [IconDef]（`AppIcons` 是个 `object`，**不能**当参数类型）
+    def: IconDef,
+    caption: String,
+    highlighted: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    Box(
+    Column(
         modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
             .pressScale(interaction)
-            .height(Spacing.controlHeight)
-            .clip(Radius.chip)
-            .background(SeedOnDark)
+            .clip(Radius.card)
+            .background(
+                if (highlighted) scheme.primary.copy(alpha = 0.14f)
+                else scheme.surfaceContainerHigh
+            )
+            .border(
+                1.dp,
+                if (highlighted) scheme.primary else scheme.outlineVariant,
+                Radius.card
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            )
+            .padding(horizontal = Spacing.m, vertical = Spacing.l),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(Radius.pill)
+                .background(
+                    if (highlighted) scheme.primary.copy(alpha = 0.14f)
+                    else scheme.surfaceContainerHighest
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            PathIcon(
+                def = def,
+                tint = if (highlighted) scheme.primary else scheme.onSurfaceVariant,
+                size = 20.dp
+            )
+        }
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink,
-            fontWeight = FontWeight.SemiBold
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(top = Spacing.s)
+        )
+        Text(
+            caption,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Spacing.xs)
         )
     }
 }
 
-/** 成片卡上的玻璃入口胶囊（图标 + 11sp 文字；§6.1 红线：图标伴随，允许 11sp）。 */
+// ———————————————————————————————————————————————————————————————
+// 最近（会话恢复）
+// ———————————————————————————————————————————————————————————————
+
+/**
+ * 「最近」区：排版已有的会话恢复入口。有存档 = 缩略 + 步数/时间 + 琥珀「继续」；
+ * 无存档 = 如实空态一句，不编造历史作品。
+ */
 @Composable
-private fun HeroAction(
-    label: String,
-    // ⚠️ 类型必须是 [IconDef]（`AppIcons` 是个 `object`，**不能**当参数类型）：
-    // 写成 `def: AppIcons` 会编译失败（object 类型不是类型表达式）。
-    // 调用点传的是 `AppIcons.Image` 这类 `IconDef` 实例，`PathIcon(def = def)` 随之对上。
-    def: IconDef,
+private fun RecentSection(
+    session: SessionRecord?,
+    thumb: ImageBitmap?,
+    timeLabel: String?,
     enabled: Boolean,
-    onClick: () -> Unit,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier
+    onResume: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val base = modifier
-        .pressScale(interaction)
-        // 规范 `.hc-act`：底 rgba(16,14,17,.45)（原硬编码 0xB8121014 α0.72 偏重 + 违反
-        // §9.3-E 收编纪律，审计 C-F7/A-P3-11）；radius 14px 不在圆角梯上，取 chip 档 12dp。
-        .clip(Radius.chip)
-        .background(HeroActBg)
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
-    if (compact) {
-        // 有会话态：三入口降为 48dp 次级胶囊（横排），不再和「继续」主按钮抢层级
+    val scheme = MaterialTheme.colorScheme
+    Column {
+        SectionTitle("最近")
+        Spacer(Modifier.height(Spacing.m))
         Row(
-            modifier = base.height(Spacing.controlHeight),
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(Radius.card)
+                .background(scheme.surfaceContainerHigh)
+                .border(1.dp, scheme.outlineVariant, Radius.card)
+                .padding(Spacing.l),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PathIcon(def = def, tint = Color.White, size = 19.dp)
-            Spacer(Modifier.width(Spacing.xs))
-            Text(
-                label, style = MaterialTheme.typography.labelSmall, color = Color.White,
-                fontWeight = FontWeight.Medium
-            )
+            // 缩略位：有图铺图，无图用光圈徽标占位（尺寸一致，行高不跳）
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(Radius.chip)
+                    .background(scheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumb != null) {
+                    Image(
+                        bitmap = thumb,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    PathIcon(def = AppIcons.Aperture, tint = scheme.primary, size = 20.dp)
+                }
+            }
+            Spacer(Modifier.width(Spacing.m))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (session != null) "继续上次编辑" else "还没有最近作品",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface
+                )
+                Text(
+                    if (session != null) {
+                        buildString {
+                            append(session.timeline.size)
+                            append(" 步调整")
+                            if (!timeLabel.isNullOrBlank()) {
+                                append(" · ")
+                                append(timeLabel)
+                            }
+                        }
+                    } else {
+                        "导入照片或连接相机后会出现在这里"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Spacing.xs)
+                )
+            }
+            if (session != null) {
+                Spacer(Modifier.width(Spacing.m))
+                ResumeButton(enabled = enabled, onClick = onResume)
+            }
         }
-    } else {
-        Column(
-            modifier = base.padding(vertical = Spacing.m),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            PathIcon(
-                def = def,
-                tint = Color.White,
-                size = 19.dp,
-                modifier = Modifier.padding(bottom = Spacing.xs)
+    }
+}
+
+/** 琥珀实心「继续」按钮（胶囊 / `onPrimary` 字）。 */
+@Composable
+private fun ResumeButton(enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .pressScale(interaction)
+            .height(Spacing.controlHeight)
+            .clip(Radius.pill)
+            .background(scheme.primary)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
             )
-            Text(
-                label, style = MaterialTheme.typography.labelSmall, color = Color.White,
-                fontWeight = FontWeight.Medium
+            .padding(horizontal = Spacing.xl),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "继续",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onPrimary
+        )
+    }
+}
+
+// ———————————————————————————————————————————————————————————————
+// 自动出片流程说明
+// ———————————————————————————————————————————————————————————————
+
+/**
+ * 「自动出片」三步说明：纯文案卡片，利用下半屏解释相机直连的完整链路，
+ * 文案与设置页口径一致（自动精修是可关的，故写「开启后」）。
+ */
+@Composable
+private fun AutoFlowSection() {
+    val scheme = MaterialTheme.colorScheme
+    Column {
+        SectionTitle("自动出片")
+        Spacer(Modifier.height(Spacing.m))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(Radius.card)
+                .background(scheme.surfaceContainerHigh)
+                .border(1.dp, scheme.outlineVariant, Radius.card)
+                .padding(Spacing.l),
+            verticalArrangement = Arrangement.spacedBy(Spacing.l)
+        ) {
+            FlowStep(
+                number = "1",
+                title = "连接相机",
+                caption = "USB 接入相机，进入相机直连"
+            )
+            FlowStep(
+                number = "2",
+                title = "拍摄",
+                caption = "按下快门，原片自动下载到本机"
+            )
+            FlowStep(
+                number = "3",
+                title = "自动精修导出",
+                caption = "开启自动精修后，保守修图并导出到相册"
             )
         }
     }
+}
+
+@Composable
+private fun FlowStep(number: String, title: String, caption: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(Radius.pill)
+                .background(scheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                number,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.primary
+            )
+        }
+        Spacer(Modifier.width(Spacing.m))
+        Column {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface
+            )
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 // ———————————————————————————————————————————————————————————————
@@ -598,12 +712,12 @@ private fun HeroAction(
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 会话原图缩略（卡片作品位用）。
+ * 会话原图缩略（石墨卡作品位与「最近」行共用）。
  *
  * - JPEG/HEIF：`BitmapFactory` 先量边界再按 [maxEdge] 降采样，两次开流，绝不全量解码；
  * - ARW：`BitmapFactory` 解不了 TIFF 容器，走 [ArwPreviewDecoder] 取内嵌预览 JPEG。
  *
- * 任何失败都返回 null（调用方退回空态渐变）—— 首页不因为一张缩略图报错。
+ * 任何失败都返回 null（调用方退回石墨渐变 / 占位徽标）—— 首页不因为一张缩略图报错。
  */
 private suspend fun loadSessionThumb(context: Context, uri: Uri, maxEdge: Int = 512): Bitmap? =
     withContext(Dispatchers.IO) {
@@ -628,7 +742,7 @@ private suspend fun loadSessionThumb(context: Context, uri: Uri, maxEdge: Int = 
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
-            // 缩略图失败 = 退回空态渐变，不阻断首页；CE 已在上臂重抛。
+            // 缩略图失败 = 退回渐变 / 占位，不阻断首页；CE 已在上臂重抛。
             null
         }
     }

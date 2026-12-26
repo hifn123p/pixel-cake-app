@@ -58,6 +58,37 @@ val Typography = Typography(
         fontSize = 11.sp,
         lineHeight = 16.sp
     ),
+    // —— 漏网字阶收敛（UI 优化批次）：未定义的 M3 样式会吃框架默认
+    // （labelLarge 14sp / headlineSmall 24sp / bodyLarge 16sp），与五级字阶混排。
+    // 全部别名回既有五级：一处收敛，chip/按钮/对话框标题全局合规。
+    displayMedium = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+        fontSize = 28.sp, lineHeight = 36.sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp, lineHeight = 28.sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp, lineHeight = 28.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp, lineHeight = 28.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp, lineHeight = 22.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
+        fontSize = 15.sp, lineHeight = 22.sp, fontFeatureSettings = "tnum"
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
+        fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"
+    ),
     // `bodySmall` 与 labelMedium 同号会撞级，这里别名到 caption 档（11sp），
     // 而不是去改所有历史调用点：一处收敛，全局立刻合规。
     bodySmall = TextStyle(

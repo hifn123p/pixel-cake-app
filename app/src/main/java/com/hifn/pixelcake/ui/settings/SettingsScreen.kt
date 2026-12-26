@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,6 +84,14 @@ import kotlinx.coroutines.withContext
  * 改完看着生效了，一退出页面就丢（因为它只改了副本）。
  * [AppSettings] 的属性本身就是可观察状态 + 自动持久化，读的地方读属性、
  * 写的地方写属性 —— 只有一条路径，不存在「忘记存」。
+ *
+ * ## UI 优化（dev/ui-polish）：文字再精简 + 控件琥珀语言统一
+ *
+ * - 副标题压到一行左右，说不到点上的直接不给（如「USB 相机接入后自动打开相机页」
+ *   标题已自明）；**关键警告保留**：0x9205 卡死警告、恢复默认的范围、清理缓存范围。
+ * - Switch 不再裸默认配色：选中轨 `primary` / 拇指 `onPrimary`，未选中走
+ *   `surfaceVariant` / `outline`（选中轨不用 14% 软底，太淡分不清开/关）。
+ * - chip 统一 [Radius.chip] 圆角 + `labelMedium` 字号，选中色走共享 [amberChipColors]。
  */
 /** 导出调试日志的三态（审计 C-F13）：失败也要可见，不能与「还没试过」同貌。 */
 private const val LOG_IDLE = 0
@@ -179,7 +188,7 @@ fun SettingsScreen(
                 // LocalDensity 里；Deck/Rail 的 heightIn(min) 已经按「只能长高不许裁」设计。
                 SettingSwitchRow(
                     title = "放大文本",
-                    subtitle = "字号 ×1.3，布局不裁切",
+                    subtitle = "字号 ×1.3",
                     checked = settings.largeText,
                     onChange = { settings.largeText = it }
                 )
@@ -302,8 +311,8 @@ fun SettingsScreen(
                 SettingSwitchRow(
                     // v0.9.7：相机直连从底部面板改成全屏页 —— 文案里的「面板 / 弹出」跟着改，
                     // 与 HomeScreen 到场探测的实际行为同一口径（相机在场即进相机页）
+                    // 标题已自明，不再配一行同义副标题
                     title = "USB 相机接入后自动打开相机页",
-                    subtitle = "相机接入后自动进入相机直连",
                     checked = settings.cameraAutoOpen,
                     onChange = { settings.cameraAutoOpen = it }
                 )
@@ -314,7 +323,7 @@ fun SettingsScreen(
                 // 本地状态、与这里各说各话）；文案随之收紧为「初始值」口径。
                 SettingChips(
                     title = "默认修图参数",
-                    subtitle = "相机批量与系留套用的预设"
+                    subtitle = "批量与系留套用"
                 ) {
                     // ChipSelector 的 T = 选项 id（String）：label 经 id→名称表解析
                     // （Pair 选项与 String selected 会让 T 无法统一，编译期即炸）
@@ -340,7 +349,7 @@ fun SettingsScreen(
                 // 批次B：自动出片 AI 精修总开关（默认开、保守强度；液化恒关）。
                 SettingSwitchRow(
                     title = "自动出片 AI 精修",
-                    subtitle = "保守磨皮+追色，液化不自动执行；无人脸时只调色并标注",
+                    subtitle = "保守磨皮+追色 · 液化不自动",
                     checked = settings.cameraAutoRetouch,
                     onChange = { settings.cameraAutoRetouch = it }
                 )
@@ -351,7 +360,7 @@ fun SettingsScreen(
                 // 先只读链路验证握手/取景/快门，再单独打开它看是否必需、是否卡死。
                 SettingSwitchRow(
                     title = "连接时写主机优先（0x9205）",
-                    subtitle = "默认关 · 真机验证用：开启可能卡死机身 USB（需断电重启），只读链路验证后再单独打开",
+                    subtitle = "默认关 · 可能卡死机身 USB（需断电重启），验证后再开",
                     checked = settings.cameraHostPriority,
                     onChange = { settings.cameraHostPriority = it }
                 )
@@ -434,8 +443,8 @@ fun SettingsScreen(
                     title = "导出调试日志",
                     subtitle = when (logExportState) {
                         LOG_EXPORTED -> "已触发系统分享"
-                        LOG_EXPORT_FAILED -> "导出失败（没有可分享的日志文件）"
-                        else -> "排查真机问题时导出给开发者"
+                        LOG_EXPORT_FAILED -> "导出失败（无日志文件）"
+                        else -> "排查真机问题时导出"
                     }
                 ) {
                     TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = {
@@ -589,7 +598,7 @@ private fun ModelStatusRows(refreshKey: Int, onRefresh: () -> Unit) {
         subtitle = if (status.cachedSide > 0) {
             "当前图已推理（${status.cachedSide}×${status.cachedSide}）"
         } else {
-            "空 · 还没推理过任何图片"
+            "空 · 还没推理过"
         }
     ) {}
 }
@@ -605,7 +614,7 @@ private fun ModelStatusRows(refreshKey: Int, onRefresh: () -> Unit) {
 @Composable
 private fun SettingSwitchRow(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     checked: Boolean,
     onChange: (Boolean) -> Unit
 ) {
@@ -631,13 +640,28 @@ private fun SettingSwitchRow(
                 .padding(end = Spacing.m)
         ) {
             Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
-        Switch(checked = checked, onCheckedChange = null)
+        // 琥珀语言：选中轨实心 primary（不用 14% 软底，太淡分不清开/关），
+        // 未选中走 surfaceVariant / outline，与 chip 选中态同一套令牌。
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedBorderColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline
+            )
+        )
     }
 }
 
@@ -693,7 +717,7 @@ private fun <T> ChipSelector(
             FilterChip(
                 selected = option == selected,
                 onClick = { onSelect(option) },
-                label = { Text(label(option)) },
+                label = { Text(label(option), style = MaterialTheme.typography.labelMedium) },
                 shape = Radius.chip,
                 // 选中态走共享琥珀配色（截图实测：裸 FilterChip 是 M3 紫灰 —— A-P1-1 的
                 // 第三个漏网点；教训：全局配色纪律必须落在「每一处裸 FilterChip」上）
