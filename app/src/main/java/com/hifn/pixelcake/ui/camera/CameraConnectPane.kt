@@ -265,7 +265,7 @@ private fun ModeHintCard() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "要实时取景，机身的「USB 连接」需设为「PC Remote」；" +
+            "要实时取景和遥控快门，机身的「USB 连接」需设为「PC Remote」；" +
                 "MTP 模式下只能浏览照片与出片。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -303,7 +303,7 @@ private fun NoDeviceCard(onRescan: () -> Unit) {
         StepRow(
             "1",
             "机身「USB 连接」设为「PC Remote」",
-            "实时取景需要它；只想传照片可以设为 MTP"
+            "实时取景和遥控快门需要它；只想传照片可以设为 MTP"
         )
         StepRow(
             "2",

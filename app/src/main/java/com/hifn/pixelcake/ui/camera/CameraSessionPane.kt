@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -64,6 +65,7 @@ import com.hifn.pixelcake.ui.theme.Spacing
 import com.hifn.pixelcake.ui.theme.WsErr
 import com.hifn.pixelcake.ui.theme.WsOk
 import com.hifn.pixelcake.ui.theme.WsWarn
+import com.hifn.pixelcake.ui.theme.SliderThumbShadow
 import com.hifn.pixelcake.ui.theme.WorkspaceBg
 import com.hifn.pixelcake.ui.theme.containerSurface
 import com.hifn.pixelcake.ui.theme.rememberGlassTint
@@ -73,11 +75,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 会话页：手机端只做**监看 + 自动出片**，快门在相机机身上 ——
- * 因此本页没有快门键，也不叠电量 / 卡内张数这类机身 HUD（那些读数在机身上看）。
+ * 会话页：**监看 + 自动出片**。快门以机身为准，取景区右下角另给一枚悬浮遥控快门
+ * （三脚架 / 自拍时不碰机身）；手机上不叠电量 / 卡内张数这类机身 HUD（那些读数在机身上看）。
  *
  * ```text
- * 取景画面（weight 撑满上部，三分线叠加；角上只留连接状态 / 曝光 / 当前预设）
+ * 取景画面（weight 撑满上部，三分线叠加；角上只留连接状态 / 当前预设 / 曝光，
+ *           右下角是悬浮遥控快门）
  *   最近一张（出片状态条）· 本次已出片数
  *   出片预设 chip · 拍完自动出片开关
  *   机身照片（缩略图横排，点按选择）
@@ -159,8 +162,8 @@ internal fun CameraSessionPane(
  * 没有真实对焦数据就不画对焦框 —— 假框只会误导判断焦点在哪。
  * 点按 = 暂停 / 继续拉帧。没有画面时在框里说明**原因和下一步**，不留一块黑。
  *
- * 角上只保留监看必需的三样：连接状态（LIVE）、曝光参数、当前出片预设。
- * 电量 / 卡内张数不在手机上叠（机身上有，手机只监看 + 自动出片）。
+ * 角上只保留监看必需的三样：连接状态（LIVE）、当前出片预设（上排）、曝光参数（左下）；
+ * 右下角是 [FloatingShutter]。电量 / 卡内张数不在手机上叠（机身上有）。
  */
 @Composable
 private fun Viewfinder(controller: CameraController, modifier: Modifier = Modifier) {
@@ -248,11 +251,70 @@ private fun Viewfinder(controller: CameraController, modifier: Modifier = Modifi
             CapsuleNote(
                 text = "出片 · " + controller.currentPreset().name,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(Alignment.TopEnd)
                     .padding(Spacing.s),
                 tint = hudTint
             )
         }
+
+        // 悬浮遥控快门：只看能力表（0x9207），与「取景是否可用」分开门控（能力拆分，审计01 P0-3）；
+        // 连接已断就收起，留着一枚点了没反应的按钮只会误导。
+        if (controller.gateway?.shutterCapable == true && status !is LiveStatus.Failed) {
+            FloatingShutter(
+                controller,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(Spacing.m)
+            )
+        }
+    }
+}
+
+/**
+ * 悬浮遥控快门：压在取景区右下角，不占控制区的一行。
+ *
+ * 快门在机身上按，也可以在这里按 —— 三脚架 / 自拍时不碰机身，没有按快门带来的抖动。
+ * 只在能力表声明遥控开关量时出现（门控见 [Viewfinder]）。视觉 68dp = 外圈 3dp + 隔层 + 42dp 内芯，
+ * 热区即视觉（≥48 达标）；外圈下垫一层半透明黑，亮场景里白芯也不「飘」。
+ * 自绘控件必须给读屏名称。按下不缩放（`pressScale` 只用于大块可点区域，小控件上会显得抖）；
+ * 触发中内芯转琥珀，结果由 [CameraController.lastShot] 接力说明。
+ */
+@Composable
+private fun FloatingShutter(controller: CameraController, modifier: Modifier = Modifier) {
+    val enabled = !controller.shutterBusy && !controller.batchRunning
+    val firing = controller.shutterBusy
+    val ring = if (enabled) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.45f)
+    Box(
+        modifier = modifier
+            .size(68.dp)
+            .shadow(
+                elevation = 6.dp,
+                shape = Radius.pill,
+                clip = false,
+                ambientColor = SliderThumbShadow,
+                spotColor = SliderThumbShadow
+            )
+            .clip(Radius.pill)
+            .background(Color.Black.copy(alpha = 0.30f))
+            .border(3.dp, ring, Radius.pill)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                enabled = enabled,
+                onClick = { controller.capture() }
+            )
+            .semantics { contentDescription = "遥控快门" }
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(Radius.pill)
+                .background(
+                    if (firing) MaterialTheme.colorScheme.primary else Color.White
+                )
+        )
     }
 }
 
@@ -308,7 +370,7 @@ private fun ViewfinderMessage(title: String, detail: String? = null, spinner: Bo
 }
 
 /**
- * 还没拍到第一张时的状态条：说明动线（快门在机身上）+ 本次已出片数。
+ * 还没拍到第一张时的状态条：说明动线（机身 / 手机上按快门都行）+ 本次已出片数。
  * 拍到之后这一行换成 [LastShotCard]，计数收进卡片右侧。
  */
 @Composable
@@ -323,12 +385,12 @@ private fun MonitorHintRow(exportedCount: Int) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "在相机上按快门",
+                "按快门拍摄",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "照片会自动传到这里并按下方预设出片",
+                "机身或右下角按钮都可以按，照片自动传到这里并按预设出片",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -673,7 +735,7 @@ private fun AutoExportRow(controller: CameraController) {
             )
             Text(
                 if (controller.tetherOn) {
-                    "机身快门拍到的照片，自动套上面的预设导出到相册"
+                    "机身或遥控快门拍到的照片，自动套上面的预设导出到相册"
                 } else {
                     "关闭后只拍不导出，可以在下面的相册里手动选择出片"
                 },
