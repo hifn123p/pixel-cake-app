@@ -13,7 +13,7 @@
 |---|---|
 | 已发布版本 | **`v0.9.8`**（`versionCode 36`，tag @ `35b89b4`，Release 页已挂 `pixelcake-v0.9.8-release.apk`） |
 | 发版 run | v0.9.6：main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮；v0.9.7：main `51904993041`（`ba9e2b4`）全绿，tag `51909090911` 五个 job 全绿（含 Publish GitHub Release） |
-| 单测 | 383 个 `@Test`（v0.9.6 时点）；当前工作树 463 个（PR #1 新增 26 个；批次C 新增 33 个：AutoParams 6 / AutoRetouchPolicy 5 / TetherProcessor 11 / HandleQueryMerge 6 / PhotoSelection 5） |
+| 单测 | 383 个 `@Test`（v0.9.6 时点）→ 463（v0.9.8）→ **547**（PR #3 合并后：新增 84 个，覆盖 GroupConsistency / PersonProfile / SceneClassifier / BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等） |
 | main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档） |
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。

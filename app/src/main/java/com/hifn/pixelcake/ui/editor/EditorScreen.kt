@@ -388,7 +388,7 @@ fun EditorScreen(
 ) {
     var showOriginal by remember { mutableStateOf(false) }
     // 批次 D：默认落点「AI精修」—— 打开编辑器的第一需求是「一键变好看」，
-    // 不是曝光滑杆（菜单精简的出发点，见 docs/AUDIT_GAP_PIXCAKE.md §3）。
+    // 不是曝光滑杆（菜单精简的出发点，见 UI_DESIGN.md §2.1 / ENGINEERING_NOTES.md §31.16）。
     var category by remember { mutableStateOf(EditorCategory.AiRetouch) }
     // 作用域（批次 5）：`null` = 整图。选择态不进快照；key=original 防跨图残留。
     var activeScope by remember(original) { mutableStateOf<ObjectScope?>(null) }

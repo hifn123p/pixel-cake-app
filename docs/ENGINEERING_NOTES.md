@@ -343,7 +343,7 @@ RAW 路径下那是**线性代理尺寸**（`src.linear.*`），会把同一张�
   ⚠️ 别再写「TFLite + NNAPI」—— **NNAPI 自 Android 15 起被官方废弃**，
   TFLite 本体进入维护模式。见 `PHASE_DESIGN_HISTORY.md` P1+ §2。
 - 模型都是**随包入库**（`app/src/main/assets/models/`），走 `noCompress` 以便 mmap。
-  两个模型的体积 / SHA-256 / 许可见 `NOTICE` 与 `PHASE_DESIGN_HISTORY.md` P1+ §0.1 / §15.5。
+  三个模型（分割 / 人脸框 / 478 点关键点）的体积 / SHA-256 / 许可见 root `NOTICE`；关键点模型的张量契约与落地见 §31.16。
 - **APK 体积约束**：Release 已启用 R8 / 资源收缩、限 `arm64-v8a`、过滤语言资源。
   继续缩包需要量化 / 蒸馏分割模型 —— **在没有真机画质基准前，不应以牺牲蒙版质量换体积**。
 
@@ -864,3 +864,26 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 
 - 设置页「详细调试日志」默认开；日志 2MB 滚动，满后 `导出调试日志` 会同时分享当前与上一份。
 - 详细日志里的 `auto retouch skin stats` 与 `batch render params` 是核对「已精修/仅调色」与成片是否相符的第一手证据。
+
+### 31.16 批次 E–H 合并：差距全量修复 D–H（PR #3，2026-12-26 合并 main；未真机验证）
+
+来源：PR #3（`dev/gap-fix` → main，merge commit `5157da2`，CI run `51962509237` 验证合并后 main）。
+施工依据为 PR #3 携带的临时审计文档（已归档至 `docs/archive/AUDIT_GAP_PIXCAKE.md`，对照 PixCake 公开功能，
+按用户 2026-12-26 定的取向「菜单做减法、AI 修图优先」排序）；**长期口径已迁入本节与
+`UI_DESIGN.md` / `ONDEVICE_MODEL_PLAN.md`，临时文档按约定归档到 `docs/archive/`，不留在 `docs/`**。
+
+| 批次 | 内容 | 关键文件 / 口径 |
+|---|---|---|
+| D 菜单精简 | 编辑器一级 6 → **5 类**：`AI精修`（默认落点）/ `滤镜` / `调色` / `细节` / `工具`；81 项参数引擎不删，收进二级/高级折叠 | `EditorToolbar.EditorCategory` / `Rail` / `ParamPanel` / `EditorScreen`；作用域映射：调色/工具 `Layerable`、细节 `WholeImageOnly`、AI/滤镜 `NotApplicable` |
+| E 美颜先行 | 美白提亮（`SkinEnhance`）+ 自动祛痘（`SkinEnhance` 高频残差异常）+ 人物属性分档（`PersonProfile`：自动/女/男/儿童/长辈） | 皮肤蒙版内生效，`mask=null` 不执行；旧 JSON 新字段带默认值；自动流水线保守档 |
+| F 478 点关键点 | `face_landmarks_detector.tflite`（2,553,590 B，Apache-2.0，从官方 `face_landmarker.task` 原样提取，见 root `NOTICE` 第 5 条） | `FaceLandmarks` 纯几何 + `MlLandmarkProvider` / `LiteRtFaceLandmarkModel` + `FaceDetail`（眼下/虹膜/牙齿）+ `LandmarkLiquify`（瘦鼻/颧骨/下颌线）+ `Beauty` 逐脸锚点；模型缺失/未检出 ⇒ 三项归零 + `landmarkNote` 标注；五官修形自动恒关（同液化口径） |
+| G 适配与一致性 | 场景五类启发式（`SceneClassifier`）、预设强度自适应（`PresetAdapt`）、追色肤色保护（`ColorTransfer.applyWithStats`）、组级肤色统一（`GroupConsistency` + `GroupBaseline`）、白平衡标准/氛围双模式 | 锚 = 首张成功精修或用户选定基准张（不回溯），断开/换机身/换预设重置自动锚；相机页「组级一致性」行与编辑器 AI 页共用同一锚；CAMERA 日志 kv 增 `scene/sceneConf/presetUsed/adaptFactor/wbMode/anchor/driftEv/driftTemp` |
+| H 评估与轻量项 | 瘦腰/瘦臂/拉腿（`BodyShaping`）、唇色/腮红轻妆（`LightMakeup`）、姿态模型评估（**结论：本批不引入**） | 瘦身/拉腿/轻妆在自动流水线**恒关**（日志 `bodyShaping=off/makeup=off`）；拉腿背景保护超门槛降级；姿态模型引入条件见 `docs/archive/AUDIT_GAP_PIXCAKE.md` §7 批次 H |
+
+自动流水线保守接入与降级标注：新增 `brighten/blemish/landmarks/underEye/eyeSparkle/teeth/
+landmarkNote/shaping/bodyShaping/makeup/personAttr/liquifyMult` 等日志 kv；任何模型不可用/未检出
+均标注原因，不静默降级。单测 463 → **547**（GroupConsistency / PersonProfile / SceneClassifier /
+BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
+
+⚠️ 未验证边界：模型落点、美颜观感、组级漂移、菜单改版与走查脚本断言（脚本仍按旧 6 类菜单与
+旧设置页文案编写，模拟器走查自 v0.9.7 UI 改版后未重跑）均待真机 / 走查验收。

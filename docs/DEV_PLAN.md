@@ -32,11 +32,12 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
 > **v0.9.8 内容**：自动修图口径订正（曝光线性光 / 置信取最高分 / 方向核对两道闸）+ 相机自动化补强（TetherProcessor v2 / 全卡轮询 / RAW+JPEG 配对 / EXIF 回写 / 事务日志节流 / 挑片芯片）+ 详细调试日志开关 + 悬浮遥控快门恢复。
+> **main 现状（v0.9.8 之后，未发版）**：已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）：编辑器 5 类菜单、美白/祛痘/478 点关键点、场景适配与组级一致性、瘦身拉腿与轻妆；详见 `ENGINEERING_NOTES.md` §31.16。
 > **真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
 > |---|---|---|
-> | M0a / M0b / P1a / P1b / P1+ | 已完成 | 最小编辑链路 → LibRaw 全量 RAW + 人像算子 → LiteRT 端侧双模型 |
+> | M0a / M0b / P1a / P1b / P1+ | 已完成 | 最小编辑链路 → LibRaw 全量 RAW + 人像算子 → LiteRT 端侧模型（分割 / 人脸框 / 478 点关键点） |
 > | P2 相机直连 | 传输与批量已完成，**真机待验** | USB PTP 传输 / 批量预设 / 全屏取景页 + 联机自动修图 MVP（§31） |
 > | 调色批次 1~5 | 已完成 | 参数体系 81 项 + 对象作用域图层（8 作用域），见 `TONING_DESIGN.md` / `OBJECT_TONE_DESIGN.md` |
 > | UI 3.0 / 3.1 | 已完成 | 设计参考 `UI3.1.html`（v0.9.7 UI 优化之后以代码为准）；真机逐屏视觉验收仍在进行 |
@@ -393,7 +394,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
 | [`Github_CI.md`](Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 | 想知道上一次 CI 红/绿与原因 |
-| `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7）：分层、传输层加固、取景与遥控快门、验证边界；§31.12–31.13：阶段0 P0 修复与联机自动 AI 修图流水线 MVP | 改相机 / USB / PTP 代码之前 |
+| `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7）：分层、传输层加固、取景与遥控快门、验证边界；§31.12–31.13：阶段0 P0 修复与联机自动 AI 修图流水线 MVP；§31.14–31.16：批次 C/D 自动化与详细日志、差距全量修复 D–H | 改相机 / USB / PTP / AI 修图代码之前 |
 | `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + `UI3.0.html`（v0.9.8 起归档，`git show v0.9.7:docs/UI3.0.html` 可取回）+ 两份外部审计报告 + 旧 UI 审计报告 / 旧版文档快照 + 旧走查证据 | 追历史决策或审计证据链时（取回命令见其 `README.md`） |
 
 ## 10. 当前版本与待验收

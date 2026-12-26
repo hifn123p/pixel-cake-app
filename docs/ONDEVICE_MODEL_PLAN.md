@@ -1,8 +1,11 @@
 # 端侧模型规划（P6 / P7 · 设计稿，未开发）
 
 > 状态：**设计先行**（2026-11-02）。本文回答「端侧有哪些好用的模型、手机跑不跑得动、怎么接」。
-> 现状基线：两个模型已随包（人像分割 16.4MB + 人脸检测 0.68MB，LiteRT `CompiledModel`，
-> GPU→CPU 降级链已验证）；运行端 = 一加15（骁龙 8 Elite，≈LPDDR5X 12GB）。
+> 现状基线：**三个模型已随包**（人像分割 16.37MB + 人脸检测 0.68MB + 478 点人脸关键点
+> `face_landmarks_detector` 2.55MB，LiteRT `CompiledModel`，GPU→CPU 降级链已验证）；
+> 运行端 = 一加15（骁龙 8 Elite，≈LPDDR5X 12GB）。M2 已按「原样提取 .task 内 tflite 子模型、
+> 零新依赖」落地（见 `NOTICE` 第 5 条与 `ENGINEERING_NOTES.md` §31.16）；姿态模型评估结论为
+> 本阶段不引入，详见 `docs/archive/AUDIT_GAP_PIXCAKE.md` §7 批次 H。
 > 原则不变：**全端侧、零联网推理、可关闭、失败降级不崩**（`ENGINEERING_NOTES` §4.2）。
 
 ## 1. 选型总表（按接入阶段排序）
@@ -10,7 +13,7 @@
 | # | 能力 | 候选模型 | 体积（量化后） | 延迟（8 Elite 实测量级） | 接入方式 | 阶段 |
 |---|---|---|---|---|---|---|
 | M1 | **点击式精确分割**（点哪修哪 v2） | MediaPipe **Interactive Segmenter**（MagicTouch，image 512） | ~8–12 MB | 30–80ms | MediaPipe Tasks（自带 runtime） | P6 |
-| M2 | **人脸 478 关键点**（精细美型锚点：唇形/眼距/眉骨） | MediaPipe **Face Landmarker**（face_landmarker.task） | ~3–6 MB | 10–20ms | MediaPipe Tasks | P6 |
+| M2 | **人脸 478 关键点**（精细美型锚点：唇形/眼距/眉骨） | MediaPipe **Face Landmarker**（face_landmarker.task） | ~3–6 MB | 10–20ms | ~~MediaPipe Tasks~~ **已落地**：原样提取 tflite（2.55 MB）+ 现有 LiteRT | ✅ 已落地（PR #3 批次 F） |
 | M3 | **照片自动增强**（曝光/白平衡/对比度建议） | ① 启发式（直方图分位 + 灰世界，零模型）——**已落地**（编辑器 `AutoEnhance`；v0.9.7 另有系留自动出片用的 `AutoParams`）② 小型回归 CNN（<2MB int8，自训） | 0 / <2 MB | ① <5ms ② ~10ms | LiteRT | ① 已落地 ② P6 |
 | M4 | **图像超分 / 细节增强**（导出 2x） | **Real-ESRGAN-x4v3-tiny** 或 ESRGAN-mobile 变体（int8，输入 ≤512 tile） | ~8–20 MB | 0.5–2s（分 tile） | LiteRT + 分块推理 | P6 |
 | M5 | **人像背景虚化**（景深估计） | **MiDaS-small / Depth-Anything-mobile**（int8） | ~20–50 MB | 50–150ms | LiteRT | P7 |

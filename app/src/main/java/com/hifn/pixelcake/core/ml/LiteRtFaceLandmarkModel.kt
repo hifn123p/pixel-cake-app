@@ -17,7 +17,7 @@ import com.hifn.pixelcake.diag.DebugLog
  * `face_landmarker.task`（float16/1）中**原样提取** `face_landmarks_detector.tflite`
  * 随包，零新依赖、包体增量 = 模型本身 2.55MB。blendshapes/包内检测器不取
  * （表情本批不做；检测已有全幅版）。来源 URL / 体积 / SHA-256 / Apache-2.0
- * 见根 `NOTICE` 第 5 条与 `docs/AUDIT_GAP_PIXCAKE.md` §7 批次 F。
+ * 见根 `NOTICE` 第 5 条与 `ENGINEERING_NOTES.md` §31.16。
  *
  * ## 张量契约（批次 F 本地以 LiteRT Python 实测核对，非凭记忆）
  *
