@@ -45,7 +45,6 @@ import com.hifn.pixelcake.arw.ArwFullDecoder
 import com.hifn.pixelcake.core.decode.DecodedImage
 import com.hifn.pixelcake.core.decode.Decoder
 import com.hifn.pixelcake.core.decode.Exporter
-import com.hifn.pixelcake.core.decode.LinearImage
 import com.hifn.pixelcake.session.SessionStore
 import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.EditEngine
@@ -58,7 +57,6 @@ import com.hifn.pixelcake.core.edit.AutoEnhance
 import com.hifn.pixelcake.core.edit.EditDocument
 import com.hifn.pixelcake.core.edit.EditParams
 import com.hifn.pixelcake.core.edit.SessionRecord
-import com.hifn.pixelcake.core.edit.lerped
 import com.hifn.pixelcake.core.edit.EditSnapshot
 import com.hifn.pixelcake.core.edit.FullMask
 import com.hifn.pixelcake.core.edit.InpaintStroke
@@ -1995,7 +1993,6 @@ private fun AppRoot(settings: AppSettings) {
                 when (currentTab) {
                     PixelCakeTab.Darkroom -> HomeScreen(
                         settings = settings,
-                        onOpenSettings = { tab = PixelCakeTab.Settings },
                         onResumeSession = { resumeSession() },
                         onImportPhoto = { photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         onImportArw = { arwLauncher.launch(arrayOf("image/*", "application/octet-stream")) },

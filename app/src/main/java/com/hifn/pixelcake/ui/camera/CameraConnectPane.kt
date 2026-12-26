@@ -45,6 +45,7 @@ import com.hifn.pixelcake.camera.CameraProbe
 import com.hifn.pixelcake.camera.UsbDeviceSummary
 import com.hifn.pixelcake.ui.editor.AppIcons
 import com.hifn.pixelcake.ui.editor.PathIcon
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 import com.hifn.pixelcake.ui.theme.WsErr
@@ -209,7 +210,7 @@ private fun DeviceRow(summary: UsbDeviceSummary, selected: Boolean, onSelect: ()
             .padding(vertical = Spacing.xs)
             .clip(Radius.chip)
             .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha) else Color.Transparent
             )
             .clickable(
                 interactionSource = null,
@@ -330,7 +331,7 @@ private fun StepRow(number: String, title: String, detail: String) {
             modifier = Modifier
                 .size(24.dp)
                 .clip(Radius.pill)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -427,7 +428,7 @@ internal fun SoftCapsuleButton(
         enabled = enabled,
         shape = Radius.pill,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
             contentColor = MaterialTheme.colorScheme.primary,
             disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
             disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)

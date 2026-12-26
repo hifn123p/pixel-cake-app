@@ -58,6 +58,7 @@ import com.hifn.pixelcake.ui.components.GlassChipRow
 import com.hifn.pixelcake.ui.components.ParamSlider
 import com.hifn.pixelcake.ui.components.PresetThumbRow
 import com.hifn.pixelcake.ui.components.StrengthDial
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Spacing
 import kotlin.math.abs
 
@@ -681,7 +682,7 @@ private fun PortraitParams(
             onCheckedChange = onAutoMaskChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.primary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
                 checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),

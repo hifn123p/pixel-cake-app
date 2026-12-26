@@ -1,13 +1,11 @@
 package com.hifn.pixelcake.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,7 +83,7 @@ import kotlinx.coroutines.withContext
  * [AppSettings] 的属性本身就是可观察状态 + 自动持久化，读的地方读属性、
  * 写的地方写属性 —— 只有一条路径，不存在「忘记存」。
  *
- * ## UI 优化（dev/ui-polish）：文字再精简 + 控件琥珀语言统一
+ * ## v0.9.7 UI 优化：文字再精简 + 控件琥珀语言统一
  *
  * - 副标题压到一行左右，说不到点上的直接不给（如「USB 相机接入后自动打开相机页」
  *   标题已自明）；**关键警告保留**：0x9205 卡死警告、恢复默认的范围、清理缓存范围。

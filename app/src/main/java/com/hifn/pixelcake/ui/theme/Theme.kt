@@ -129,12 +129,21 @@ private fun SystemBarIcons(lightBars: Boolean) {
  * （浅底会让照片显得偏暗，用户会不自觉地调过曝）。Snapseed / Lightroom / VSCO 的编辑页
  * 都是深色 —— 这是行业共识而非个人偏好。见 `docs/UI_DESIGN.md` §8 决策点 1。
  *
+ * 编辑页 chrome 明暗动画的深色端（与 [PaperChromeColors] 成对插值）：
+ * [WorkspaceColors] 是 private，这里开一个 internal 只读别名给 EditorScreen 用。
+ */
+internal val WorkspaceChromeColors get() = WorkspaceColors
+
+/**
+ * 工作台配色（编辑页专用，**恒为深色，不跟随系统**）。
+ *
+ * 为什么不跟随系统：调色界面若在浅色下，界面自身的亮度会干扰用户对照片明暗与色彩的判断
+ * （浅底会让照片显得偏暗，用户会不自觉地调过曝）。Snapseed / Lightroom / VSCO 的编辑页
+ * 都是深色 —— 这是行业共识而非个人偏好。见 `docs/UI_DESIGN.md` §8 决策点 1。
+ *
  * `primary` 同样用 [SeedOnDark]：编辑页是深色场景，强调色必须走降饱和版本，
  * 否则选中态会既刺眼又对比度不足。
  */
-/** 编辑页 chrome 明暗动画的深色端（与 [PaperChromeColors] 成对插值）。 */
-internal val WorkspaceChromeColors get() = WorkspaceColors
-
 private val WorkspaceColors = darkColorScheme(
     primary = SeedOnDark,
     onPrimary = Color(0xFF3A2A05),

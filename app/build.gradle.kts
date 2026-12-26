@@ -39,6 +39,8 @@ android {
         // 筛选 chips + RAW/已拉取/已导出状态徽章。
         // v0.9.6：UI 3.1 全量落地 —— 首页/编辑器/相机/设置逐屏对齐新 token，
         // 参数滑块与玻璃卡片重做；同步修剪直方图与人脸后处理的冗余逻辑。
+        // v0.9.7：联机自动精修（AutoRetouchAnalyzer/Policy + TetherProcessor）+ 全量 UI 优化 ——
+        // 滑杆从零点填充并加零点/四分刻度、首页暖石墨小卡、相机页沉浸式监看（取景撑满上部 + 三分线）。
         versionCode = 35
         versionName = "0.9.7"
 

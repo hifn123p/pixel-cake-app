@@ -146,12 +146,8 @@ val WsErr = Color(0xFFE5645C)
 val WsInfo = Color(0xFF6FB3FF)
 
 // ———————————————————————————————————————————————————————————————
-// 首页主卡（UI 优化批次：紫金渐变巨卡退役，回到品牌语言「暖石墨 + 琥珀」）。
-// 主卡是深石墨面 + 琥珀点缀，与编辑页工作台同一温度；不再用紫色叙事渐变。
-// ———————————————————————————————————————————————————————————————
-val HomeCardTop = Color(0xFF33302B)
-val HomeCardBottom = Color(0xFF4A4234)
-val HomeCardGlow = Color(0xFF8A6A3B) // 右下暖光晕，低饱和琥珀棕
+// 首页主卡（原紫金渐变巨卡）已改走 `MaterialTheme.colorScheme` 令牌（见 HomeScreen.HeroCard），
+// 这里不再单独存卡片渐变色。
 
 /** 选中态琥珀软底的唯一 alpha（此前 0.14/0.16/0.22/0.24 四值并存，并排深浅不一）。 */
 const val AmberSoftAlpha = 0.14f

@@ -58,6 +58,7 @@ import com.hifn.pixelcake.ui.components.SectionHeader
 import com.hifn.pixelcake.ui.components.amberChipColors
 import com.hifn.pixelcake.ui.editor.AppIcons
 import com.hifn.pixelcake.ui.editor.PathIcon
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 import com.hifn.pixelcake.ui.theme.WsErr
@@ -610,7 +611,7 @@ private fun ThumbBadge(text: String, modifier: Modifier = Modifier, accent: Bool
             .background(
                 if (accent) {
                     // 选中 / 强调态软底统一 0.14，与 chip / 设备行同口径
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha)
                 } else {
                     Color.Black.copy(alpha = 0.55f)
                 }
@@ -685,7 +686,7 @@ private fun AutoExportRow(controller: CameraController) {
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.primary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
                 checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 uncheckedTrackColor = Color.Transparent,

@@ -60,6 +60,9 @@ import com.hifn.pixelcake.ui.theme.Spacing
 import kotlin.math.abs
 import kotlin.math.round
 
+/** 双极轨道的 1/4、3/4 弱刻度位置（模块级常量：绘制循环里不逐帧分配集合）。 */
+private val WeakTicks = floatArrayOf(0.25f, 0.75f)
+
 /**
  * 参数滑块（v0.7.4，用户视角审计 P2-1 重设计；UI3.1 §03 步进钮与禁用态修订）。
  *
@@ -280,10 +283,9 @@ fun ParamSlider(
                     )
                 },
                 track = { state ->
+                    // 量程 / 零点 / 配色只在重组时算；`state.value` 的读取推迟到 Canvas 绘制阶段 ——
+                    // 拖动时每帧只触发轨道重绘，不再让 track 作用域跟着重组。
                     val span = state.valueRange.endInclusive - state.valueRange.start
-                    val fraction = if (span > 0f) {
-                        ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
-                    } else 0f
                     val bipolarTrack = state.valueRange.start < 0f && state.valueRange.endInclusive > 0f
                     // 零点在轨道上的位置（不对称量程也不假设在正中）；单极以左端为起点。
                     val zeroFraction = if (bipolarTrack && span > 0f) {
@@ -295,6 +297,9 @@ fun ParamSlider(
                     val tickColor = thumbColor.copy(alpha = if (enabled) 0.22f else 0.14f)
                     val zeroTickColor = thumbColor.copy(alpha = if (enabled) 0.65f else 0.35f)
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fraction = if (span > 0f) {
+                            ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+                        } else 0f
                         // 轨道画在盒高 62% 处（标签行正下方），3dp + 圆帽；
                         // 未激活轨 alpha 由 token 的 0.13 提到 0.18，细而不消失。
                         val y = size.height * 0.62f
@@ -308,7 +313,7 @@ fun ParamSlider(
                         )
                         if (bipolarTrack) {
                             // 1/4、3/4 弱刻度：只作量感参照，克制不抢零点。
-                            for (q in listOf(0.25f, 0.75f)) {
+                            for (q in WeakTicks) {
                                 drawLine(
                                     color = tickColor,
                                     start = Offset(size.width * q, y - 3.dp.toPx()),

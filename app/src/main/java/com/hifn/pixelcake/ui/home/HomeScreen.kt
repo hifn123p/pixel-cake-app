@@ -62,6 +62,7 @@ import com.hifn.pixelcake.ui.editor.AppIcons
 import com.hifn.pixelcake.ui.editor.IconDef
 import com.hifn.pixelcake.ui.editor.PathIcon
 import com.hifn.pixelcake.ui.settings.AppSettings
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
 import com.hifn.pixelcake.ui.theme.pressScale
@@ -94,9 +95,8 @@ import java.util.Locale
  *
  * 相机直连是**全屏路由** `AppScreen.Camera`，由根组合渲染、不套在外壳里。
  * 首页只负责两件事：入口卡片 [onOpenCamera]，以及设置里「接入后自动打开」的 USB 探测。
+ * 设置入口唯一化到底部 TabBar，首页不渲染任何设置按钮。
  *
- * @param onOpenSettings **已停用**（设置入口唯一化到底部 TabBar）。
- *   参数保留只为不改动 `MainActivity` 的具名调用点；首页不再渲染任何设置按钮。
  * @param loading 正在解码（33MP ARW 的代理线性解码耗时可见，必须给反馈）
  * @param message 状态消息（解码失败提示），为空则不显示
  * @param onOpenCamera 打开全屏相机直连（入口卡片 / USB 到场自动打开都走它）
@@ -104,7 +104,6 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     settings: AppSettings,
-    @Suppress("UNUSED_PARAMETER") onOpenSettings: () -> Unit = {},
     // 存在未过期的会话存档时，「最近」区给「继续上次编辑」入口
     onResumeSession: () -> Unit = {},
     onImportPhoto: () -> Unit,
@@ -320,11 +319,10 @@ private fun HeroCard(
             .heightIn(min = 224.dp)
             .clip(Radius.shell)
             .background(
+                // 对角方向：不传 start/end 时渐变覆盖整个绘制尺寸，任何密度下都走满
+                //（原先写死 1200×900px，低密度屏上只走到一半）。
                 Brush.linearGradient(
-                    colors = listOf(scheme.inverseSurface, scheme.surfaceContainerHighest),
-                    start = Offset.Zero,
-                    // 对角方向（像素坐标）；end 取足够大值，低密度屏上渐变走不完也无妨
-                    end = Offset(1200f, 900f)
+                    colors = listOf(scheme.inverseSurface, scheme.surfaceContainerHighest)
                 )
             )
             .border(1.dp, scheme.outlineVariant, Radius.shell)
@@ -458,7 +456,7 @@ private fun EntryCard(
             .pressScale(interaction)
             .clip(Radius.card)
             .background(
-                if (highlighted) scheme.primary.copy(alpha = 0.14f)
+                if (highlighted) scheme.primary.copy(alpha = AmberSoftAlpha)
                 else scheme.surfaceContainerHigh
             )
             .border(
@@ -480,7 +478,7 @@ private fun EntryCard(
                 .size(40.dp)
                 .clip(Radius.pill)
                 .background(
-                    if (highlighted) scheme.primary.copy(alpha = 0.14f)
+                    if (highlighted) scheme.primary.copy(alpha = AmberSoftAlpha)
                     else scheme.surfaceContainerHighest
                 ),
             contentAlignment = Alignment.Center
@@ -669,7 +667,7 @@ private fun FlowStep(number: String, title: String, caption: String) {
             modifier = Modifier
                 .size(28.dp)
                 .clip(Radius.pill)
-                .background(scheme.primary.copy(alpha = 0.14f)),
+                .background(scheme.primary.copy(alpha = AmberSoftAlpha)),
             contentAlignment = Alignment.Center
         ) {
             Text(

@@ -1,7 +1,6 @@
 package com.hifn.pixelcake.core.ml
 
 import com.hifn.pixelcake.core.edit.ObjectScope
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

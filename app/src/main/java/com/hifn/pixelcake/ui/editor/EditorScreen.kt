@@ -1908,7 +1908,7 @@ fun EditorScreen(
                                 .heightIn(min = 44.dp)
                                 .clip(Radius.chip)
                                 .background(
-                                    if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha)
                                     else Color.Transparent
                                 )
                                 .clickable(interactionSource = null, indication = null) {
@@ -2065,13 +2065,6 @@ fun EditorScreen(
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 顶栏：`← 编辑 … 撤销 重做 重置 对比 导出`（玻璃胶囊，悬浮于全屏画布上）。
- *
- * 图标 + 34dp 热区的次级动作（[IconAction]）承担撤销/重做/重置/对比——图标比文字
- * 少占一半宽度；「对比」是双态（长按照片也可以临时看原图）。
- * 「导出」是唯一强调色元素（[ExportPill]）。
- */
-/**
  * 给 chrome 组件套皮肤（UI 3.0 §H 自适应亮档）。
  *
  * 深色路径**原样输出内容**：零包裹、零开销、零回归 —— 只有照片偏亮时才多一层覆盖。
@@ -2090,7 +2083,7 @@ private fun ChromeSkin(light: Boolean, content: @Composable () -> Unit) {
     // UI 优化批次：明暗 chrome 不再硬切——关键色逐项 animateColorAsState 插值，
     // 拖曝光跨过亮度阈值时顶栏/Deck/Rail 平滑过渡而不是整套跳变。
     val target = if (light) PaperChromeColors else WorkspaceChromeColors
-    val spec = tween<Color>(durationMillis = 280)
+    val spec = ChromeColorTween
     val primary by animateColorAsState(target.primary, spec, label = "chromePrimary")
     val onSurface by animateColorAsState(target.onSurface, spec, label = "chromeOnSurface")
     val surface by animateColorAsState(target.surface, spec, label = "chromeSurface")
@@ -2112,6 +2105,16 @@ private fun ChromeSkin(light: Boolean, content: @Composable () -> Unit) {
     }
 }
 
+/** chrome 明暗插值的动画规格（模块级常量：重组时不重复创建）。 */
+private val ChromeColorTween = tween<Color>(durationMillis = 280)
+
+/**
+ * 顶栏：`← 编辑 … 撤销 重做 重置 对比 导出`（玻璃胶囊，悬浮于全屏画布上）。
+ *
+ * 图标 + 34dp 热区的次级动作（[IconAction]）承担撤销/重做/重置/对比——图标比文字
+ * 少占一半宽度；「对比」是双态（长按照片也可以临时看原图）。
+ * 「导出」是唯一强调色元素（[ExportPill]）。
+ */
 @Composable
 private fun EditorTopBar(
     showOriginal: Boolean,
@@ -2259,7 +2262,7 @@ private fun ExportPill(
             .alpha(if (enabled) 1f else 0.4f)
             .background(
                 // 规范 `--amber-soft: rgba(255,180,84,.14)` ⇒ 14%
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
                 Radius.pill
             )
             .border(

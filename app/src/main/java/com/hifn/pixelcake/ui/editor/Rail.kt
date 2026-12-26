@@ -29,8 +29,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
-import com.hifn.pixelcake.ui.theme.Spacing
 
 /**
  * UI 3.0「Aperture」的图标引擎与编辑器工具栏（Rail）。
@@ -205,8 +205,8 @@ private fun RailItem(
     Column(
         modifier = modifier
             .background(
-                // 规范 `--amber-soft: rgba(255,180,84,.14)` ⇒ **14%**（原为 16%）。
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                // 规范 `--amber-soft: rgba(255,180,84,.14)` ⇒ [AmberSoftAlpha]（原为 16%）。
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha)
                 else Color.Transparent,
                 Radius.pill
             )
