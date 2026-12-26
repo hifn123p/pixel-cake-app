@@ -52,7 +52,7 @@
 手动跑（默认 ref = main）**不落 git** —— 证据与失败日志只进 artifact（`emulator-audit` / `build-and-test-log`），不会再把该分支推出来；
 只有 push `emulator-audit` 分支触发时，证据才由 CI 机器人以
 `ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支（只存放「代码 + 走查证据」、**不发布**，用完可删）。
-走查脚本绑定界面文案：v0.9.7 UI 改版后尚未重跑，脚本已按新版界面适配（`a18859c`），首次重跑后按实际版式微调。
+走查脚本绑定界面文案：v0.9.7 UI 改版与 PR #3 五类菜单后尚未重跑；脚本已按 5 类菜单、AI 精修、组级一致性、三模型与 13 项设置重置适配，并新增关键断言失败闸门（`abort-walkthrough-assertions.flag`），首次重跑后按实际版式微调。
 
 > ?? 拿真机调试包建议用 `emulator-audit.yml` 的 debug 工件。`android.yml` 的失败日志提交自 2026-12-25 起**只在 ref 为 main 时**执行
 > （`if: failure() && github.ref == 'refs/heads/main'`），在非 main 分支 / PR / tag 上触发失败只会把日志作为 artifact 上传，不会再推上 main；main 上失败仍会由 ci-log-bot 提交日志。
@@ -108,7 +108,7 @@ CI 失败时用 `git add -f` 提交的**历史证据**（已在 `.gitignore`，2
 
 - **相机直连真机验证**：USB 握手、取景帧率、遥控快门、拔线重连（`ENGINEERING_NOTES.md` §31.6）。
 - **v0.9.7 自动修图与悬浮遥控快门真机验收**：阶段0 批次A/B 的 CAMERA/ML 日志判据见 `ENGINEERING_NOTES.md` §31.12–31.13；悬浮遥控快门只做过 CI 编译验证。
-- **v0.9.7 UI 优化真机视觉验收**：首页 / 滑杆 / 相机页 / 设置的改版只做过 CI 编译验证；走查脚本已按新版界面适配（`a18859c`），但尚未在模拟器重跑。
+- **v0.9.7 UI 优化 + PR #3 五类菜单真机视觉验收**：首页 / 滑杆 / 相机页 / 设置及 PR #3 的 5 类菜单、AI 精修、组级一致性、三模型、详细调试日志只做过 CI 编译验证；走查脚本已按新版界面适配并新增关键断言闸门，但尚未在模拟器重跑。
 - **UI 3.1 逐屏真机视觉验收**：CI 只保证编译 / Lint / 单测 / 走查断言，不等于视觉验收。
 - 其余待验收项见 `DEV_PLAN.md` §10（唯一权威清单）。
 - **M-2/T5** release 变体真机性能基线；TalkBack 走查。

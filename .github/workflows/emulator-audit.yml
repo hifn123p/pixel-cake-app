@@ -178,6 +178,17 @@ jobs:
             exit 1
           fi
 
+      # 关键 UI 断言失败也要变红（不再让「一堆 CHECK [FAIL]」被 || true 掩成假绿）。
+      # 证据上传在前面，因此失败时截图 / dump / drive-log 仍可下载。
+      - name: Fail if walkthrough critical assertions failed
+        if: always()
+        run: |
+          if [ -f audit-art/abort-walkthrough-assertions.flag ]; then
+            echo "::error::walkthrough critical assertions failed:"
+            cat audit-art/abort-walkthrough-assertions.flag
+            exit 1
+          fi
+
       # 真机验证用的调试包：走查只出工件、不发布（发布走 main 的发版流程）。
       # （android.yml 的失败日志提交自 2026-12-25 起只在 main 上执行，在别的 ref 上触发它
       #   不会再把日志推上 main；但拿调试包仍优先用这里的工件 —— 它不重复占发版流水线。）

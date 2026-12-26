@@ -1,10 +1,12 @@
 """模拟器 UI 全链路走查（黑盒，坐标来自 uiautomator dump 的文本/语义定位）。
 
-动线：首页 → 导入 → 编辑器（六工具 / 手势 / 导出）→ 相机直连（演示模式走完整会话）→
-设置 → tiny 边界。
+动线：首页 → 导入 → 编辑器（PR #3 五类菜单 / AI 精修 / 手势 / 导出）→
+相机直连（演示模式走完整会话）→ 设置（三模型 / 详细调试日志 / 恢复默认）→ tiny 边界。
 
-产出 audit-art/shots/*.png + audit-art/xml/*.xml。每步失败不中断（走查要尽量走完全程），
-但每个关键动作的结果打进 stdout 供 workflow 日志审查。
+产出 audit-art/shots/*.png + audit-art/xml/*.xml + audit-art/drive-log.txt。
+每步失败不中断（走查要尽量走完全程），关键断言统一登记进 FAILURES；
+走查结束后在 stdout 打印 PASS/FAIL 汇总，并写标记文件供 workflow 失败闸门使用。
+版本锚点：适配 main @ 6c4a55f（v0.9.8 + PR #3 差距全量修复 D–H，547 单测）。
 
 定位策略：Compose 控件在 uiautomator dump 里以 text / content-desc 出现
 （ParamSlider 已并 contentDescription=label；图标按钮都有 content-desc）。
@@ -57,6 +59,78 @@ def shot(name, delay=0.8):
         return True
     results.append(f"SHOT {name} FAIL")
     return False
+
+
+# ———— 统一结果判定 / 视口内点按 / 面板滚动（PR #3 走查适配，2026-12-26）————
+# 脚本历史问题：所有断言只是把 True/False 打进 stdout，workflow 不会因单条 False 变红；
+# 这里给关键断言一个统一登记入口，结束后打印失败汇总并写标记文件供 workflow 闸门使用。
+# 注意：只对「当前代码确实存在」的关键 UI 断言标 critical；环境能力缺失（如低端模拟器 ML
+# 对象识别不可用）或历史降级记录项（强度环滚不进视口）不标 critical。
+FAILURES = []
+
+
+def check(label, ok, critical=True, detail=""):
+    """登记一条断言。critical=True 会进入失败汇总与 abort 标记。"""
+    ok = bool(ok)
+    flag = "PASS" if ok else ("FAIL" if critical else "NOTE")
+    line = f"CHECK [{flag}] {label}: {ok}" + (f" ({detail})" if detail else "")
+    results.append(line)
+    if not ok and critical:
+        FAILURES.append(label)
+    return ok
+
+
+def all_text(root):
+    """把语义树里的 text / content-desc 拼成一行，供子串判断。"""
+    if not _is_tree(root):
+        return ""
+    parts = []
+    for n in root.iter("node"):
+        for attr in ("text", "content-desc"):
+            v = n.get(attr)
+            if v:
+                parts.append(v)
+    return " ".join(parts)
+
+
+def visible_node(root, attr, value, contains=False, top=0.0, bottom=1.0):
+    """只接受中心落在当前视口 [top*H, bottom*H] 内、且 bounds 有效的节点。
+
+    uiautomator 会 dump 出视口外的节点；直接点它们的中心会落到别的卡片上
+    （实测点「青橙对比」点中了「胶片褪色」）。
+    """
+    cands = find_contains(root, attr, value) if contains else find_nodes(root, attr, value)
+    lo, hi = int(H * top), int(H * bottom)
+    out = []
+    for n in cands:
+        c = bounds_center(n)
+        if c is not None and lo < c[1] < hi:
+            out.append((c, n))
+    out.sort(key=lambda pair: pair[0][1])
+    return out
+
+
+def scroll_panel(up=True, y1=0.76, y2=0.60, ms=420, wait=0.9):
+    """在参数面板内容区上下滚（起点落在 Deck 内，不落在取景/照片上）。"""
+    a, b = (y1, y2) if up else (y2, y1)
+    swipe(int(W * 0.5), int(H * a), int(W * 0.5), int(H * b), ms=ms, wait=wait)
+
+
+def find_in_panel(attr, value, label, contains=False, tries=5, up=True,
+                  y1=0.76, y2=0.60, critical=True, note=""):
+    """滚动面板找目标节点并点它；找不到按 critical 登记。返回是否点中。"""
+    for i in range(tries):
+        root, _ = dump(f"{label}_seek{i}")
+        vis = visible_node(root, attr, value, contains=contains)
+        if vis:
+            c, _ = vis[0]
+            run(["shell", "input", "tap", str(c[0]), str(c[1])])
+            results.append(f"TAP {label}: {attr}={value} at {c} (seek={i})")
+            time.sleep(1.2)
+            return check(label, True, critical=critical, detail=note)
+        if i < tries - 1:
+            scroll_panel(up=up, y1=y1, y2=y2)
+    return check(label, False, critical=critical, detail=note or f"{attr}={value} not found in viewport")
 
 
 def bounds_center(node):
@@ -333,7 +407,7 @@ root, txt = dump("editor")
 shot("05_editor_first_frame")
 # 进入校验：编辑器独有的读屏名 / 把手描述（见 editor_open）。没进去就记录，后续步骤自会 NOT FOUND。
 editor_in = editor_open(txt)
-results.append(f"EDITOR OPEN: {editor_in}")
+check("EDITOR OPEN", editor_in, detail="import -> editor")
 print("editor open:", editor_in)
 if not editor_in:
     # 导入没成功 ⇒ 后面 100 多步全是 NOT FOUND，跑完也只会得到一份「全红但结论为空」的证据。
@@ -354,28 +428,59 @@ for i in range(45):
         break
     time.sleep(2)
 if not first_frame:
-    results.append("FIRST FRAME STALL: 渲染中… 未消失（90s 超时）—— 渲染管线/ML 挂起嫌疑")
+    check("FIRST FRAME READY", False, detail="渲染中… 90s 超时，渲染管线/ML 挂起嫌疑")
 shot("05b_editor_first_ready")
 
-# ———— C. Rail 六工具 + 各 deck ————
-for i, rail in enumerate(["明暗", "颜色", "曲线", "细节", "预设", "人像"]):
-    ok = tap("text", rail, f"10_rail_{rail}", wait=2.0)
-    shot(f"11_deck_{rail}", delay=1.0)
+# ———— C. Rail 五类菜单（PR #3 批次 D：AI精修/滤镜/调色/细节/工具）————
+RAILS = ["AI精修", "滤镜", "调色", "细节", "工具"]
+for i, rail in enumerate(RAILS):
+    ok = tap("text", rail, f"10_rail_{rail}", wait=1.8)
+    check(f"RAIL {rail}", ok)
+    shot(f"11_deck_{rail}", delay=0.8)
+# 默认落点应是 AI精修（从工具切回 AI精修，验证首页面板内容含新算子）
+tap("text", "AI精修", "10e_rail_ai_default", wait=1.8)
+root, t = dump("11e_ai_retouch_deck")
+shot("11f_ai_retouch_deck", delay=0.5)
+check("AI RETOUCH DECK", ("一键精修" in (t or "")) and ("美白提亮" in (t or ""))
+      and ("自动祛痘" in (t or "")) and ("黑眼圈/眼袋" in (t or "")),
+      detail="一键精修/美白提亮/自动祛痘/眼部牙齿")
+check("AI PERSON ATTRIBUTE", ("人物属性" in (t or "")) and ("自动" in (t or ""))
+      and ("儿童" in (t or "")), detail="人物属性分档 chips")
+check("AI BODY & MAKEUP", ("瘦腰" in (t or "")) and ("拉腿" in (t or ""))
+      and ("唇色" in (t or "")) and ("腮红" in (t or "")), detail="瘦身/拉腿/轻妆滑杆")
+check("AI BASELINE SYNC", ("基准张同步" in (t or "")) and ("设为基准" in (t or ""))
+      and ("同步到同组" in (t or "")), detail="组级一致性入口")
+# 人物属性点击「男」→ 分档生效（只改选择态，不依赖模型）
+if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
+    root, t = dump("11g_person_after")
+    check("PERSON ATTRIBUTE SWITCH", "男" in (t or ""), detail="手动覆盖优先于启发式")
 
-# ———— D. 双通道：照片横拖调参（在明暗页，横拖 = 曝光）————
-tap("text", "明暗", "20_rail_light", wait=1.5)
+# ———— D. 双通道：照片横拖调参（在调色页，横拖 = 曝光）————
+tap("text", "调色", "20_rail_tone", wait=1.5)
 swipe(int(W * 0.30), int(H * 0.35), int(W * 0.65), int(H * 0.35), ms=600, wait=1.0)
 shot("21_dual_channel_drag", delay=0.3)
+root, t = dump("21b_tone_deck")
+check("TONE COMMON 8", ("曝光" in (t or "")) and ("对比度" in (t or ""))
+      and ("色温" in (t or "")) and ("饱和度" in (t or "")), detail="调色常用滑杆")
+check("TONE ADVANCED COLLAPSED", "高级" in (t or ""), detail="HSL/分级/曲线收进高级层")
+if tap("text", "高级", "21c_tone_advanced", wait=1.2, allow_missing=True):
+    root, t = dump("21d_tone_advanced_open")
+    check("TONE ADVANCED OPEN", ("HSL" in (t or "")) or ("分级" in (t or ""))
+          or ("曲线" in (t or "")), detail="高级折叠层展开")
+    tap("text", "高级", "21e_tone_advanced_close", wait=1.0, allow_missing=True)
 
-# ———— E. 曲线拖动（切到曲线，拖中锚点）————
-tap("text", "曲线", "22_rail_curve", wait=2.0)
-shot("23_curve_deck")
+# ———— E. 曲线（调色高级层 → 曲线 tab）+ Deck 高度手柄 + 步进钮 ————
+# 曲线不再是一级分类（批次 D 收进「调色 → 高级 → 曲线」）：旧脚本 tap("曲线") 会失效。
+tap("text", "调色", "22a_rail_tone_for_curve", wait=1.5)
+if tap("text", "高级", "22b_tone_advanced_open_curve", wait=1.2, allow_missing=True):
+    if tap("text", "曲线", "22c_tone_advanced_curve_tab", wait=1.5, allow_missing=True):
+        shot("23_curve_deck")
+        root, t = dump("23_curve_content")
+        check("CURVE IN ADVANCED", ("曲线" in (t or "")) and ("中间调" in (t or "")),
+              detail="调色高级层曲线 tab")
 # —— Deck 高度手柄 ——
-# ⚠️「拖手柄收起面板」是 v0.7.4 的交互，早已不成立：手柄现在是**三档高度**的拖拽
-#（默认 ↔ 最大），收起只由「双指捏合放大 >1.5×」和进裁剪触发（双指手势本脚本模拟不了）。
-# 所以下拖只做记录；真正断言的是当前存在的行为 —— 点手柄在默认 / 最大高度间切换。
 root0, hDump = dump("23a_handle")
-h0 = find_contains(root0, "content-desc", "调整参数面板高度")  # v0.9.2：hDump 是文本，曾错传杀整轮
+h0 = find_contains(root0, "content-desc", "调整参数面板高度")
 y0 = bounds_center(h0[0])[1] if h0 else None
 if h0 and y0 is not None:
     run(["shell", "input", "swipe", str(W // 2), str(y0), str(W // 2), str(y0 + int(H * 0.30)), "500"])
@@ -387,11 +492,8 @@ shot("23b_deck_after_drag")
 root_after_drag, ct = dump("23c_collapsed_dump")
 results.append(f"DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): {'展开参数面板' in ct}")
 hd = find_contains(root_after_drag, "content-desc", "调整参数面板高度")
-# before 必须取**拖动之后**的读数（拖动会移动手柄，用拖动前的 y0 比必然判「没变」）
 y0 = bounds_center(hd[0])[1] if hd else None
 if hd and tap_node(hd[0], "23d_handle_tap", wait=1.2):
-    # ⚠️ 高度切换是动画：dump 早了读到的是**旧位置**（上一轮 before/after 都是 1219 即此因）。
-    # 轮询到位置真的变了再下结论，最多等 3s。
     y1 = None
     for _try in range(6):
         time.sleep(0.5)
@@ -401,22 +503,18 @@ if hd and tap_node(hd[0], "23d_handle_tap", wait=1.2):
         if y0 is not None and y1 is not None and abs(y1 - y0) > 40:
             break
     moved = y0 is not None and y1 is not None and abs(y1 - y0) > 40
-    results.append(f"DECK HEIGHT TOGGLE (handle tap): before_y={y0} after_y={y1} moved={moved}")
+    check("DECK HEIGHT TOGGLE", moved, detail=f"before_y={y0} after_y={y1}")
     shot("23e_deck_toggled", delay=0.3)
-    # 复原：再点一次回到默认高度，后面的步骤按默认高度找控件
     h2 = find_contains(root1, "content-desc", "调整参数面板高度")
     if h2:
         tap_node(h2[0], "23d_handle_untoggle", wait=1.2)
 else:
-    results.append("DECK HEIGHT TOGGLE: handle not found")
-# —— v0.7.4 复测：滑块 ± 步进钮（用户痛点 3：修图不好控制）——
-# 步进钮属于 ParamSlider（描述是「<标签> 加一格」），曲线页没有滑块 —— 旧脚本在这一步
-# 还停在曲线页，于是恒为 not found。先切到明暗页（有曝光 / 对比度滑块）再找。
-tap("text", "明暗", "23e_rail_light", wait=1.5)
+    check("DECK HEIGHT TOGGLE", False, detail="handle not found")
+# —— 滑块 ± 步进钮 ——
+tap("text", "调色", "23e_rail_tone", wait=1.5)
 root, st = dump("23d_stepper")
 plus = find_contains(root, "content-desc", "加一格")
 if plus:
-    # 取最靠上的一颗（第一行滑块）；读数来自同一 dump 里步进钮上方/旁边的数值文本
     plus = sorted(plus, key=lambda n: bounds_center(n)[1])
     c = bounds_center(plus[0])
     label = (plus[0].get("content-desc") or "").replace(" 加一格", "")
@@ -424,106 +522,94 @@ if plus:
     run(["shell", "input", "tap", str(c[0]), str(c[1])])
     time.sleep(1.0)
     root2, st2 = dump("23e_stepper_after")
-    results.append(f"STEPPER TAPPED x2: label={label} dump-changed={st != st2}")
+    check("STEPPER TAPPED x2", st != st2, detail=f"label={label}")
     shot("23f_stepper_after", delay=0.3)
 else:
-    results.append("STEPPER: not found")
+    check("STEPPER TAPPED x2", False, detail="加一格 not found")
 
-# ———— F. 预设应用 + 强度环 ————
-tap("text", "预设", "24_rail_preset", wait=2.0)
+# ———— F. 滤镜页：风格 / 滤镜 / 我的 三个二级 tab + 场景推荐 + 强度环 ————
+tap("text", "滤镜", "24_rail_filter", wait=2.0)
 shot("25_presets")
-# 套一个预设：按**名字**点（uiautomator dump 实测：卡片顺序是「原图」在最前 ——
-# 旧脚本「点第一张 ImageView」点中的是「原图 / 不套用」，预设从没套上，强度环也就从没出现过）
+root, t = dump("25a_filter_tabs")
+check("FILTER TABS", ("风格" in (t or "")) and ("滤镜" in (t or "")) and ("我的" in (t or "")),
+      detail="批次 D：原预设页整体更名，保留三个二级 tab")
+check("SCENE RECOMMEND", "适配画面" in (t or ""), critical=False,
+      detail="批次 G 场景推荐位（启发式，可忽略）")
+check("ADAPTIVE PRESET", "预设强度自适应" in (t or ""), detail="批次 G 预设强度自适应开关")
+# 风格 tab：套预设「青橙对比」
 PRESET_NAME = "青橙对比"
-# 预设页是两列网格、内容可滚动：卡片可能只露一条边或已滚出视口。
-# uiautomator 会给出**视口外**的节点 —— 直接点它的中心会落到别的卡片上（实测点中了「胶片褪色」）。
-# 所以只接受「中心落在参数面板可视区内」的那一个；没有就先滚回顶部再找。
-PANEL_TOP, PANEL_BOTTOM = int(H * 0.53), int(H * 0.89)
 applied = False
 for attempt in range(3):
     _root, _ = dump(f"25a_preset_look{attempt}")
-    cands = find_contains(_root, "content-desc", PRESET_NAME)
-    visible = [n for n in cands
-               if bounds_center(n) and PANEL_TOP < bounds_center(n)[1] < PANEL_BOTTOM]
-    if visible:
-        visible.sort(key=lambda n: bounds_center(n)[1])
-        applied = tap_node(visible[0], "25a_preset_card", wait=2.0)
+    vis = visible_node(_root, "content-desc", PRESET_NAME, contains=False)
+    if vis:
+        applied = tap_node(vis[0][1], "25a_preset_card", wait=2.0)
         break
-    swipe(int(W * 0.5), int(H * 0.62), int(W * 0.5), int(H * 0.82), ms=400, wait=1.0)
-if not applied:
-    results.append(f"PRESET APPLY: card '{PRESET_NAME}' not found")
-    shot("26_preset_applied")
-else:
-    shot("26_preset_applied")
-    root2, t2 = dump("26b_dial")
-    results.append(f"PRESET APPLIED: text-in-dump={PRESET_NAME in (t2 or '')}")
-    # 强度环在预设卡片列表**下方**：面板内容区只有约 300px，需向上滚才可见。
-    # 每滚一小步就 dump 一次（大步容易把环连同卡片一起滚过头）。
+    scroll_panel(up=False, y1=0.62, y2=0.82)
+check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'")
+shot("26_preset_applied")
+if applied:
+    # 强度环在预设卡片列表下方：小步上滚逐次 dump
     dial = None
-    for _try in range(4):
-        swipe(int(W * 0.5), int(H * 0.78), int(W * 0.5), int(H * 0.66), ms=350, wait=0.8)
+    for _try in range(5):
         root2, t2 = dump(f"26b_dial{_try}")
-        dial = find_contains(root2, "content-desc", "预设强度")
-        if dial:
+        vis = visible_node(root2, "content-desc", "预设强度", contains=True)
+        if vis:
+            dial = vis[0][1]
             break
+        scroll_panel(up=True, y1=0.78, y2=0.64)
     if dial:
-        c = bounds_center(dial[0])
-        if c:
-            # 圆环拖动：从环心右下 45° 向内/向上扫（角度 → 值变化）
-            run(["shell", "input", "swipe", str(c[0] + 30), str(c[1] + 40), str(c[0] - 10), str(c[1] - 30), "500"])
-            time.sleep(1.0)
-            root3, t3 = dump("26c_dial_after")
-            results.append(f"DIAL DRAG: before={('预设强度' in t2)} after-desc-changed={t2 != t3}")
-            shot("26b_strength_dial_dragged", delay=0.3)
+        c = bounds_center(dial)
+        run(["shell", "input", "swipe", str(c[0] + 30), str(c[1] + 40), str(c[0] - 10), str(c[1] - 30), "500"])
+        time.sleep(1.0)
+        root3, t3 = dump("26c_dial_after")
+        check("DIAL DRAG", (t2 or "") != (t3 or ""), critical=False,
+              detail="预设强度环拖动（历史记录项）")
+        shot("26b_strength_dial_dragged", delay=0.3)
     else:
-        # 单独记账、不当作缺陷：预设确认已套用（卡片高亮 + 勾选，见 26_preset_applied 截图），
-        # 强度环按 activePresetId != "none" 渲染；但它在预设列表下方、面板内容区仅约 300px，
-        # 滚动步长与视口裁剪互相打架，连续 5 轮都没能稳定滚进 dump。
-        # 继续调这条的收益低于成本（每轮 CI 18 分钟），先记录，等重做预设页布局时一并处理。
-        results.append("DIAL: not reached in viewport (recorded, not a defect - preset applied)")
-# ———— F2. v0.9.0 滤镜页（3D cube LUT chips + 强度滑块诚实可见）————
-try:
-    tap("text", "滤镜", "F2_lut_tab", wait=2.0)
-    root, _ = dump("F2_lut_deck")
-    shot("24b_lut_filter_deck")
-    results.append("LUT CHIPS: " + str("青橙对比" in (_ or "")))
-    tap("text", "青橙对比", "F2_lut_apply", wait=2.0, contains=True)
-    time.sleep(1.5)
-    shot("24c_lut_applied")
-    # 「滤镜强度」滑块排在 14 个滤镜 chip（三行）之后，而这块内容区只有 300px 高 ——
-    # 不滚动它永远在视口外（旧断言因此恒为 False）。先在面板内上滑一屏再找。
-    swipe(int(W * 0.5), int(H * 0.80), int(W * 0.5), int(H * 0.62), ms=400, wait=1.0)
-    t2 = ""
-    for attempt in range(3):
-        root2, t2 = dump(f"F2_lut_intensity_try{attempt}")
-        if "滤镜强度" in (t2 or ""):
-            break
-        time.sleep(2.0)
-    results.append("LUT INTENSITY SLIDER: " + str("滤镜强度" in (t2 or "")))
-    shot("24d_lut_intensity", delay=0.3)
-    tap("content-desc", "撤销", "F2_lut_undo", wait=1.5, contains=True, allow_missing=True)
-except Exception as e:
-    results.append(f"F2 PROBE CRASHED: {e!r}")
+        check("DIAL DRAG", False, critical=False, detail="not reached in viewport (recorded, not defect)")
+# 滤镜 tab：3D cube LUT chips + 「滤镜强度」滑块
+tap("text", "滤镜", "F2_filter_tab", wait=1.5)
+root, _ = dump("F2_lut_deck")
+shot("24b_lut_filter_deck")
+check("LUT CHIPS", "青橙对比" in (_ or ""), detail="内置 LUT chip 行")
+tap("text", "青橙对比", "F2_lut_apply", wait=2.0, contains=True)
+time.sleep(1.0)
+shot("24c_lut_applied")
+found_lut_intensity = False
+for attempt in range(4):
+    root2, t2 = dump(f"F2_lut_intensity_try{attempt}")
+    if "滤镜强度" in (t2 or ""):
+        found_lut_intensity = True
+        break
+    scroll_panel(up=True, y1=0.80, y2=0.62)
+check("LUT INTENSITY SLIDER", found_lut_intensity, detail="选 LUT 后强度滑块应可见")
+shot("24d_lut_intensity", delay=0.3)
+# 我的 tab：用户预设库入口
+tap("text", "我的", "F2_my_tab", wait=1.2, allow_missing=True)
+root, t = dump("F2_my_presets")
+check("MY PRESETS TAB", ("保存当前" in (t or "")) or ("导入" in (t or "")) or ("预设" in (t or "")))
+tap("content-desc", "撤销", "F2_lut_undo", wait=1.5, contains=True, allow_missing=True)
 
-# ———— G. 顶栏动作：撤销 / 旋转 / 自动增强 ————
+# ———— G. 顶栏动作：撤销 / 历史面板旋转 / 一键精修（原自动增强已合并）————
 tap("content-desc", "撤销", "30_undo", wait=1.0, contains=True, allow_missing=True)
-# 🚫 v0.7.4 起「旋转」已从顶栏迁进**历史面板头部**（EditorScreen 编辑动作行），
-#    顶栏永远找不到它。先开历史面板再点旋转；这一段因此不再断言「顶栏有旋转」。
 tap("content-desc", "历史", "31a_history_for_rotate", wait=1.5, contains=True, allow_missing=True)
 tap("content-desc", "旋转", "31_rotate", wait=2.5, contains=True, allow_missing=True)
 shot("32_after_rotate")
 back()
 tap("content-desc", "撤销", "33_undo_rotate", wait=2.5, contains=True, allow_missing=True)
-tap("content-desc", "自动增强", "34_auto_enhance", wait=3.0, contains=True, allow_missing=True)
+# 批次 D：顶栏 wand 与 AI 精修页「一键精修」合并，旧「自动增强」顶栏入口已不存在
+tap("text", "AI精修", "34a_rail_ai_for_oneclick", wait=1.5)
+root, t = dump("34b_oneclick_probe")
+check("ONE CLICK IN AI PAGE", "一键精修" in (t or ""), detail="替代旧顶栏「自动增强」")
+if tap("text", "一键精修", "34_one_click", wait=1.8, allow_missing=True):
+    root, t = dump("34c_oneclick_after")
+    check("ONE CLICK TOGGLE", "已按强度应用" in (t or ""), detail="一键精修开关生效")
 shot("35_auto_enhanced")
-# —— v0.7.3 复测：拾取蒙版 + 琥珀虚线轮廓（MaskContour 上屏验证）——
-# 🚫 作用域行只出现在**参数页**里（Rail 选中某个分类时才渲染），且在分类切回后重置。
-#    先切到明暗页，作用域行才会出现。
-tap("text", "明暗", "36a_rail_light_for_pick", wait=1.5)
+# —— 拾取蒙版 + 琥珀虚线轮廓（作用域行在参数页内）——
+tap("text", "调色", "36a_rail_tone_for_pick", wait=1.5)
 _pr, _pt = dump("36a_pick_probe")
 if "对象识别不可用" in (_pt or ""):
-    # 低端模拟器（tier=low）上 ML 对象识别模型加载不了，参数页明写「对象识别不可用，仅支持整图」，
-    # 点选按钮因此根本不渲染。这是环境能力缺失，不是缺陷 —— 记录后跳过，不计为失败。
     results.append("PICK SCOPE: skipped (object recognition unavailable on this emulator)")
 else:
     tap("content-desc", "点选作用域", "36_pick_enter", wait=1.5, contains=True, allow_missing=True, attempts=3)
@@ -532,12 +618,10 @@ else:
     shot("37_pick_mask_contour")
     tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
 
-# ———— G2. v0.8.0 裁剪模式（历史面板头部入口 → 覆盖层 + 比例 chips）————
+# ———— G2. 裁剪模式（历史面板头部入口）+ 工具页几何动作 ————
 try:
     tap("content-desc", "历史", "G2_open_history", wait=2.0, contains=True, allow_missing=True)
     tap("content-desc", "裁剪", "G2_open_crop", wait=2.5, contains=True, allow_missing=True, attempts=3)
-    time.sleep(1.5)
-    # v0.9.2：单次 dump 有竞态 —— 轮询 3 次 × 2s 再下结论
     t = ""
     for attempt in range(3):
         root, t = dump(f"G2_crop_mode_try{attempt}")
@@ -545,56 +629,54 @@ try:
             break
         time.sleep(2.0)
     shot("30b_crop_mode")
-    results.append("CROP MODE UI: " + str("应用裁剪" in (t or "")))
+    check("CROP MODE UI", "应用裁剪" in (t or ""))
     tap("text", "1:1", "G2_crop_aspect", wait=1.5, contains=True, allow_missing=True)
     time.sleep(1.0)
     shot("30c_crop_aspect")
     root2, t2 = dump("G2_crop_aspect_dump")
-    results.append("CROP ASPECT APPLIED: " + str(("重置" in (t2 or "")) and ("取消" in (t2 or ""))))
+    check("CROP ASPECT APPLIED", ("重置" in (t2 or "")) and ("取消" in (t2 or "")))
     tap("text", "取消", "G2_crop_cancel", wait=1.5, contains=True, allow_missing=True)
+    # 批次 D：「工具」页含裁剪 / 旋转 90° / 皮肤画笔 / 祛瑕 / 祛痘擦回
+    tap("text", "工具", "G2_tools_tab", wait=1.5)
+    root, t = dump("G2_tools_deck")
+    check("TOOLS PAGE", ("裁剪" in (t or "")) and ("旋转 90°" in (t or ""))
+          and ("皮肤画笔" in (t or "")) and ("祛痘擦回" in (t or "")),
+          detail="几何 + 画布工具（含批次 E 祛痘擦回）")
+    shot("30d_tools_deck")
 except Exception as e:
-    results.append(f"G2 PROBE CRASHED: {e!r}")
+    check("G2 PROBE", False, detail=f"CRASHED: {e!r}")
 
-# ———— H. 缩放：双击放大 + 复位 ————
+# ———— H. 缩放：双击放大 + 复位 + 直方图 ————
 run(["shell", "input", "tap", str(int(W * 0.45)), str(int(H * 0.30))])
 time.sleep(0.15)
 run(["shell", "input", "tap", str(int(W * 0.45)), str(int(H * 0.30))])
 time.sleep(1.5)
 shot("40_double_tap_zoom")
-# —— v0.7.4 复测：直方图悬浮小卡 → 展开全宽条 ——
 tap("content-desc", "RGB 直方图", "40b_hist_expand", wait=1.2, contains=True, allow_missing=True, attempts=3)
 shot("40c_hist_expanded")
-# 再点一下收回小卡（后面的步骤都在收起态上跑）；截图另存，别覆盖上面那张展开态的证据
 tap("content-desc", "RGB 直方图", "40b_hist_collapse", wait=1.2, contains=True, allow_missing=True, attempts=3)
 shot("40d_hist_collapsed")
-# 复位胶囊
 tap("text", "复位", "41_zoom_reset", wait=1.0, contains=True, allow_missing=True)
 
 # ———— I. 导出全链路 ————
 tap("text", "导出", "50_open_export", wait=2.0)
 shot("51_export_sheet")
-# ⚠️ Sheet 主按钮是「导出到相册（JPEG）」—— 顶栏也有一个「导出」，按面积最小编号
-# 会误选顶栏（首轮走查实测：导出从未发生，后面全卡在 Sheet 上）。用独有文案。
 tap("text", "导出到相册", "52_export_go", wait=1.5, contains=True, allow_missing=True, attempts=6)
-# 轮询回执（导出含全分辨率渲染 + EXIF 写回，数秒～数十秒）。
 receipt = False
 for _ in range(14):
     root, t = dump("receipt_poll")
-    # UI 3.1 的导出面板：导出成功后是「已导出（全分辨率）：…」+「再导一次」，
-    # 旧版的「分享 / 完成」按钮已不存在（旧判据 `"分享" in t` 让回执永远判 False）。
     if t and "已导出" in t and "再导一次" in t:
         receipt = True
         break
     time.sleep(2.5)
-results.append(f"RECEIPT SHOWN: {receipt}")
+check("RECEIPT SHOWN", receipt, detail="已导出 + 再导一次")
 shot("53_export_receipt")
-# 导出面板是底部 Sheet，自身没有关闭钮 —— 系统返回即收起（回执出没出都一样）
 root, t = dump("after_done")
 if t and "导出到系统相册" in t:
     back()
     time.sleep(1.0)
     root, t2 = dump("after_receipt_back")
-    results.append(f"EXPORT SHEET CLOSED: {'导出到系统相册' not in (t2 or '')}")
+    check("EXPORT SHEET CLOSED", "导出到系统相册" not in (t2 or ""))
 
 # ———— J. 退出编辑器 → 首页 ————
 # —— v0.7.3 复测：进程死亡会话恢复 —— 此刻编辑器仍开着、会话已由防抖落盘
@@ -609,7 +691,7 @@ restored = editor_open(t)
 # 顶部提示「已恢复上次的编辑会话」）；首页的「继续上次编辑」胶囊是误触返回之后的另一条入口。
 # 旧判据只认首页胶囊 —— 与自动恢复的实际行为相反，于是永远判 False。
 restored2 = "已恢复上次的编辑会话" in (t or "")
-results.append(f"SESSION RESTORED: editor-open={restored} notice={restored2}")
+check("SESSION RESTORED", restored, detail=f"editor-open={restored} notice={restored2}")
 shot("61b_session_restored")
 if not restored:
     # 没恢复进编辑器：可能停在首页 —— 记下首页有没有会话胶囊，供人工判读
@@ -678,6 +760,10 @@ try:
                        f"battery-hud-gone={'电量' not in (t or '')} "
                        f"demo-label={'演示相机' in (t or '')} disconnect-btn={'断开' in (t or '')} "
                        f"home-tabbar-gone={'调色台' not in (t or '')}")
+        check("CAMERA LIVEVIEW FRAME", has_frame, detail=f"LIVE={'LIVE' in (t or '')}")
+        check("CAMERA FLOATING SHUTTER", shutter_btn)
+        check("CAMERA BATTERY HUD GONE", "电量" not in (t or ""),
+              detail="v0.9.7 起电量 / 卡内张数在机身上看")
 
         # 遥控快门（取景区右下角的悬浮钮）：演示模式 350ms 回执 → 状态循环取「刚拍的那张」
         # → 自动出片（演示不写相册）。状态条在控制区最上面，不用滚就读得到。
@@ -687,6 +773,7 @@ try:
         shot("43_camera_after_shutter")
         results.append(f"CAMERA SHOT: last-shot-card={'刚拍的' in (t or '')} "
                        f"exported={'已导出到相册' in (t or '')}")
+        check("CAMERA SHOT", ("刚拍的" in (t or "")) or ("已导出到相册" in (t or "")))
 
         # 缩略图栏 v0.9.7 起排在控制区靠下（状态条 / 出片预设 / 自动出片开关之后），首屏只露一条边：
         # 把控制区往上滚再选片；一屏没露出来就再滚（最多 3 次）。手势起点落在控制区内，
@@ -707,6 +794,8 @@ try:
         newest_leftmost = bool(fresh_c and old_c and fresh_c[0] < old_c[0])
         results.append(f"CAMERA NEW THUMB: new-thumb={bool(fresh)} "
                        f"newest-leftmost={newest_leftmost} scrolls={scroll_try + 1}")
+        check("CAMERA NEW THUMB", bool(fresh),
+              detail=f"newest-leftmost={newest_leftmost} scrolls={scroll_try + 1}")
 
         # 选片：点第二张缩略图（第一张是刚拍的新片）→ 底部操作条变成「批量出片 1 张」
         target = next((n for n in thumbs if n.get("content-desc") == "照片 DSC04834.ARW"),
@@ -725,6 +814,7 @@ try:
         shot("44_camera_selected")
         results.append(f"CAMERA SELECT STATE: batch-1={'批量出片 1 张' in (t or '')} "
                        f"import-single={'导入精修' in (t or '')}")
+        check("CAMERA SELECT STATE", "批量出片 1 张" in (t or ""))
 
         # 批量出片（演示模式走同一条出片链路，只是不写相册）：进度 → 完成提示
         if tap("text", "批量出片 1 张", "K2_batch", wait=0.6, allow_missing=True):
@@ -737,6 +827,7 @@ try:
                     break
                 time.sleep(0.4)
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
+            check("CAMERA BATCH", "批量完成" in (t or ""))
 
         # 下半页：预设 / 自动出片开关 / 会话诊断。v0.9.7 起控制区自己滚、取景框恒在上半屏；
         # 选片时已经滚到底，「出片预设」若被顶出视口就往回滚一点再读一次（两处读到的合并判断）。
@@ -751,6 +842,18 @@ try:
             t_lower += t2 or ""
         results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} auto-export={'拍完自动出片' in t_lower} "
                        f"diag={'会话诊断' in t_lower} action-bar={'批量出片' in t_lower}")
+        check("CAMERA LOWER PRESETS", "出片预设" in t_lower)
+        check("CAMERA AUTO EXPORT ROW", "拍完自动出片" in t_lower)
+        check("CAMERA BASELINE ROW", ("组级一致性" in t_lower) or ("选中设为基准张" in t_lower),
+              detail="PR #3 批次 G：相机页组级一致性行")
+        if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
+            results.append("CAMERA BASELINE CLEARED: ok")
+        # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方，需再往下滚一点
+        scroll_panel(up=True, y1=0.72, y2=0.42, ms=500, wait=1.0)
+        root, t = dump("K2_camera_pick_chips")
+        shot("46c_camera_pick_chips")
+        check("CAMERA PICK CHIPS", ("选星标" in (t or "")) and ("选未出片" in (t or "")),
+              detail="v0.9.8 一键挑片")
 
         # 断开：会话释放，回到连接页（诊断里留下本次会话的记录）
         tap("text", "断开", "K2_disconnect", wait=2.5, allow_missing=True, attempts=3)
@@ -758,6 +861,8 @@ try:
         shot("47_camera_disconnected")
         results.append(f"CAMERA DISCONNECT: back-to-connect-pane={'未检测到相机' in (t or '')} "
                        f"diag-rows={'行' in (t or '')} live-gone={'取景画面' not in (t or '')}")
+        check("CAMERA DISCONNECT", "未检测到相机" in (t or ""),
+              detail=f"diag-rows={'行' in (t or '')} live-gone={'取景画面' not in (t or '')}")
     if camera_opened:
         back()
     else:
@@ -773,18 +878,22 @@ swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0
 swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
 shot("63b_settings_scrolled")
 root, st = dump("settings_scrolled")
-results.append(f"CAMERA GROUP VISIBLE: {'相机直连' in st}")
-# 「推理次数 / SHA-256」在「模型中心」Sheet 里（下面打开后断言），不在设置页首屏。
-# 旧脚本在这里也查一次 —— 必然 False，纯噪声。
-# 设置页相机组文案（v0.9.7 相机改全屏页后与旧「打开面板」口径对齐）
-results.append(f"CAMERA AUTO-OPEN COPY: {'自动打开相机页' in st}")
+check("CAMERA GROUP VISIBLE", "相机直连" in st)
+check("CAMERA AUTO-OPEN COPY", "自动打开相机页" in st)
+# PR #3 批次 G 新增设置项
+check("SETTINGS WB AMBIENCE", "白平衡氛围档" in (st or ""), detail="白平衡双模式")
+check("SETTINGS PRESET ADAPTIVE", "预设强度自适应" in (st or ""), detail="预设强度自适应")
+check("SETTINGS VERBOSE LOG", "详细调试日志" in (st or ""), detail="v0.9.8 详细调试日志开关")
 tap("text", "查看", "64_model_center", wait=2.0, allow_missing=True, attempts=4)
 shot("65_model_center")
 # 滚动 Sheet 到统计/SHA 行
 swipe(int(W * 0.5), int(H * 0.70), int(W * 0.5), int(H * 0.30), ms=500, wait=1.0)
 shot("65b_model_center_stats")
 root, mt = dump("65c_model_stats")
-results.append(f"MODEL STATS ROW: {'推理次数' in mt} SHA ROW: {'SHA-256' in mt}")
+check("MODEL STATS ROW", "推理次数" in (mt or ""))
+check("MODEL SHA ROW", "SHA-256" in (mt or ""))
+check("MODEL LANDMARK CARD", ("face_landmarks_detector" in (mt or "")) or ("478" in (mt or "")),
+      detail="PR #3 批次 F：478 点关键点模型卡")
 # 模型中心是一个 ModalBottomSheet：一下返回即关。**不能连按两下** —— 第二下落在工作台
 # 根上，App 直接退到桌面，后面「恢复默认 → 回调色台 → tiny.jpg」整段全部 NOT FOUND
 # （两连 back 是 v0.7.2 时写的；截图 66 里一直是系统桌面，这段动线等于从没被走查过）。
@@ -803,11 +912,14 @@ if not tap("text", "恢复", "67_reset_tap", wait=1.5, allow_missing=True):
     tap("text", "恢复", "67b_reset_tap", wait=1.5, allow_missing=True)
 shot("68_reset_confirm")
 root, rt = dump("reset_confirm")
-results.append(f"SETTINGS RESET DIALOG: {'恢复全部默认设置' in (rt or '')}")
+check("SETTINGS RESET DIALOG", "恢复全部默认设置" in (rt or ""),
+      detail="应列出 13 项（含详细调试日志 / 白平衡氛围档 / 预设强度自适应）")
+check("SETTINGS RESET 13 ITEMS", "13 项" in (rt or ""), critical=False,
+      detail="确认弹窗项数文案")
 tap("text", "取消", "69_reset_cancel", wait=1.0, allow_missing=True)
 root, rt2 = dump("reset_cancelled")
-results.append(f"SETTINGS RESET CANCELLED: {'恢复全部默认设置' not in (rt2 or '')} "
-               f"on-settings={'相机直连' in (rt2 or '')}")
+check("SETTINGS RESET CANCELLED", "恢复全部默认设置" not in (rt2 or ""),
+      detail=f"on-settings={'相机直连' in (rt2 or '')}")
 
 # ———— L. 边界：tiny.jpg ————
 tap("text", "调色台", "70_back_darkroom", wait=1.5, contains=True, allow_missing=True)
@@ -833,7 +945,7 @@ else:
 time.sleep(6.0)
 root, ttxt = dump("tiny_editor")
 shot("73_tiny_editor")
-results.append(f"TINY EDITOR OPEN: {editor_open(ttxt)}")
+check("TINY EDITOR OPEN", editor_open(ttxt), detail="极小图边界")
 # —— 平色疑点复现探针（§19.5）：首帧渲染期间就横拖参数 ——
 # tier=low 模拟器首帧可达十几秒；此窗口内拖曝光曾在旧轮次复现「渲染完成后短暂平色」。
 # 若 shot 75（渲染沉降后）出现均匀平色 + 直方图三尖峰，疑点坐实（app-debuglog 同步取证）；
@@ -847,4 +959,11 @@ tap("content-desc", "返回", "74_back2", wait=2.0, contains=True, allow_missing
 print("\n=== WALKTHROUGH RESULT ===")
 for r in results:
     print(r)
+print(f"=== SUMMARY: {len(FAILURES)} critical assertion(s) failed ===")
+for label in FAILURES:
+    print(f"  FAILED: {label}")
+if FAILURES:
+    # workflow 的证据上传在后面，这里只写标记供「Fail if walkthrough assertions」闸门变红
+    with open("audit-art/abort-walkthrough-assertions.flag", "w", encoding="utf-8") as f:
+        f.write("\n".join(FAILURES) + "\n")
 print("=== END ===")
