@@ -129,6 +129,17 @@ object AutoRetouchPolicy {
         )
     }
 
+    /**
+     * 置信门槛用的分数：**全部人脸里的最高分**。
+     *
+     * `MlFaceProvider.facesFor` 返回的列表按面积降序，`first()` 是**最大的脸**而不是
+     * 最可信的脸：前景虚化 / 大侧脸的分数偏低时，画面里明明有清晰的脸，
+     * 拿第一张的分数去比 [MIN_FACE_SCORE] 也会被判成「人脸置信低」而降级为仅调色。
+     *
+     * @param scores 该张照片上所有人脸的置信；空列表返回 0
+     */
+    fun topScore(scores: List<Float>): Float = scores.maxOrNull() ?: 0f
+
     fun plan(inputs: Inputs): Plan {
         val preset = inputs.presetRetouch
         val colorTransfer = preset.colorTransfer.copy(

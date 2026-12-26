@@ -101,10 +101,13 @@ object MlFaceProvider {
                     "key" to key,
                     "count" to faces.size,
                     "accel" to detector.acceleratorName,
-                    // 最大脸的像素尺寸与分数 —— 真机核对「框住的是不是脸」的关键线索
+                    // 最大脸的像素尺寸与分数 —— 真机核对「框住的是不是脸」的关键线索。
+                    // maxScore = 全部脸里的最高分：自动精修的置信门槛用的是它，
+                    // 列表按面积降序，topScore（最大的脸）可能比它低。
                     "topW" to (faces.firstOrNull()?.width ?: -1f),
                     "topH" to (faces.firstOrNull()?.height ?: -1f),
                     "topScore" to (faces.firstOrNull()?.score ?: -1f),
+                    "maxScore" to (faces.maxOfOrNull { it.score } ?: -1f),
                 ),
             )
             faces

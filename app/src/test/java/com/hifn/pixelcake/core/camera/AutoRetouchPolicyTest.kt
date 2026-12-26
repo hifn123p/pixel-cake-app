@@ -64,6 +64,23 @@ class AutoRetouchPolicyTest {
     }
 
     @Test
+    fun topScoreIsTheMostConfidentFaceNotTheLargest() {
+        // 列表按面积降序：最大的脸分数低（前景虚化 / 侧脸），后面有一张清晰的脸
+        assertEquals(0.95f, AutoRetouchPolicy.topScore(listOf(0.62f, 0.95f, 0.8f)), 0f)
+        assertEquals(0f, AutoRetouchPolicy.topScore(emptyList()), 0f)
+        // 门槛按最高分判：这张仍然应该精修，而不是「人脸置信低」
+        val plan = AutoRetouchPolicy.plan(
+            inputs(topScore = AutoRetouchPolicy.topScore(listOf(0.62f, 0.95f)))
+        )
+        assertEquals(AutoRetouchPolicy.Status.REFINED, plan.status)
+        // 全部脸都低于门槛时照常降级
+        val low = AutoRetouchPolicy.plan(
+            inputs(topScore = AutoRetouchPolicy.topScore(listOf(0.62f, 0.55f)))
+        )
+        assertEquals("人脸置信低", low.reason)
+    }
+
+    @Test
     fun degradationMatrixIsExplicit() {
         val cases = listOf(
             inputs(autoEnabled = false) to "自动精修已关闭",

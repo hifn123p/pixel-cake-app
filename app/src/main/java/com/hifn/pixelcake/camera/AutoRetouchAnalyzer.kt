@@ -213,11 +213,13 @@ object AutoRetouchAnalyzer {
             val coverage = if (mask != null) maskCoverage(mask, bmp.width, bmp.height) else 0f
             val stats = if (mask != null) skinStats(bmp, mask, coverage) else null
 
+            // 置信门槛看「最可信的脸」而不是第一张（列表按面积降序，见 AutoRetouchPolicy.topScore）
+            val top = AutoRetouchPolicy.topScore(faces?.map { it.score }.orEmpty())
             val plan = AutoRetouchPolicy.plan(
                 AutoRetouchPolicy.Inputs(
                     autoEnabled = true,
                     faceCount = faces?.size,
-                    topScore = faces?.firstOrNull()?.score ?: 0f,
+                    topScore = top,
                     maskAvailable = mask != null,
                     coverage = coverage,
                     proxyAspectOk = aspectOk,
@@ -238,7 +240,7 @@ object AutoRetouchAnalyzer {
                 params = corrected.params,
                 mask = if (plan.status == AutoRetouchPolicy.Status.REFINED) mask else null,
                 faceCount = faces?.size,
-                topScore = faces?.firstOrNull()?.score ?: 0f,
+                topScore = top,
                 coverage = coverage,
                 exposureDeltaEv = corrected.exposureDeltaEv,
                 temperatureDelta = corrected.temperatureDelta,
