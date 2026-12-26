@@ -3,6 +3,7 @@ package com.hifn.pixelcake.core.camera
 import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.ColorTransferParams
 import com.hifn.pixelcake.core.edit.RetouchState
+import kotlin.math.abs
 
 /**
  * 自动出片的精修决策（批次B，审计 01 P1-1 / 02 P1-1、P1-7 的最小闭环）。
@@ -139,6 +140,35 @@ object AutoRetouchPolicy {
      * @param scores 该张照片上所有人脸的置信；空列表返回 0
      */
     fun topScore(scores: List<Float>): Float = scores.maxOrNull() ?: 0f
+
+    /** 宽高比容差（相对）。内嵌预览与传感器尺寸有像素级取整差，2% 足够宽。 */
+    const val ASPECT_TOLERANCE = 0.02f
+
+    /**
+     * 两幅图的画幅比例是否对得上（蒙版按归一化坐标贴图的前提）。
+     *
+     * [allowRotated] = true 把「一边转了 90°」也算对得上 —— 用于**渲染前**的核对：
+     * 代理图按 EXIF 方向摆正，相机在 ObjectInfo 里上报的却可能是未旋转的传感器尺寸，
+     * 竖拍 RAW 的代理是竖幅、上报是横幅，严格比较会把每一张竖拍都判成「方向不一致」、
+     * 降级成仅调色。真正要拦的是画幅对不上（16:9 裁切的内嵌预览 vs 3:2、代理取错了图），
+     * 交叉比较时它们仍然不相等。
+     * [allowRotated] = false 是**渲染后**的严格核对：代理与成片都是最终朝向，必须同向。
+     *
+     * 任一尺寸未知（≤ 0）时不拦，靠真机日志核对。
+     */
+    fun aspectMatches(
+        aW: Int,
+        aH: Int,
+        bW: Int,
+        bH: Int,
+        allowRotated: Boolean = true
+    ): Boolean {
+        if (aW <= 0 || aH <= 0 || bW <= 0 || bH <= 0) return true
+        val a = aW.toFloat() / aH
+        val b = bW.toFloat() / bH
+        fun near(x: Float, y: Float): Boolean = abs(x - y) / y < ASPECT_TOLERANCE
+        return near(a, b) || (allowRotated && near(a, 1f / b))
+    }
 
     fun plan(inputs: Inputs): Plan {
         val preset = inputs.presetRetouch

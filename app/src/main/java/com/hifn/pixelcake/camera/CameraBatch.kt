@@ -3,6 +3,7 @@ package com.hifn.pixelcake.camera
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.hifn.pixelcake.core.camera.AutoRetouchPolicy
 import com.hifn.pixelcake.core.decode.Decoder
 import com.hifn.pixelcake.core.decode.ExportFormat
 import com.hifn.pixelcake.core.decode.Exporter
@@ -339,7 +340,7 @@ object CameraBatch {
                 status = outcome.statusText
                 stage = "渲染"
                 val renderStarted = System.currentTimeMillis()
-                val bitmap = EditEngine.renderLinearFile(
+                val rendered = EditEngine.renderLinearFile(
                     path = file.absolutePath,
                     maxLongSide = longEdge,
                     p = outcome.params,
@@ -347,6 +348,36 @@ object CameraBatch {
                     mask = outcome.mask
                 ) { true }
                 val renderMs = System.currentTimeMillis() - renderStarted
+                // 渲染后的严格核对：蒙版是按代理图的最终朝向算的，成片必须与它同向。
+                // 渲染前那一步为了不误伤竖拍 RAW 允许了 90° 的差异（见 AutoRetouchPolicy.aspectMatches）；
+                // 到成片这里方向还是对不上，说明解码没有按 EXIF 翻转 —— 蒙版贴上去必错位，
+                // 宁可多渲染一次只调色，也不出一张磨皮磨错地方的照片。
+                var bitmap = rendered
+                if (
+                    rendered != null &&
+                    outcome.mask != null &&
+                    !AutoRetouchPolicy.aspectMatches(
+                        outcome.proxyW, outcome.proxyH, rendered.width, rendered.height, allowRotated = false
+                    )
+                ) {
+                    DebugLog.w(
+                        DebugLog.TAG_CAMERA, "raw render orientation differs from proxy -> toning only",
+                        mapOf(
+                            "file" to name,
+                            "proxy" to "${outcome.proxyW}x${outcome.proxyH}",
+                            "render" to "${rendered.width}x${rendered.height}"
+                        )
+                    )
+                    rendered.recycle()
+                    status = "仅调色（成片方向与代理图不一致）"
+                    bitmap = EditEngine.renderLinearFile(
+                        path = file.absolutePath,
+                        maxLongSide = longEdge,
+                        p = outcome.params,
+                        retouch = RetouchScale.toRenderState(outcome.retouch, w, h),
+                        mask = null
+                    ) { true }
+                }
                 if (bitmap == null) {
                     logItemFailed(name, stage, "RAW 渲染返回 null", renderMs)
                     ItemResult(name, false, null, "RAW 渲染失败", 0L, handle = photo.handle, status = status)
@@ -361,7 +392,7 @@ object CameraBatch {
                     )
                     try {
                         stage = "导出"
-                        export(context, bitmap, name, photo.handle, status)
+                        export(context, bitmap, name, photo.handle, status, file)
                     } finally {
                         bitmap.recycle()
                     }
@@ -410,7 +441,7 @@ object CameraBatch {
                             )
                         )
                         stage = "导出"
-                        export(context, target, name, photo.handle, status)
+                        export(context, target, name, photo.handle, status, file)
                     } finally {
                         target?.recycle()
                         decoded.bitmap.recycle()
@@ -452,10 +483,15 @@ object CameraBatch {
         bitmap: Bitmap,
         name: String,
         handle: Int,
-        status: String
+        status: String,
+        source: File
     ): ItemResult {
         val exportStarted = System.currentTimeMillis()
-        val uri: Uri? = Exporter.export(context, bitmap, ExportFormat.JPEG, JPEG_QUALITY)
+        // 回写拍摄 EXIF（机身 / 拍摄参数 / 拍摄时间）：成片进相册后还认得出是哪台相机、
+        // 什么时候、用什么参数拍的。EXIF 读写失败只打 WARN、绝不让导出失败（见 Exporter）。
+        val uri: Uri? = Exporter.export(
+            context, bitmap, ExportFormat.JPEG, JPEG_QUALITY, exifFrom = Uri.fromFile(source)
+        )
         val exportMs = System.currentTimeMillis() - exportStarted
         return if (uri != null) {
             DebugLog.i(

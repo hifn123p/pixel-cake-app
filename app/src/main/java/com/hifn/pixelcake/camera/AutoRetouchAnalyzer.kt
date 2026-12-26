@@ -18,7 +18,6 @@ import com.hifn.pixelcake.diag.DebugLog
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlin.math.abs
 
 /**
  * 自动出片的单张分析（批次B，审计 01 P1-1 / 02 P1-1）：
@@ -70,7 +69,10 @@ object AutoRetouchAnalyzer {
         val coverage: Float,
         val exposureDeltaEv: Float,
         val temperatureDelta: Float,
-        val analyzeMs: Long
+        val analyzeMs: Long,
+        /** 代理图尺寸：渲染成片后据此严格核对方向（允许 90° 差异的宽松版见 AutoRetouchPolicy.aspectMatches）。 */
+        val proxyW: Int = 0,
+        val proxyH: Int = 0
     ) {
         /** 诊断行用的一句话状态，如「已精修（多人：磨皮降档、液化禁用）」。 */
         val statusText: String get() = "${plan.status.label}（${plan.reason}）"
@@ -104,7 +106,9 @@ object AutoRetouchAnalyzer {
             coverage: Float = 0f,
             exposureDeltaEv: Float = 0f,
             temperatureDelta: Float = 0f,
-            proxySize: String = "-"
+            proxySize: String = "-",
+            proxyW: Int = 0,
+            proxyH: Int = 0
         ): Outcome {
             val ms = System.currentTimeMillis() - t0
             // 每张一条分析日志（禁止逐像素/逐帧）：真机回传后靠这一行核对
@@ -136,7 +140,9 @@ object AutoRetouchAnalyzer {
                 coverage = coverage,
                 exposureDeltaEv = exposureDeltaEv,
                 temperatureDelta = temperatureDelta,
-                analyzeMs = ms
+                analyzeMs = ms,
+                proxyW = proxyW,
+                proxyH = proxyH
             )
         }
 
@@ -195,15 +201,11 @@ object AutoRetouchAnalyzer {
             val bmp = proxy ?: return toningOnly("代理图不可用")
             val proxySize = "${bmp.width}x${bmp.height}"
 
-            // 宽高比核对：代理与渲染目标比例不一致 ⇒ 方向/裁切口径对不上，
-            // 蒙版坐标不可信。目标尺寸未知（相机没报）时不拦，靠真机日志核对。
-            val aspectOk = if (targetW > 0 && targetH > 0 && bmp.height > 0) {
-                val proxyAspect = bmp.width.toFloat() / bmp.height
-                val targetAspect = targetW.toFloat() / targetH
-                abs(proxyAspect - targetAspect) / targetAspect < 0.02f
-            } else {
-                true
-            }
+            // 宽高比核对：代理与渲染目标的画幅对不上 ⇒ 蒙版坐标不可信。允许 90° 的差异 ——
+            // 相机在 ObjectInfo 里上报的可能是未旋转的传感器尺寸，竖拍 RAW 不能因此被误降级；
+            // 真正同向与否在渲染成片之后再严格核一次（CameraBatch）。
+            // 目标尺寸未知（相机没报）时不拦，靠真机日志核对。
+            val aspectOk = AutoRetouchPolicy.aspectMatches(bmp.width, bmp.height, targetW, targetH)
 
             // ML 缓存 key 必须区分内容：句柄+文件名+体积，同一张重处理可命中，
             // 不同照片绝不串图（Provider 是单槽缓存，key 撞了会拿别人的蒙版）。
@@ -244,7 +246,9 @@ object AutoRetouchAnalyzer {
                 coverage = coverage,
                 exposureDeltaEv = corrected.exposureDeltaEv,
                 temperatureDelta = corrected.temperatureDelta,
-                proxySize = proxySize
+                proxySize = proxySize,
+                proxyW = bmp.width,
+                proxyH = bmp.height
             )
         } catch (e: CancellationException) {
             throw e

@@ -81,6 +81,36 @@ class AutoRetouchPolicyTest {
     }
 
     @Test
+    fun aspectGateIgnoresQuarterTurnMismatch() {
+        // 竖拍 RAW：代理按 EXIF 摆正成竖幅，相机上报的可能是未旋转的传感器尺寸
+        assertTrue(AutoRetouchPolicy.aspectMatches(1080, 1616, 7008, 4672))
+        assertTrue(AutoRetouchPolicy.aspectMatches(1616, 1080, 4672, 7008))
+        // 同向自然也对得上
+        assertTrue(AutoRetouchPolicy.aspectMatches(1616, 1080, 7008, 4672))
+    }
+
+    @Test
+    fun aspectGateStillCatchesRealFrameMismatch() {
+        // 16:9 裁切的内嵌预览 vs 3:2 传感器：交叉比较也不相等，必须拦
+        assertFalse(AutoRetouchPolicy.aspectMatches(1920, 1080, 7008, 4672))
+        // 代理取错了图（4:3）
+        assertFalse(AutoRetouchPolicy.aspectMatches(1440, 1080, 7008, 4672))
+    }
+
+    @Test
+    fun postRenderCheckIsStrictAboutOrientation() {
+        // 渲染后：代理与成片都是最终朝向，转了 90° 就是真对不上
+        assertFalse(AutoRetouchPolicy.aspectMatches(1080, 1616, 7008, 4672, allowRotated = false))
+        assertTrue(AutoRetouchPolicy.aspectMatches(1080, 1616, 4672, 7008, allowRotated = false))
+    }
+
+    @Test
+    fun unknownDimensionsNeverBlock() {
+        assertTrue(AutoRetouchPolicy.aspectMatches(0, 0, 7008, 4672))
+        assertTrue(AutoRetouchPolicy.aspectMatches(1080, 1616, 0, 0))
+    }
+
+    @Test
     fun degradationMatrixIsExplicit() {
         val cases = listOf(
             inputs(autoEnabled = false) to "自动精修已关闭",
