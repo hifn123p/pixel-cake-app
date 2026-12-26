@@ -68,3 +68,7 @@ _cite_check.txt
 
 # ZCode 会话目录（本地工具状态，不入库）
 .zcode/
+
+# Python 字节码缓存（本地跑 py_compile / 语法自检后的残留）
+__pycache__/
+*.pyc
