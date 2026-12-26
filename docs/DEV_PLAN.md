@@ -271,8 +271,10 @@ com.hifn.pixelcake
 │   │   ├── MaskContour.kt                  #   蒙版等值线（marching squares，拾取可视化虚线轮廓）
 │   │   └── FaceDetection* / FaceDetector / LiteRtFaceDetector / FaceAnchors / MlFaceProvider / Letterbox / FloatGrid
 │   └── camera/                             #   系留 + 自动精修决策（纯 Kotlin，可 JVM 单测）
-│       ├── TetherProcessor.kt              #   系留轮询纯逻辑状态机（K1/K2/K3 可测）
-│       └── AutoRetouchPolicy.kt            #   自动精修决策（磨皮强度封顶 / 液化恒关 / 降级矩阵）
+│       ├── TetherProcessor.kt              #   系留轮询状态机 v2（在途 / 终结分账、瞬时失败重试、RAW+JPEG 配对）
+│       ├── AutoRetouchPolicy.kt            #   自动精修决策（磨皮强度封顶 / 液化恒关 / 降级矩阵 / 方向核对）
+│       ├── HandleQueryMerge.kt             #   多存储卡句柄合并（任一卡失败整体失败）
+│       └── PhotoSelection.kt               #   胶片条一键选择（全选 / 选星标 / 选未出片）
 ├── session/SessionStore.kt                 # 编辑会话记录落盘（v0.7.2 进程死亡恢复，独立于 AppSettings）
 ├── diag/DebugLog.kt                        # 结构化日志落盘 + 导出分享
 └── ui/                                     # （35 文件）
