@@ -14,8 +14,8 @@ import kotlin.math.roundToInt
  *
  * ## RetouchState 的范围
  *
- * 只回退**已接线**的强度字段（磨皮 / 瘦脸 / 大眼 / 追色强度）——
- * 死字段（teethWhiten 等）不参与（§9 纪律 6：不接线的不假装生效）。
+ * 只回退**已接线**的强度字段（磨皮 / 瘦脸 / 大眼 / 追色强度 / 批次 F 关键点项）——
+ * 死字段（hairRefine 等）不参与（§9 纪律 6：不接线的不假装生效）。
  */
 
 /** 需要向中性回退的 [EditParams] 强度字段逐个列出；形状字段（半径/细节/羽化等）不动。 */
@@ -79,7 +79,24 @@ fun RetouchState.lerped(amount: Float): RetouchState {
             slimJaw = f(beauty.slimJaw),
             eyeEnlarge = f(beauty.eyeEnlarge),
             bodyParts = beauty.bodyParts.copy(eyeEnlarge = f(beauty.bodyParts.eyeEnlarge)),
+            // 批次 F：关键点项同为已接线强度字段，强度环一并回退
+            underEyeBrighten = f(beauty.underEyeBrighten),
+            eyeSparkle = f(beauty.eyeSparkle),
+            teethWhiten = f(beauty.teethWhiten),
+            noseSlim = f(beauty.noseSlim),
+            cheekboneEnhance = f(beauty.cheekboneEnhance),
+            jawlineSlim = f(beauty.jawlineSlim),
+            // 批次 H：身体修形/轻妆同为已接线强度字段
+            waistSlender = f(beauty.waistSlender),
+            armSlim = f(beauty.armSlim),
+            legStretch = f(beauty.legStretch),
+            lipColor = f(beauty.lipColor),
+            cheekBlush = f(beauty.cheekBlush),
         ),
         colorTransfer = colorTransfer.copy(intensity = f(colorTransfer.intensity)),
+        // 批次 E：美白/祛痘同为已接线强度字段，强度环一并回退；
+        // personAttribute / blemishExclusions 是选择态/描迹，不回退。
+        skinBrighten = f(skinBrighten),
+        autoBlemish = f(autoBlemish),
     )
 }

@@ -44,7 +44,7 @@ data class CustomPreset(
                 id = "custom:" + UUID.randomUUID().toString().substring(0, 8),
                 name = name,
                 params = params,
-                retouch = retouch.copy(inpaint = emptyList()),
+                retouch = retouch.copy(inpaint = emptyList(), blemishExclusions = emptyList()),
                 createdAt = now
             )
     }

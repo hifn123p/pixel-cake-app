@@ -243,7 +243,7 @@ private fun RailItem(
 }
 
 /**
- * 编辑器一级工具栏（Rail）：悬浮胶囊，六工具，图标 + 文字。
+ * 编辑器一级工具栏（Rail）：悬浮胶囊，五类（批次 D），图标 + 文字。
  *
  * 视觉：Deck 同色（`surface`）胶囊 + 1px 高光描边；选中项 = 琥珀 16% 软底。
  * 它切换的是 Deck 内容，屏幕上没有任何东西会展开或收起（One-Surface）。
@@ -253,9 +253,6 @@ fun EditorRail(
     selected: EditorCategory,
     onSelect: (EditorCategory) -> Unit,
     modifier: Modifier = Modifier,
-    // v0.8.1：裁剪动作入口（非类目 —— 点击直接进裁剪模式，不切 Deck 内容）。
-    // 与旋转同族的几何操作从此在主工具面直接可达（此前只藏在历史面板头部）。
-    onOpenCrop: (() -> Unit)? = null,
 ) {
     val edge = MaterialTheme.colorScheme.outlineVariant
     Row(
@@ -266,14 +263,14 @@ fun EditorRail(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        // 批次 D：AI 精修置顶（默认落点）；裁剪不再占 Rail 动作项，收进「工具」页。
         val items = remember {
             listOf(
-                Triple(EditorCategory.Portrait, AppIcons.User, "人像"),
-                Triple(EditorCategory.Light, AppIcons.Sun, "明暗"),
-                Triple(EditorCategory.Color, AppIcons.Drop, "颜色"),
-                Triple(EditorCategory.Curve, AppIcons.Curve, "曲线"),
+                Triple(EditorCategory.AiRetouch, AppIcons.Wand, "AI精修"),
+                Triple(EditorCategory.Filter, AppIcons.Grid, "滤镜"),
+                Triple(EditorCategory.Tone, AppIcons.Drop, "调色"),
                 Triple(EditorCategory.Detail, AppIcons.Spark, "细节"),
-                Triple(EditorCategory.Preset, AppIcons.Grid, "预设"),
+                Triple(EditorCategory.Tools, AppIcons.Sliders, "工具"),
             )
         }
         for ((cat, def, label) in items) {
@@ -282,16 +279,6 @@ fun EditorRail(
                 def = def,
                 selected = cat == selected,
                 onClick = { onSelect(cat) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        // v0.8.1：裁剪动作项（永远非选中态 —— 它是动作不是类目）
-        if (onOpenCrop != null) {
-            RailItem(
-                label = "裁剪",
-                def = AppIcons.Crop,
-                selected = false,
-                onClick = onOpenCrop,
                 modifier = Modifier.weight(1f),
             )
         }

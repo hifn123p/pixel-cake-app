@@ -9,6 +9,8 @@ import com.hifn.pixelcake.core.edit.RetouchMask
 import com.hifn.pixelcake.core.edit.FullMask
 import com.hifn.pixelcake.core.edit.RetouchState
 import com.hifn.pixelcake.core.ml.FaceDetection
+import com.hifn.pixelcake.core.ml.FaceLandmarks
+import com.hifn.pixelcake.core.ml.FaceRegions
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -41,7 +43,10 @@ private class BitmapStore(private val bitmap: Bitmap) : PixelStore {
 /**
  * retouch 整图 pass 编排（P1b-4 / `docs/PHASE_DESIGN_HISTORY.md`（P1b 部分） §2）。
  *
- * 施加顺序：**磨皮 → 液化 → 祛瑕 → 追色**。预览（代理）与导出（全分辨率）用同一算法 + 同一 Mask
+ * 施加顺序：**磨皮 → 自动祛痘 → 美白 → 眼部/牙齿 → 液化（蒙版+五官修形）→ 祛瑕 → 追色**
+ * （批次 E 插入祛痘/美白、批次 F 插入关键点算子；眼部/牙齿在液化之前，区域与未形变点位对齐：
+ * 祛痘先填平瑕疵、美白再统一提亮，填充色与周围一起被提亮才不露馅）。
+ * 预览（代理）与导出（全分辨率）用同一算法 + 同一 Mask
  * （经 `resampleTo` 对齐），保证「预览所见即导出所得」。
  *
  * 液化的锚点自 **P1p-2c** 起可由**人脸检测**覆盖（见 [FaceAnchor]）；不给就仍是 P1 的「蒙版质心猜」。
@@ -135,17 +140,27 @@ object RetouchLayer {
         bitmap: Bitmap,
         state: RetouchState,
         mask: RetouchMask?,
-        faceAnchor: FaceAnchor? = null
+        faceAnchor: FaceAnchor? = null,
+        landmarks: List<FaceLandmarks> = emptyList(),
+        personMask: RetouchMask? = null
     ) {
-        apply(BitmapStore(bitmap), state, mask, faceAnchor)
+        apply(BitmapStore(bitmap), state, mask, faceAnchor, landmarks, personMask)
     }
 
-    /** 施加到任意 [PixelStore]（生产是 Bitmap，单测是内存数组）—— 编排逻辑的唯一入口。 */
+    /**
+     * 施加到任意 [PixelStore]（生产是 Bitmap，单测是内存数组）—— 编排逻辑的唯一入口。
+     *
+     * @param landmarks 逐脸关键点（归一化，相对**本渲染帧**；帧变换由调用方完成，
+     *   见 LandmarkFrame）。空 = 关键点不可用/未检出：眼部/牙齿/五官修形整段跳过
+     *   （调用方负责标注降级），蒙版液化退回单锚点/质心口径，逐位不变。
+     */
     internal fun apply(
         store: PixelStore,
         state: RetouchState,
         mask: RetouchMask?,
-        faceAnchor: FaceAnchor? = null
+        faceAnchor: FaceAnchor? = null,
+        landmarks: List<FaceLandmarks> = emptyList(),
+        personMask: RetouchMask? = null
     ) {
         val w = store.w
         val h = store.h
@@ -158,21 +173,47 @@ object RetouchLayer {
         //
         // 注意语义没变：`mask == null` 依然是「**不执行**」（R08）——
         // 只是把「要不要花 131MB 去重采样」与「要不要执行」拆成了两个判据。
-        val wantMask = state.neutralGray.strength > 0f || state.beauty.hasWiredLiquify
+        val wantMask = state.neutralGray.strength > 0f || state.beauty.hasWiredLiquify ||
+            state.skinBrighten > 0f || state.autoBlemish > 0f
         val inpaintOn = state.inpaint.isNotEmpty()
         val ctOn = ColorTransfer.isActive(state.colorTransfer)
-        if (!wantMask && !inpaintOn && !ctOn) return
+        // 批次 F：关键点算子不依赖皮肤蒙版（权重来自区域羽化/位移场衰减）
+        val detailOn = landmarks.isNotEmpty() && state.beauty.hasLandmarkDetail
+        val shapingOn = landmarks.isNotEmpty() && state.beauty.hasLandmarkShaping
+        // 批次 H：轻妆需关键点；身体修形需人物蒙版（缺失整段跳过，调用方标注）
+        val makeupOn = landmarks.isNotEmpty() && state.beauty.hasLightMakeup
+        val bodyOn = personMask != null && state.beauty.hasBodyShaping
+        if (!wantMask && !inpaintOn && !ctOn && !detailOn && !shapingOn &&
+            !makeupOn && !bodyOn
+        ) return
         // 只有真的要用蒙版的两段才付重采样的钱
         val m = if (wantMask) mask?.resampleTo(w, h) else null
         val ngOn = m != null && state.neutralGray.strength > 0f
+        val blemishOn = m != null && state.autoBlemish > 0f
+        val brightenOn = m != null && state.skinBrighten > 0f
         // `hasWiredLiquify` 与 `Beauty.apply` 的 early-return 是**同一个判据** ——
         // 两处不一致就会出现「进液化阶段但什么也不做」的白扫一遍包围盒 + 质心。
         val beautyOn = m != null && state.beauty.hasWiredLiquify
 
         if (ngOn) neutralGrayPhase(store, w, h, state.neutralGray, m!!)
-        if (beautyOn) beautyPhase(store, w, h, state.beauty, m!!, faceAnchor)
+        if (blemishOn) autoBlemishPhase(store, w, h, state, m!!)
+        if (brightenOn) skinBrightenPhase(store, w, h, state.skinBrighten, m!!)
+        if (detailOn) faceDetailPhase(store, w, h, state.beauty, landmarks)
+        if (makeupOn) lightMakeupPhase(store, w, h, state.beauty, landmarks)
+        if (beautyOn) beautyPhase(store, w, h, state.beauty, m!!, faceAnchor, landmarks)
+        if (shapingOn) landmarkShapingPhase(store, w, h, state.beauty, landmarks)
+        if (bodyOn) bodyShapingPhase(store, w, h, state.beauty, personMask!!)
         if (inpaintOn) inpaintPhase(store, w, h, state.inpaint)
-        if (ctOn) colorTransferPhase(store, w, h, state.colorTransfer)
+        if (ctOn) {
+            // 批次 G 追色肤色保护：有真实皮肤蒙版时皮肤区降权；FullMask 不是
+            // 皮肤定位（整图降权无意义），mask=null 退回原行为。
+            val ctMask = if (mask != null && mask !== FullMask) {
+                m ?: mask.resampleTo(w, h)
+            } else {
+                null
+            }
+            colorTransferPhase(store, w, h, state.colorTransfer, ctMask)
+        }
     }
 
     // ---------------- 1. 磨皮：分带 ----------------
@@ -235,11 +276,75 @@ object RetouchLayer {
         override fun resampleTo(w: Int, h: Int) = this
     }
 
+    // ---------------- 1b. 自动祛痘：分带（halo = 低频半径） ----------------
+
+    private fun autoBlemishPhase(
+        store: PixelStore, w: Int, h: Int, state: RetouchState, mask: RetouchMask
+    ) {
+        // 半径按整图短边（分辨率无关口径）；分带 halo 必须 ≥ 半径，
+        // 否则核心行边缘的低频参考被带边界截断，带缝处检测分数跳变。
+        val radius = AutoBlemish.radiusPxFor(minOf(w, h))
+        val band = maxOf(BAND_ROWS, radius)
+        var y = 0
+        var carry = IntArray(0)
+        var carryRows = 0
+        var buf = IntArray(0)
+        while (y < h) {
+            val n = minOf(band, h - y)
+            val top = (y - radius).coerceAtLeast(0)
+            val bot = (y + n - 1 + radius).coerceAtMost(h - 1)
+            val headRows = y - top
+            val winRows = bot - top + 1
+            val need = winRows * w
+            if (buf.size != need) buf = IntArray(need)
+            if (headRows > 0) {
+                if (carryRows >= headRows) {
+                    System.arraycopy(carry, 0, buf, 0, headRows * w)
+                } else {
+                    store.getPixels(buf, 0, w, 0, top, w, headRows)
+                }
+            }
+            store.getPixels(buf, headRows * w, w, 0, y, w, bot - y + 1)
+            if (y + n < h && n >= radius) {
+                carryRows = radius
+                val needCarry = radius * w
+                if (carry.size != needCarry) carry = IntArray(needCarry)
+                System.arraycopy(buf, (y + n - radius - top) * w, carry, 0, needCarry)
+            } else {
+                carryRows = 0
+            }
+            AutoBlemish.apply(
+                buf, w, winRows, state.autoBlemish, mask, radius,
+                exclusions = state.blemishExclusions,
+                imageW = w, imageH = h, rowOffset = top
+            )
+            store.setPixels(buf, headRows * w, w, 0, y, w, n)
+            y += n
+        }
+    }
+
+    // ---------------- 1c. 美白提亮：逐带（逐像素算子，无 halo） ----------------
+
+    private fun skinBrightenPhase(
+        store: PixelStore, w: Int, h: Int, strength: Float, mask: RetouchMask
+    ) {
+        val buf = IntArray(w * minOf(BAND_ROWS, h))
+        var y = 0
+        while (y < h) {
+            val rows = minOf(BAND_ROWS, h - y)
+            store.getPixels(buf, 0, w, 0, y, w, rows)
+            SkinBrighten.apply(buf, w, rows, strength, mask, rowOffset = y)
+            store.setPixels(buf, 0, w, 0, y, w, rows)
+            y += rows
+        }
+    }
+
     // ---------------- 2. 液化：源行跨度 ----------------
 
     private fun beautyPhase(
         store: PixelStore, w: Int, h: Int, params: BeautyParams, mask: RetouchMask,
-        faceAnchor: FaceAnchor?
+        faceAnchor: FaceAnchor?,
+        landmarks: List<FaceLandmarks> = emptyList()
     ) {
         // 锚点：人脸检测给了就用它（脸框中心 / 眼心），否则退回「蒙版质心猜」（P1 行为）。
         // 注意 `?:` 的短路：`faceAnchor != null` 时**不**再扫全图求蒙版质心（省一次全图扫描）。
@@ -274,7 +379,25 @@ object RetouchLayer {
             buf, w, spanRows, params, mask,
             rowOffset = lo,
             centroid = centroid,
-            eyeCentroid = faceAnchor?.let { it.eyeX to it.eyeY }
+            eyeCentroid = faceAnchor?.let { it.eyeX to it.eyeY },
+            // 批次 F：有关键点时逐脸锚点（多人各拧各的）；空表走原单锚点路径
+            faceAnchors = landmarks.map { face ->
+                val eyeL = FaceRegions.eye(face, left = true)
+                val eyeR = FaceRegions.eye(face, left = false)
+                val cheekL = face.point(FaceLandmarks.IDX_CHEEK_LEFT)
+                val cheekR = face.point(FaceLandmarks.IDX_CHEEK_RIGHT)
+                val chin = face.point(FaceLandmarks.IDX_CHIN)
+                val forehead = face.point(FaceLandmarks.IDX_FOREHEAD)
+                Beauty.FaceAnchorPx(
+                    faceX = (cheekL.first + cheekR.first) * 0.5f * w,
+                    faceY = (forehead.second + chin.second) * 0.5f * h,
+                    eyeLeftX = eyeL.centerU * w,
+                    eyeLeftY = eyeL.centerV * h,
+                    eyeRightX = eyeR.centerU * w,
+                    eyeRightY = eyeR.centerV * h,
+                    faceWidthPx = kotlin.math.abs(cheekR.first - cheekL.first) * w
+                )
+            }
         )
         store.setPixels(buf, 0, w, 0, lo, w, spanRows)
     }
@@ -318,6 +441,100 @@ object RetouchLayer {
         return span
     }
 
+    // ---------------- 2b. 眼部/牙齿：逐带（区域算子，无 halo） ----------------
+
+    private fun faceDetailPhase(
+        store: PixelStore, w: Int, h: Int, params: BeautyParams,
+        landmarks: List<FaceLandmarks>
+    ) {
+        val buf = IntArray(w * minOf(BAND_ROWS, h))
+        var y = 0
+        while (y < h) {
+            val rows = minOf(BAND_ROWS, h - y)
+            store.getPixels(buf, 0, w, 0, y, w, rows)
+            FaceDetail.apply(
+                buf, w, rows, params, landmarks,
+                imageW = w, imageH = h, rowOffset = y
+            )
+            store.setPixels(buf, 0, w, 0, y, w, rows)
+            y += rows
+        }
+    }
+
+    // ---------------- 2c. 五官修形：影响行条带 ----------------
+
+    private fun landmarkShapingPhase(
+        store: PixelStore, w: Int, h: Int, params: BeautyParams,
+        landmarks: List<FaceLandmarks>
+    ) {
+        // 位移只有水平分量（见 LandmarkLiquify），条带取影响包围盒的行跨度即精确；
+        // 多脸取并集一次读写，逐脸施加在条带内完成。
+        var top = h
+        var bot = -1
+        for (face in landmarks) {
+            val bounds = LandmarkLiquify.influenceBounds(
+                LandmarkLiquify.controlPoints(face, params, w, h)
+            ) ?: continue
+            top = minOf(top, floor(bounds[1]).toInt())
+            bot = maxOf(bot, ceil(bounds[3]).toInt())
+        }
+        if (bot < 0) return
+        val lo = top.coerceIn(0, h - 1)
+        val hi = bot.coerceIn(lo, h - 1)
+        val rows = hi - lo + 1
+        val buf = IntArray(rows * w)
+        store.getPixels(buf, 0, w, 0, lo, w, rows)
+        LandmarkLiquify.apply(
+            buf, w, rows, params, landmarks,
+            imageW = w, imageH = h, rowOffset = lo
+        )
+        store.setPixels(buf, 0, w, 0, lo, w, rows)
+    }
+
+    // ---------------- 2d. 轻妆：逐带（区域算子，无 halo） ----------------
+
+    private fun lightMakeupPhase(
+        store: PixelStore, w: Int, h: Int, params: BeautyParams,
+        landmarks: List<FaceLandmarks>
+    ) {
+        val buf = IntArray(w * minOf(BAND_ROWS, h))
+        var y = 0
+        while (y < h) {
+            val rows = minOf(BAND_ROWS, h - y)
+            store.getPixels(buf, 0, w, 0, y, w, rows)
+            LightMakeup.apply(
+                buf, w, rows, params, landmarks,
+                imageW = w, imageH = h, rowOffset = y
+            )
+            store.setPixels(buf, 0, w, 0, y, w, rows)
+            y += rows
+        }
+    }
+
+    // ---------------- 2e. 身体修形：人物 bbox 条带 ----------------
+
+    private fun bodyShapingPhase(
+        store: PixelStore, w: Int, h: Int, params: BeautyParams,
+        personMask: RetouchMask
+    ) {
+        val mask = personMask.resampleTo(w, h)
+        val contour = BodyShaping.analyze(mask, w, h) ?: return
+        // 条带覆盖 bbox + 拉腿延伸区；源行都在条带内（拉腿源 y 向髋线压缩）
+        val extend = if (params.legStretch > 0f) {
+            (contour.height * (1f - BodyShaping.HIP_V) *
+                BodyShaping.MAX_LEG_STRETCH).toInt() + 4
+        } else {
+            0
+        }
+        val lo = contour.top.toInt().coerceIn(0, h - 1)
+        val hi = (contour.bottom.toInt() + extend).coerceIn(lo, h - 1)
+        val rows = hi - lo + 1
+        val buf = IntArray(rows * w)
+        store.getPixels(buf, 0, w, 0, lo, w, rows)
+        BodyShaping.apply(buf, w, rows, params, mask, contour, rowOffset = lo)
+        store.setPixels(buf, 0, w, 0, lo, w, rows)
+    }
+
     // ---------------- 3. 祛瑕：逐描迹小块 ----------------
 
     private fun inpaintPhase(store: PixelStore, w: Int, h: Int, strokes: List<InpaintStroke>) {
@@ -340,7 +557,10 @@ object RetouchLayer {
 
     // ---------------- 4. 追色：两趟只读统计 + 一趟逐带施加 ----------------
 
-    private fun colorTransferPhase(store: PixelStore, w: Int, h: Int, params: ColorTransferParams) {
+    private fun colorTransferPhase(
+        store: PixelStore, w: Int, h: Int, params: ColorTransferParams,
+        skinMask: RetouchMask? = null
+    ) {
         val buf = IntArray(w * minOf(BAND_ROWS, h))
         // 与整幅实现同口径：n = 像素总数
         val n = w.toDouble() * h
@@ -354,8 +574,21 @@ object RetouchLayer {
         eachBand(store, w, h, buf) { len -> ColorTransfer.accumulateVariance(buf, len, mean, varSum) }
 
         val stats = ColorTransfer.statsOf(sum, varSum, n)
+        // 肤色保护权重逐带构建（与 buf 同序）；无蒙版时 null = 原行为逐位不变
+        val weights = if (skinMask != null) FloatArray(buf.size) else null
+        var bandY = 0
         eachBand(store, w, h, buf, writeBack = true) { len ->
-            ColorTransfer.applyWithStats(buf, len, params, stats)
+            if (weights != null && skinMask != null) {
+                val rows = len / w
+                for (y in 0 until rows) {
+                    val base = y * w
+                    for (x in 0 until w) {
+                        weights[base + x] = skinMask.sample(x, bandY + y)
+                    }
+                }
+                bandY += rows
+            }
+            ColorTransfer.applyWithStats(buf, len, params, stats, skinWeights = weights)
         }
     }
 

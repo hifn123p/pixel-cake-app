@@ -8,11 +8,21 @@ import com.hifn.pixelcake.arw.ArwPreviewDecoder
 import com.hifn.pixelcake.core.camera.AutoRetouchPolicy
 import com.hifn.pixelcake.core.decode.Decoder
 import com.hifn.pixelcake.core.edit.AutoParams
+import com.hifn.pixelcake.core.edit.AutoPipelineOptions
 import com.hifn.pixelcake.core.edit.EditParams
+import com.hifn.pixelcake.core.edit.GroupConsistency
+import com.hifn.pixelcake.core.edit.ObjectScope
+import com.hifn.pixelcake.core.edit.PresetAdapt
+import com.hifn.pixelcake.core.edit.SceneClassifier
+import com.hifn.pixelcake.core.edit.lerped
+import com.hifn.pixelcake.core.edit.preset.Presets
+import com.hifn.pixelcake.core.edit.PersonProfile
 import com.hifn.pixelcake.core.edit.RetouchMask
 import com.hifn.pixelcake.core.edit.RetouchState
 import com.hifn.pixelcake.core.edit.preset.Preset
+import com.hifn.pixelcake.core.ml.FaceLandmarks
 import com.hifn.pixelcake.core.ml.MlFaceProvider
+import com.hifn.pixelcake.core.ml.MlLandmarkProvider
 import com.hifn.pixelcake.core.ml.MlMaskProvider
 import com.hifn.pixelcake.diag.DebugLog
 import java.io.File
@@ -72,7 +82,24 @@ object AutoRetouchAnalyzer {
         val analyzeMs: Long,
         /** 代理图尺寸：渲染成片后据此严格核对方向（允许 90° 差异的宽松版见 AutoRetouchPolicy.aspectMatches）。 */
         val proxyW: Int = 0,
-        val proxyH: Int = 0
+        val proxyH: Int = 0,
+        /**
+         * 逐脸关键点（批次 F，归一化坐标；代理与渲染帧同向同画幅，归一化直接可用）。
+         * 仅已精修且关键点可用时非空；空 = 眼部/牙齿不执行（原因见 plan.landmarkNote）。
+         */
+        val landmarks: List<FaceLandmarks> = emptyList(),
+        // —— 批次 G（带默认值，旧构造不变）——
+        /** 场景分类标签（未分类时 "-"）。 */
+        val sceneLabel: String = "-",
+        /** 实际使用的预设 id（无预设时为场景族代表）。 */
+        val presetUsedId: String = "",
+        /** 预设强度自适应缩放（1 = 未缩放）。 */
+        val adaptiveFactor: Float = 1f,
+        /** 组锚状态：anchor-set / aligned / none / baseline。 */
+        val anchorNote: String = "none",
+        /** 对齐前漂移（EV / 色温 log 比）。 */
+        val driftEv: Float = 0f,
+        val driftTemp: Float = 0f
     ) {
         /** 诊断行用的一句话状态，如「已精修（多人：磨皮降档、液化禁用）」。 */
         val statusText: String get() = "${plan.status.label}（${plan.reason}）"
@@ -94,7 +121,8 @@ object AutoRetouchAnalyzer {
         autoEnabled: Boolean,
         targetW: Int,
         targetH: Int,
-        decoded: Bitmap?
+        decoded: Bitmap?,
+        options: AutoPipelineOptions = AutoPipelineOptions()
     ): Outcome {
         val t0 = System.currentTimeMillis()
         fun done(
@@ -108,7 +136,15 @@ object AutoRetouchAnalyzer {
             temperatureDelta: Float = 0f,
             proxySize: String = "-",
             proxyW: Int = 0,
-            proxyH: Int = 0
+            proxyH: Int = 0,
+            landmarks: List<FaceLandmarks> = emptyList(),
+            effectivePreset: Preset = preset,
+            sceneLabel: String = "-",
+            sceneConf: Float = 0f,
+            adaptiveFactor: Float = 1f,
+            anchorNote: String = "none",
+            driftEv: Float = 0f,
+            driftTemp: Float = 0f
         ): Outcome {
             val ms = System.currentTimeMillis() - t0
             // 每张一条分析日志（禁止逐像素/逐帧）：真机回传后靠这一行核对
@@ -123,16 +159,37 @@ object AutoRetouchAnalyzer {
                     "coveragePct" to fmt(coverage * 100f),
                     "status" to plan.status.label, "reason" to plan.reason,
                     "smoothing" to fmt(plan.smoothing), "liquify" to "off",
+                    "brighten" to fmt(plan.brighten), "blemish" to fmt(plan.blemish),
+                    // 批次 F：关键点去留与眼部/牙齿实际强度（降级必须可见）
+                    "landmarks" to landmarks.size,
+                    "underEye" to fmt(plan.underEye),
+                    "eyeSparkle" to fmt(plan.eyeSparkle),
+                    "teeth" to fmt(plan.teeth),
+                    "landmarkNote" to plan.landmarkNote.ifEmpty { "-" },
+                    "shaping" to "off",
+                    // 批次 H：身体修形/轻妆自动恒关（同修形口径，日志明示）
+                    "bodyShaping" to "off", "makeup" to "off",
+                    "personAttr" to plan.personAttribute.name,
+                    "liquifyMult" to fmt(
+                        PersonProfile.multipliersFor(plan.personAttribute).liquify
+                    ),
                     "colorRef" to plan.colorTransfer.refId,
                     "colorIntensity" to fmt(plan.colorTransfer.intensity),
                     "expDeltaEv" to fmt(exposureDeltaEv),
                     "tempDelta" to fmt(temperatureDelta),
+                    // 批次 G：场景/选族/自适应/白平衡/组锚漂移（降级与对齐都可见）
+                    "scene" to sceneLabel, "sceneConf" to fmt(sceneConf),
+                    "presetUsed" to effectivePreset.id,
+                    "adaptFactor" to fmt(adaptiveFactor),
+                    "wbMode" to options.wbMode.name,
+                    "anchor" to anchorNote,
+                    "driftEv" to fmt(driftEv), "driftTemp" to fmt(driftTemp),
                     "analyzeMs" to ms
                 )
             )
             return Outcome(
                 params = params,
-                retouch = plan.toRetouchState(preset.retouch),
+                retouch = plan.toRetouchState(effectivePreset.retouch),
                 mask = mask,
                 plan = plan,
                 faceCount = faceCount,
@@ -142,7 +199,14 @@ object AutoRetouchAnalyzer {
                 temperatureDelta = temperatureDelta,
                 analyzeMs = ms,
                 proxyW = proxyW,
-                proxyH = proxyH
+                proxyH = proxyH,
+                landmarks = landmarks,
+                sceneLabel = sceneLabel,
+                presetUsedId = effectivePreset.id,
+                adaptiveFactor = adaptiveFactor,
+                anchorNote = anchorNote,
+                driftEv = driftEv,
+                driftTemp = driftTemp
             )
         }
 
@@ -211,12 +275,90 @@ object AutoRetouchAnalyzer {
             // 不同照片绝不串图（Provider 是单槽缓存，key 撞了会拿别人的蒙版）。
             val key = "batch:h${photo.handle}:${photo.filename}:${photo.sizeBytes}:${file.length()}"
             val faces = MlFaceProvider.facesFor(context, bmp, key)
+            // 批次 F：逐脸关键点（有检测框才跑；null=模型不可用、空=无脸通过门槛，
+            // 两种降级由 Policy 分别标注）。眼部/牙齿只在已精修时真正执行。
+            val landmarks = if (!faces.isNullOrEmpty()) {
+                MlLandmarkProvider.landmarksFor(context, bmp, key, faces)
+            } else {
+                null
+            }
             val mask = MlMaskProvider.skinMaskFor(context, bmp, key)
             val coverage = if (mask != null) maskCoverage(mask, bmp.width, bmp.height) else 0f
             val stats = if (mask != null) skinStats(bmp, mask, coverage) else null
 
+            // —— 批次 G 场景分类：整图统计 + 人物覆盖（对象蒙版与皮肤蒙版
+            //    共用同一份概率缓存，不多付推理；取不到时人像占比未知 -1）——
+            val personMask = MlMaskProvider.objectMasksFor(context, bmp, key)
+                ?.maskFor(ObjectScope.Person)
+            val personCoverage = if (personMask != null) {
+                maskCoverage(personMask, bmp.width, bmp.height)
+            } else {
+                -1f
+            }
+            val sceneStats = frameStats(
+                bmp,
+                personCoverage = personCoverage,
+                skinCoverage = if (mask != null) coverage else -1f,
+                skinLuma = stats?.luma ?: -1f,
+                faceCount = faces?.size ?: -1
+            )
+            val scene = SceneClassifier.classify(sceneStats)
+            // 预设族选择 + 强度自适应：无预设（none）按场景选族（保守强度），
+            // 有预设按画面饱和/对比余量缩放（可关）。同步开且有基准参数时
+            // 以基准为参数基底（基准张同步），预设只提供精修强度口径。
+            val group = options.group
+            val syncBaseline = if (group.syncEnabled) group.baselineParams else null
+            var adaptiveFactor = 1f
+            val effectivePreset: Preset = when {
+                syncBaseline != null -> preset.copy(
+                    params = syncBaseline,
+                    retouch = group.baselineRetouch ?: preset.retouch
+                )
+                preset.id == "none" -> {
+                    val familyId = SceneClassifier
+                        .recommendedPresetIds(scene.scene).firstOrNull()
+                    val family = familyId?.let { Presets.byId(it) }
+                    if (family != null) {
+                        adaptiveFactor = SceneClassifier.familyStrength(scene)
+                        if (options.adaptivePreset) {
+                            adaptiveFactor *= PresetAdapt.factor(
+                                sceneStats,
+                                family.params.saturation + family.params.vibrance,
+                                family.params.contrast + family.params.clarity
+                            )
+                        }
+                        family.copy(
+                            params = family.params.lerped(adaptiveFactor),
+                            retouch = family.retouch.lerped(adaptiveFactor)
+                        )
+                    } else {
+                        preset
+                    }
+                }
+                options.adaptivePreset -> {
+                    adaptiveFactor = PresetAdapt.factor(
+                        sceneStats,
+                        preset.params.saturation + preset.params.vibrance,
+                        preset.params.contrast + preset.params.clarity
+                    )
+                    if (adaptiveFactor < 1f) {
+                        preset.copy(
+                            params = preset.params.lerped(adaptiveFactor),
+                            retouch = preset.retouch.lerped(adaptiveFactor)
+                        )
+                    } else {
+                        preset
+                    }
+                }
+                else -> preset
+            }
+
             // 置信门槛看「最可信的脸」而不是第一张（列表按面积降序，见 AutoRetouchPolicy.topScore）
             val top = AutoRetouchPolicy.topScore(faces?.map { it.score }.orEmpty())
+            // 人物属性启发式信号（批次 E）：最大脸占比 + 皮肤均色；
+            // 手动覆盖由预设携带（preset.retouch.personAttribute），判不准回中性。
+            val faceAreaRatio = faces?.maxOfOrNull { it.area }
+                ?.let { it / (bmp.width.toFloat() * bmp.height) } ?: 0f
             val plan = AutoRetouchPolicy.plan(
                 AutoRetouchPolicy.Inputs(
                     autoEnabled = true,
@@ -225,16 +367,83 @@ object AutoRetouchAnalyzer {
                     maskAvailable = mask != null,
                     coverage = coverage,
                     proxyAspectOk = aspectOk,
-                    presetRetouch = preset.retouch
+                    presetRetouch = effectivePreset.retouch,
+                    personAttribute = effectivePreset.retouch.personAttribute,
+                    faceAreaRatio = faceAreaRatio,
+                    skinMeanR = stats?.meanR ?: 0f,
+                    skinMeanG = stats?.meanG ?: 0f,
+                    skinMeanB = stats?.meanB ?: 0f,
+                    landmarkAvailable = landmarks != null,
+                    landmarkCount = landmarks?.size ?: 0
                 )
             )
 
             // 自动参数修正只在已精修时叠加：仅调色就老老实实只用预设，
             // 降级矩阵保持一条线，状态行也好解释。
             val corrected = if (plan.status == AutoRetouchPolicy.Status.REFINED) {
-                AutoParams.correct(preset.params, stats)
+                AutoParams.correct(effectivePreset.params, stats, options.wbMode)
             } else {
-                AutoParams.Result(preset.params, 0f, 0f)
+                AutoParams.Result(effectivePreset.params, 0f, 0f)
+            }
+
+            // —— 批次 G 组级肤色统一：首张成功精修（或用户选定基准张）成锚，
+            //    后续向锚对齐（死区+钳制在 GroupConsistency.align）。
+            //    换预设 = 换组：锚的预设与当前不一致时先重置再成新锚。——
+            var anchorNote = "none"
+            var driftEv = 0f
+            var driftTemp = 0f
+            var finalParams = corrected.params
+            var alignExpDelta = 0f
+            var alignTempDelta = 0f
+            if (plan.status == AutoRetouchPolicy.Status.REFINED &&
+                stats != null && stats.reliable
+            ) {
+                if (group.anchorStats != null &&
+                    group.anchorPresetId.isNotEmpty() &&
+                    group.anchorPresetId != preset.id &&
+                    syncBaseline == null
+                ) {
+                    group.resetAnchor()
+                }
+                val designated = group.anchorHandle
+                val target = group.alignmentTarget()
+                when {
+                    syncBaseline != null && group.baselineStats != null -> {
+                        val al = GroupConsistency.align(
+                            finalParams, stats, group.baselineStats, options.wbMode
+                        )
+                        finalParams = al.params
+                        alignExpDelta = al.exposureDeltaEv
+                        alignTempDelta = al.temperatureDelta
+                        driftEv = al.driftEv
+                        driftTemp = al.driftTemp
+                        anchorNote = "baseline"
+                    }
+                    designated != null && designated == photo.handle -> {
+                        group.setAnchor(stats, photo.filename, preset.id, photo.handle)
+                        anchorNote = "anchor-set"
+                    }
+                    target == null -> {
+                        // 用户选了基准张但还没轮到它：本张不抢锚（标注等待）
+                        if (designated == null) {
+                            group.setAnchor(stats, photo.filename, preset.id)
+                            anchorNote = "anchor-set"
+                        } else {
+                            anchorNote = "anchor-pending"
+                        }
+                    }
+                    else -> {
+                        val al = GroupConsistency.align(
+                            finalParams, stats, target, options.wbMode
+                        )
+                        finalParams = al.params
+                        alignExpDelta = al.exposureDeltaEv
+                        alignTempDelta = al.temperatureDelta
+                        driftEv = al.driftEv
+                        driftTemp = al.driftTemp
+                        anchorNote = "aligned"
+                    }
+                }
             }
 
             // v0.9.8 详细日志：皮肤统计与修正量 —— 真机核对「为什么曝光没动 / 白平衡修了多少」
@@ -260,16 +469,30 @@ object AutoRetouchAnalyzer {
 
             return done(
                 plan = plan,
-                params = corrected.params,
+                params = finalParams,
                 mask = if (plan.status == AutoRetouchPolicy.Status.REFINED) mask else null,
                 faceCount = faces?.size,
                 topScore = top,
                 coverage = coverage,
-                exposureDeltaEv = corrected.exposureDeltaEv,
-                temperatureDelta = corrected.temperatureDelta,
+                exposureDeltaEv = corrected.exposureDeltaEv + alignExpDelta,
+                temperatureDelta = corrected.temperatureDelta + alignTempDelta,
                 proxySize = proxySize,
                 proxyW = bmp.width,
-                proxyH = bmp.height
+                proxyH = bmp.height,
+                // 仅已精修才把关键点交给渲染；仅调色时眼部/牙齿强度已归零，
+                // 再传空表双保险（算子层无关键点整段跳过）
+                landmarks = if (plan.status == AutoRetouchPolicy.Status.REFINED) {
+                    landmarks.orEmpty()
+                } else {
+                    emptyList()
+                },
+                effectivePreset = effectivePreset,
+                sceneLabel = scene.scene.label,
+                sceneConf = scene.confidence,
+                adaptiveFactor = adaptiveFactor,
+                anchorNote = anchorNote,
+                driftEv = driftEv,
+                driftTemp = driftTemp
             )
         } catch (e: CancellationException) {
             throw e
@@ -353,6 +576,81 @@ object AutoRetouchAnalyzer {
             meanG = (gSum / weightSum).toFloat(),
             meanB = (bSum / weightSum).toFloat(),
             coverage = coverage
+        )
+    }
+
+    /**
+     * 整图场景统计（批次 G）：代理图步长采样，亮度分布/色温/饱和/对比。
+     * 只读代理像素（≤1024 长边），与皮肤统计同口径。
+     */
+    private fun frameStats(
+        proxy: Bitmap,
+        personCoverage: Float,
+        skinCoverage: Float,
+        skinLuma: Float,
+        faceCount: Int
+    ): SceneClassifier.SceneStats {
+        val w = proxy.width
+        val h = proxy.height
+        val pixels = IntArray(w * h)
+        proxy.getPixels(pixels, 0, w, 0, 0, w, h)
+        var n = 0.0
+        var lumaSum = 0.0
+        var lumaSqSum = 0.0
+        var dark = 0.0
+        var bright = 0.0
+        var rSum = 0.0
+        var bSum = 0.0
+        var satSum = 0.0
+        val step = 4
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val p = pixels[y * w + x]
+                val r = ((p shr 16) and 0xff) / 255.0
+                val g = ((p shr 8) and 0xff) / 255.0
+                val b = (p and 0xff) / 255.0
+                val luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                n += 1.0
+                lumaSum += luma
+                lumaSqSum += luma * luma
+                if (luma < 0.18) dark += 1.0
+                if (luma > 0.82) bright += 1.0
+                rSum += r
+                bSum += b
+                val maxC = maxOf(r, g, b)
+                val minC = minOf(r, g, b)
+                satSum += if (maxC > 0.0) (maxC - minC) / maxC else 0.0
+                x += step
+            }
+            y += step
+        }
+        if (n <= 0.0) {
+            return SceneClassifier.SceneStats(
+                0.5f, 0f, 0f, 0f, 0f, 0f,
+                personCoverage, skinCoverage, skinLuma, faceCount
+            )
+        }
+        val mean = lumaSum / n
+        val variance = (lumaSqSum / n - mean * mean).coerceAtLeast(0.0)
+        val meanR = rSum / n
+        val meanB = bSum / n
+        return SceneClassifier.SceneStats(
+            meanLuma = mean.toFloat(),
+            darkFrac = (dark / n).toFloat(),
+            brightFrac = (bright / n).toFloat(),
+            warmth = if (meanR + meanB > 0.01) {
+                ((meanR - meanB) / (meanR + meanB)).toFloat()
+            } else {
+                0f
+            },
+            meanSaturation = (satSum / n).toFloat(),
+            contrastStd = kotlin.math.sqrt(variance).toFloat(),
+            personCoverage = personCoverage,
+            skinCoverage = skinCoverage,
+            skinLuma = skinLuma,
+            faceCount = faceCount
         )
     }
 

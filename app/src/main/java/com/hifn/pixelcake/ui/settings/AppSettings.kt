@@ -74,6 +74,8 @@ private const val KEY_CAMERA_PRESET = "camera_default_preset"
 private const val KEY_CAMERA_HOST_PRIORITY = "camera_host_priority"
 private const val KEY_CAMERA_AUTO_RETOUCH = "camera_auto_retouch"
 private const val KEY_VERBOSE_LOG = "verbose_log"
+private const val KEY_WB_AMBIENCE = "wb_ambience"
+private const val KEY_PRESET_ADAPTIVE = "preset_adaptive"
 
 /** 版本戳存放的键。它自己不需要迁移，也不对应任何设置项。 */
 private const val KEY_SETTINGS_VERSION = "settings_version"
@@ -356,6 +358,29 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean(KEY_VERBOSE_LOG, value).apply()
         }
 
+    /**
+     * 自动白平衡氛围档（批次 G）：开 = 保留暖光（室内暖光不修没），
+     * 关 = 标准中性修正。自动流水线与编辑器一键共用同一状态。
+     */
+    private var wbAmbienceState by mutableStateOf(prefs.getBoolean(KEY_WB_AMBIENCE, false))
+    var wbAmbience: Boolean
+        get() = wbAmbienceState
+        set(value) {
+            wbAmbienceState = value
+            prefs.edit().putBoolean(KEY_WB_AMBIENCE, value).apply()
+        }
+
+    /** 预设强度自适应（批次 G）：画面已艳/对比已强时自动降预设强度。默认开，可关。 */
+    private var presetAdaptiveState by mutableStateOf(
+        prefs.getBoolean(KEY_PRESET_ADAPTIVE, true)
+    )
+    var presetAdaptive: Boolean
+        get() = presetAdaptiveState
+        set(value) {
+            presetAdaptiveState = value
+            prefs.edit().putBoolean(KEY_PRESET_ADAPTIVE, value).apply()
+        }
+
     /** 自动蒙版（AI 皮肤识别）默认开关。编辑页里的开关与它是**同一个状态**。 */
     private var autoMaskState by mutableStateOf(prefs.getBoolean(KEY_AUTO_MASK, true))
     var autoMask: Boolean
@@ -383,6 +408,8 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         cameraHostPriority = false
         tetherAutoExport = true
         cameraAutoRetouch = true
+        wbAmbience = false
+        presetAdaptive = true
         verboseLog = true
         cameraDefaultPresetId = "portra"
         exportFormat = ExportFormat.JPEG

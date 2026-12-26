@@ -147,6 +147,7 @@ internal fun CameraSessionPane(
             }
             PresetRow(controller)
             AutoExportRow(controller)
+            BaselineRow(controller)
             Spacer(Modifier.height(Spacing.s))
             FilmStrip(controller, gateway, onOpenLocalFile)
             Spacer(Modifier.height(Spacing.s))
@@ -739,7 +740,7 @@ private fun PresetRow(controller: CameraController) {
         for (p in controller.allPresets) {
             FilterChip(
                 selected = p.id == controller.presetId,
-                onClick = { controller.presetId = p.id },
+                onClick = { controller.setPreset(p.id) },
                 shape = Radius.chip,
                 modifier = Modifier.height(36.dp),
                 label = {
@@ -752,6 +753,42 @@ private fun PresetRow(controller: CameraController) {
             )
         }
     }
+}
+
+/**
+ * 基准张 / 组级同步（批次 G）：同组照片向基准锚对齐曝光/色温/肤色。
+ * 范围 = 本次联机会话（断开/换预设重置自动锚）；手动批量与系留共用同一锚。
+ * 参数基准在编辑器「AI精修」页设（当前调法快照），这里选基准张与同步开关。
+ */
+@Composable
+private fun BaselineRow(controller: CameraController) {
+    SectionHeader(title = "组级一致性", subtitle = controller.anchorLabel)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s)
+    ) {
+        TextButton(
+            modifier = Modifier.heightIn(min = 44.dp),
+            onClick = { controller.designateBaselineFromSelected() },
+            enabled = !controller.batchRunning
+        ) { Text("选中设为基准张") }
+        TextButton(
+            modifier = Modifier.heightIn(min = 44.dp),
+            onClick = { controller.setBaselineSync(!controller.baselineSyncOn) },
+            enabled = !controller.batchRunning
+        ) { Text(if (controller.baselineSyncOn) "同步到同组：开" else "同步到同组：关") }
+        TextButton(
+            modifier = Modifier.heightIn(min = 44.dp),
+            onClick = { controller.clearBaseline() },
+            enabled = !controller.batchRunning
+        ) { Text("清除基准") }
+    }
+    Text(
+        "首张成功精修自动成锚，后续向锚对齐（漂移死区+上限钳制）；" +
+            "基准张在处理到它时成为锚，之前的照片不回溯。同步开时以编辑器设的基准参数为基底。",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 /** 「拍完自动出片」开关行：整行可拨，读屏合并成一条。开关配色走琥珀软底语言。 */

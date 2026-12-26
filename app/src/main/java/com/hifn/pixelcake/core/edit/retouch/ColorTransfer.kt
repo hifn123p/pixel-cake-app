@@ -1,6 +1,7 @@
 package com.hifn.pixelcake.core.edit.retouch
 
 import com.hifn.pixelcake.core.edit.ColorTransferParams
+import com.hifn.pixelcake.core.edit.RetouchMask
 import kotlin.math.sqrt
 
 /**
@@ -102,7 +103,19 @@ object ColorTransfer {
         )
     }
 
-    fun apply(pixels: IntArray, w: Int, h: Int, params: ColorTransferParams) {
+    /** 肤色保护默认降权比例（批次 G）：皮肤区追色强度乘 (1-0.55×蒙版权重)。 */
+    const val SKIN_PROTECT_DEFAULT = 0.55f
+
+    /**
+     * @param skinMask 皮肤蒙版（批次 G 肤色保护）：非 null 时皮肤区追色降权，
+     *   解决「背景对齐了、脸绿了」；null = 原行为逐位不变。
+     *   全幅蒙版（FullMask）不算皮肤定位，调用方不应传（会整图降权）。
+     */
+    fun apply(
+        pixels: IntArray, w: Int, h: Int, params: ColorTransferParams,
+        skinMask: RetouchMask? = null,
+        skinProtect: Float = SKIN_PROTECT_DEFAULT
+    ) {
         if (!isActive(params)) return
         val n = pixels.size.toDouble().coerceAtLeast(1.0)
         val sum = DoubleArray(3)
@@ -110,11 +123,28 @@ object ColorTransfer {
         val mean = meanOf(sum, n)
         val varSum = DoubleArray(3)
         accumulateVariance(pixels, pixels.size, mean, varSum)
-        applyWithStats(pixels, pixels.size, params, statsOf(sum, varSum, n))
+        val weights = if (skinMask != null && skinProtect > 0f && w > 0) {
+            FloatArray(pixels.size) { i -> skinMask.sample(i % w, i / w) }
+        } else {
+            null
+        }
+        applyWithStats(
+            pixels, pixels.size, params, statsOf(sum, varSum, n),
+            skinWeights = weights, skinProtect = skinProtect
+        )
     }
 
-    /** 用**已算好的**统计量施加（与 [apply] 的 z-score 公式逐位一致）。只处理前 [length] 个像素。 */
-    fun applyWithStats(pixels: IntArray, length: Int, params: ColorTransferParams, stats: Stats) {
+    /**
+     * 用**已算好的**统计量施加（与 [apply] 的 z-score 公式逐位一致）。只处理前 [length] 个像素。
+     *
+     * @param skinWeights 与 [pixels] 同序的皮肤权重（0..1，可为分带窗口的权重）；
+     *   null = 无肤色保护（原行为）。皮肤区有效强度 = intensity×(1-[skinProtect]×权重)。
+     */
+    fun applyWithStats(
+        pixels: IntArray, length: Int, params: ColorTransferParams, stats: Stats,
+        skinWeights: FloatArray? = null,
+        skinProtect: Float = SKIN_PROTECT_DEFAULT
+    ) {
         val ref = REFS[params.refId] ?: return
         val intensity = params.intensity.coerceIn(0f, 1f)
         if (intensity <= 0f) return
@@ -154,9 +184,16 @@ object ColorTransfer {
             }
             val zg = if (mono) zr else ((og - stats.mg) / stats.sdg).toFloat()
             val zb = if (mono) zr else ((ob - stats.mb) / stats.sdb).toFloat()
-            val tr = (ref.mr + zr * ref.sr) * intensity + or * (1f - intensity)
-            val tg = (ref.mg + zg * ref.sg) * intensity + og * (1f - intensity)
-            val tb = (ref.mb + zb * ref.sb) * intensity + ob * (1f - intensity)
+            // 批次 G 肤色保护：皮肤权重越高，本像素追色强度越低（脸不跟着背景跑）
+            val eff = if (skinWeights != null && i < skinWeights.size) {
+                intensity * (1f - skinProtect.coerceIn(0f, 1f) *
+                    skinWeights[i].coerceIn(0f, 1f))
+            } else {
+                intensity
+            }
+            val tr = (ref.mr + zr * ref.sr) * eff + or * (1f - eff)
+            val tg = (ref.mg + zg * ref.sg) * eff + og * (1f - eff)
+            val tb = (ref.mb + zb * ref.sb) * eff + ob * (1f - eff)
             val nr = tr.toInt().coerceIn(0, 255)
             val ng = tg.toInt().coerceIn(0, 255)
             val nb = tb.toInt().coerceIn(0, 255)

@@ -53,7 +53,6 @@ import com.hifn.pixelcake.core.edit.CropRect
 import com.hifn.pixelcake.core.edit.EditCrop
 import com.hifn.pixelcake.core.edit.EditRotation
 import com.hifn.pixelcake.core.edit.RotatedMask
-import com.hifn.pixelcake.core.edit.AutoEnhance
 import com.hifn.pixelcake.core.edit.EditDocument
 import com.hifn.pixelcake.core.edit.EditParams
 import com.hifn.pixelcake.core.edit.SessionRecord
@@ -72,7 +71,10 @@ import com.hifn.pixelcake.core.edit.preset.CustomPreset
 import com.hifn.pixelcake.core.edit.preset.CustomPresets
 import com.hifn.pixelcake.core.edit.preset.Presets
 import com.hifn.pixelcake.core.edit.retouch.RetouchLayer
+import com.hifn.pixelcake.core.ml.FaceLandmarks
+import com.hifn.pixelcake.core.ml.LandmarkFrame
 import com.hifn.pixelcake.core.ml.MlFaceProvider
+import com.hifn.pixelcake.core.ml.MlLandmarkProvider
 import com.hifn.pixelcake.core.ml.MlMaskProvider
 import com.hifn.pixelcake.core.ml.ObjectMasks
 import com.hifn.pixelcake.diag.DebugLog
@@ -554,27 +556,58 @@ private fun AppRoot(settings: AppSettings) {
                             // 对象作用域图层（批次 5）：**只在真有层时才去取蒙版** ——
                             // 没有层的用户（绝大多数）在这里零额外开销，一个作用域网格都不会被构建。
                             // `objectMasksFor` 与上面的 `skinMaskFor` 共用同一份概率缓存 ⇒ 只推理一次。
-                            val objMasks = if (layerList.isEmpty()) {
+                            val objMasks = if (layerList.isEmpty() &&
+                                !renderRetouch.needsPersonMask
+                            ) {
                                 null
                             } else {
                                 MlMaskProvider.objectMasksFor(context, src.bitmap, mlKey)
+                            }
+                            // 批次 H 身体修形的人物蒙版（与对象层共用同一份概率缓存）
+                            val personMask = if (renderRetouch.needsPersonMask) {
+                                objMasks?.maskFor(ObjectScope.Person)
+                            } else {
+                                null
                             }
                             // `buildLayerStack` 会剔掉「强度 0 / 参数全中性 / 拿不到蒙版」的层，
                             // 并且按**目标尺寸**建好每层的程序与蒙版；全被剔掉时返回 EMPTY
                             // ⇒ 逐像素路径退回「一次 applySrgb8」，与批次 4 完全一致。
                             val layerStack = buildLayerStack(layerList, { sc -> objMasks?.maskFor(sc) }, w, h)
-                            // 液化锚点（P1p-2c）：**只在真的开了液化参数时**才跑检测 —— 没人碰美型滑块时
-                            // 没必要多付一次推理。取最大的一张脸（`facesFor` 已按面积降序）。
-                            val beautyOn = beautyActive(renderRetouch.beauty)
+                            // 液化锚点（P1p-2c）+ 关键点（批次 F）：**只在真的开了相关参数时**
+                            // 才跑检测/关键点推理 —— 没人碰美型/眼部滑块时不付推理。
+                            // 预览帧与检测帧同向，关键点归一化坐标直接可用。
+                            val beautyOn = beautyActive(renderRetouch)
                             val faces = if (beautyOn) MlFaceProvider.facesFor(context, src.bitmap, mlKey) else null
                             val faceAnchor = faces?.firstOrNull()?.let {
                                 RetouchLayer.FaceAnchor.fromDetection(it, src.bitmap.width, src.bitmap.height, w, h)
                             }
+                            val landmarks = if (renderRetouch.needsLandmarks && !faces.isNullOrEmpty()) {
+                                MlLandmarkProvider.landmarksFor(context, src.bitmap, mlKey, faces)
+                            } else {
+                                null
+                            }
                             liquifyNoteOut = when {
                                 !beautyOn -> ""
-                                faces == null -> "液化锚点：蒙版质心（人脸检测不可用）"
-                                faceAnchor == null -> "液化锚点：蒙版质心（未检测到人脸）"
+                                faces == null -> "液化锚点：蒙版质心（人脸检测不可用）" +
+                                    if (renderRetouch.needsLandmarks) "；眼部/牙齿/修形未生效" else ""
+                                faceAnchor == null -> "液化锚点：蒙版质心（未检测到人脸）" +
+                                    if (renderRetouch.needsLandmarks) "；眼部/牙齿/修形未生效" else ""
+                                renderRetouch.needsLandmarks && landmarks == null ->
+                                    "关键点不可用：眼部/牙齿/修形未生效（液化锚点：人脸检测 · ${faces.size} 张脸）"
+                                renderRetouch.needsLandmarks && landmarks.isNullOrEmpty() ->
+                                    "未检出关键点：眼部/牙齿/修形未生效（液化锚点：人脸检测 · ${faces.size} 张脸）"
+                                renderRetouch.needsLandmarks ->
+                                    "关键点：${landmarks!!.size} 张脸（${MlLandmarkProvider.accelerator ?: "?"}）· 眼部/牙齿/修形逐脸生效"
                                 else -> "液化锚点：人脸检测（${MlFaceProvider.accelerator ?: "?"}）· ${faces.size} 张脸"
+                            }
+                            // 批次 H 降级标注：身体修形/轻妆缺前置时明说，不静默
+                            if (renderRetouch.needsPersonMask && personMask == null) {
+                                liquifyNoteOut += "；瘦腰/瘦臂/拉腿未生效（人物蒙版不可用）"
+                            }
+                            if (renderRetouch.beauty.hasLightMakeup &&
+                                landmarks.isNullOrEmpty()
+                            ) {
+                                liquifyNoteOut += "；唇色/腮红未生效（未检出关键点）"
                             }
                             if (linear != null) {
                                 // 协作取消：`renderJob` 失效（换图 / 退出编辑器）时，这里会在下一带边界退出。
@@ -584,7 +617,9 @@ private fun AppRoot(settings: AppSettings) {
                                 // 这里**不能**再调 RetouchLayer.apply，否则 RAW 预览会重复叠加（与导出不一致）。
                                 EditEngine.renderIntoLinear(
                                     bmp, linear, p, renderRetouch, mask,
-                                    faceAnchor = faceAnchor, layers = layerStack
+                                    faceAnchor = faceAnchor,
+                                    landmarks = landmarks.orEmpty(),
+                                    personMask = personMask, layers = layerStack
                                 ) { !renderJob.isActive }
                             } else {
                                 // ⚠️ 人像精修已经**收进** renderIntoSrgb：阶段顺序必须是
@@ -594,7 +629,9 @@ private fun AppRoot(settings: AppSettings) {
                                 // 返回值必须接住：尺寸不匹配 = 这一帧不是成品。
                                 EditEngine.renderIntoSrgb(
                                     bmp, src.bitmap, p, renderRetouch, mask,
-                                    faceAnchor = faceAnchor, layers = layerStack
+                                    faceAnchor = faceAnchor,
+                                    landmarks = landmarks.orEmpty(),
+                                    personMask = personMask, layers = layerStack
                                 )
                             }
                         }
@@ -771,6 +808,7 @@ private fun AppRoot(settings: AppSettings) {
                 withContext(Dispatchers.Default) {
                     MlMaskProvider.invalidate()
                     MlFaceProvider.invalidate()
+                    MlLandmarkProvider.invalidate()
                 }
                 loading = false
                 imported = dec
@@ -900,6 +938,7 @@ private fun AppRoot(settings: AppSettings) {
                         scope.launch(Dispatchers.Default) {
                             MlMaskProvider.invalidate()
                             MlFaceProvider.invalidate()
+                            MlLandmarkProvider.invalidate()
                         }
                         // ⚠️ 刻意**不**回收 `src.bitmap`（导入代理图）。它与上面两张的关键区别是
                         // **读者不唯一**：预览渲染、预设缩略图、导出、ML 推理都要读它。
@@ -1359,6 +1398,10 @@ private fun AppRoot(settings: AppSettings) {
                     inpaintRadius = inpaintRadius,
                     inpaintCount = inpaintStrokes.size,
                     autoMaskEnabled = settings.autoMask,
+                    wbAmbience = settings.wbAmbience,
+                    onWbAmbienceChange = { settings.wbAmbience = it },
+                    presetAdaptive = settings.presetAdaptive,
+                    onPresetAdaptiveChange = { settings.presetAdaptive = it },
                     // 两条**独立通道**在这里合并成一句（v0.9.x）：
                     // `autoMaskNote` = 渲染协程每批写的「自动蒙版是否生效」；
                     // `emptyScopeNote` = 对象探测一次性写的「灰色作用域」说明。
@@ -1676,10 +1719,23 @@ private fun AppRoot(settings: AppSettings) {
                                         // `resampleTo(ew, eh)` 只换一个分母（零大分配），
                                         // 而每层只多一个 `PixelProgram`（几 KB 的 LUT）——
                                         // 换来的是暗角几何等依赖画面尺寸的量在导出尺寸下同样正确。
-                                        val objMasks = if (layerList.isEmpty()) {
+                                        val objMasks = if (layerList.isEmpty() &&
+                                            !renderRetouch.needsPersonMask
+                                        ) {
                                             null
                                         } else {
                                             MlMaskProvider.objectMasksFor(context, img.bitmap, mlKey)
+                                        }
+                                        // 批次 H 人物蒙版：同图层蒙版的旋转装饰口径
+                                        val personMask = if (renderRetouch.needsPersonMask) {
+                                            val m = objMasks?.maskFor(ObjectScope.Person)
+                                            if (m != null && rotationQuarterTurns != 0) {
+                                                RotatedMask(m, rotationQuarterTurns, cwU, chU)
+                                            } else {
+                                                m
+                                            }
+                                        } else {
+                                            null
                                         }
                                         // Q5：图层蒙版在旋转后（预览）空间 —— RotatedMask 装饰器映射
                                         // 到未旋转渲染空间（网格为正方形，纯下标重排）。
@@ -1693,7 +1749,7 @@ private fun AppRoot(settings: AppSettings) {
                                         }, cwU, chU)
                                         // 液化锚点（P1p-2c）：预览阶段若已跑过检测，这里直接命中 MlFaceProvider 缓存
                                         // （同一 mlKey）⇒ 零成本；锚点按**导出分辨率**重新换算（与预览尺寸不同）。
-                                        val faceAnchor = if (beautyActive(renderRetouch.beauty)) {
+                                        val faceAnchor = if (beautyActive(renderRetouch)) {
                                             MlFaceProvider.facesFor(context, img.bitmap, mlKey)?.firstOrNull()?.let {
                                                 // Q5：检测在旋转后（预览）空间 —— 锚点逆映射到未旋转渲染空间
                                                 val a = RetouchLayer.FaceAnchor.fromDetection(
@@ -1712,6 +1768,38 @@ private fun AppRoot(settings: AppSettings) {
                                                 }
                                             }
                                         } else null
+                                        // 批次 F 关键点：检测在旋转后（预览）帧、渲染在未旋转+裁剪帧，
+                                        // 归一化坐标先逆旋转、再按裁剪窗口映射（LandmarkFrame）。
+                                        // 拿不到（模型不可用/无脸）传空表：眼部/牙齿/修形整段跳过，
+                                        // 预览侧已有降级文案，导出不静默假装生效。
+                                        val exportLandmarks: List<FaceLandmarks> =
+                                            if (renderRetouch.needsLandmarks) {
+                                                val detFaces = MlFaceProvider.facesFor(
+                                                    context, img.bitmap, mlKey
+                                                )
+                                                val rawLandmarks = if (!detFaces.isNullOrEmpty()) {
+                                                    MlLandmarkProvider.landmarksFor(
+                                                        context, img.bitmap, mlKey, detFaces
+                                                    )
+                                                } else {
+                                                    null
+                                                }
+                                                val win = if (useCrop != null) {
+                                                    EditCrop.renderWindow(useCrop, ewU, ehU)
+                                                } else {
+                                                    intArrayOf(0, 0, ewU, ehU)
+                                                }
+                                                rawLandmarks.orEmpty().map { face ->
+                                                    LandmarkFrame.cropped(
+                                                        LandmarkFrame.rotatedToUnrotated(
+                                                            face, rotationQuarterTurns
+                                                        ),
+                                                        win[0], win[1], win[2], win[3], ewU, ehU
+                                                    )
+                                                }
+                                            } else {
+                                                emptyList()
+                                            }
                                         // A1 取证：耗峰前一刻（画笔栅格已建，液化条带与包围盒尚未分配）
                                         DebugLog.i(DebugLog.TAG_EDIT, "raw export pre-render", memorySnapshot(context))
                                         val fullRendered = EditEngine.renderLinearFile(
@@ -1721,6 +1809,8 @@ private fun AppRoot(settings: AppSettings) {
                                             retouch = renderRetouch,
                                             mask = mask,
                                             faceAnchor = faceAnchor,
+                                            landmarks = exportLandmarks,
+                                            personMask = personMask,
                                             layers = layerStack,
                                             crop = useCrop
                                         ) { p ->
@@ -1814,7 +1904,9 @@ private fun AppRoot(settings: AppSettings) {
                                                 )
                                                 // v0.9.x：回执尺寸 = 实际导出位图尺寸（已含旋转与裁剪）
                                                 exportedSize = fw to fh
-                                                val fobjMasks = if (layerList.isEmpty()) {
+                                                val fobjMasks = if (layerList.isEmpty() &&
+                                                    !rt.needsPersonMask
+                                                ) {
                                                     null
                                                 } else {
                                                     MlMaskProvider.objectMasksFor(context, img.bitmap, mlKey)
@@ -1828,13 +1920,61 @@ private fun AppRoot(settings: AppSettings) {
                                                 val fmask = buildSkinMask(fw, fh, strokes, radius, fmlMask)
                                                 val fretouch = buildRenderRetouch(rt, fw, fh, inpStrokes, inpRadius)
                                                 // 液化锚点（P1p-2c）：同上，按导出分辨率换算
-                                                val fAnchor = if (beautyActive(fretouch.beauty)) {
+                                                val fAnchor = if (beautyActive(fretouch)) {
                                                     MlFaceProvider.facesFor(context, img.bitmap, mlKey)?.firstOrNull()?.let {
                                                         RetouchLayer.FaceAnchor.fromDetection(
                                                             it, img.bitmap.width, img.bitmap.height, fw, fh
                                                         )
                                                     }
                                                 } else null
+                                                // 批次 F 关键点：检测帧 = 未裁剪旋转帧，
+                                                // 渲染帧 = 裁剪后旋转帧（fw×fh）⇒ 只做裁剪窗口映射。
+                                                // win/rot 在上方裁剪分支内算过但作用域已出，
+                                                // 这里按同一口径重算窗口（纯几何，零分配级）。
+                                                val fLandmarks: List<FaceLandmarks> =
+                                                    if (fretouch.needsLandmarks) {
+                                                        val detFaces = MlFaceProvider.facesFor(
+                                                            context, img.bitmap, mlKey
+                                                        )
+                                                        val rawLandmarks =
+                                                            if (!detFaces.isNullOrEmpty()) {
+                                                                MlLandmarkProvider.landmarksFor(
+                                                                    context, img.bitmap, mlKey, detFaces
+                                                                )
+                                                            } else {
+                                                                null
+                                                            }
+                                                        val useCropF = cropRect?.takeIf { !it.isFullFrame }
+                                                        val rectRotF = useCropF?.let {
+                                                            EditCrop.rectToRotated(
+                                                                it, rotationQuarterTurns,
+                                                                img.width, img.height
+                                                            )
+                                                        }
+                                                        // 未裁剪旋转帧尺寸：q 奇数宽高互换
+                                                        val rotW = if (rotationQuarterTurns % 2 != 0) {
+                                                            img.height
+                                                        } else {
+                                                            img.width
+                                                        }
+                                                        val rotH = if (rotationQuarterTurns % 2 != 0) {
+                                                            img.width
+                                                        } else {
+                                                            img.height
+                                                        }
+                                                        val winF = rectRotF?.let {
+                                                            EditCrop.renderWindow(it, rotW, rotH)
+                                                        } ?: intArrayOf(0, 0, rotW, rotH)
+                                                        rawLandmarks.orEmpty().map { face ->
+                                                            LandmarkFrame.cropped(
+                                                                face,
+                                                                winF[0], winF[1], winF[2], winF[3],
+                                                                rotW, rotH
+                                                            )
+                                                        }
+                                                    } else {
+                                                        emptyList()
+                                                    }
                                                 // A1 取证：整幅 retouch 前一刻（目标 Bitmap + 画笔栅格都在堆上，
                                                 // 紧接着 beautyPhase 还会再开两份整幅级缓冲 ⇒ 这里是最可能的爆点）
                                                 DebugLog.i(DebugLog.TAG_EDIT, "srgb export pre-retouch", memorySnapshot(context))
@@ -1843,7 +1983,14 @@ private fun AppRoot(settings: AppSettings) {
                                                 val okFull = EditEngine.renderIntoSrgb(
                                                     fullTarget, fullBase.bitmap, tonalParams,
                                                     fretouch, fmask,
-                                                    faceAnchor = fAnchor, layers = flayerStack,
+                                                    faceAnchor = fAnchor,
+                                                    landmarks = fLandmarks,
+                                                    personMask = if (fretouch.needsPersonMask) {
+                                                        fobjMasks?.maskFor(ObjectScope.Person)
+                                                    } else {
+                                                        null
+                                                    },
+                                                    layers = flayerStack,
                                                     // P1-3 A3：sRGB 导出同样可取消（逐带检查）。
                                                     // 以前只有 RAW 路径能取消，JPEG/HEIF 的全分辨率渲染
                                                     // 是「点了取消也要跑完再压缩」的不可打断操作。
@@ -1935,37 +2082,6 @@ private fun AppRoot(settings: AppSettings) {
                                 DebugLog.TAG_EDIT, "export",
                                 mapOf("ok" to (exportedUri != null), "tier" to label) + memorySnapshot(context)
                             )
-                        }
-                    },
-                    onAutoEnhance = { h ->
-                        if (h != null) {
-                            // 代次护栏（审计 B-7，§18.4 纪律 4 的同口径应用）：
-                            // `suggest` 是异步纯计算 —— 若用户在它算完前退出编辑器（或退出后又
-                            // 导入新图），晚到的写回会把「已自动增强」漏进首页 message、把旧会话的
-                            // 快照推进 history。发起时记下代次，写回前验一次；换图/退出都会推进它。
-                            val epochAtStart = imageEpoch.get()
-                            scope.launch {
-                                val suggestion = withContext(Dispatchers.Default) { AutoEnhance.suggest(h) }
-                                if (imageEpoch.get() != epochAtStart) return@launch
-                                activePresetId = "none"
-                                // v0.9.x：**叠加而不是替换**。旧版 `params = suggestion` 整体覆盖，
-                                // 会把用户已有的 HSL / 曲线 / LUT / 细节 / 暗角 / 颗粒全部清回中性
-                                // ——「一键增强」变成了「一键清空我的调色」。
-                                // `AutoEnhance.suggest` 真正建议的只有三项（见它的 KDoc 与实现）：
-                                // 曝光 / 对比度 / 色温；其余字段一律**保留用户原值**。
-                                // ⚠️ `params` 在主线程读（此处是 scope.launch 的主线程体）。
-                                val merged = params.copy(
-                                    exposureEv = suggestion.exposureEv,
-                                    contrast = suggestion.contrast,
-                                    temperature = suggestion.temperature
-                                )
-                                params = merged
-                                history.push(EditSnapshot(merged, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++
-                                clearExportSuccess()
-                                status = EditorStatus(StatusKind.Info, "已自动增强（叠加在现有调整之上）")
-                                DebugLog.i(DebugLog.TAG_EDIT, "auto enhance", mapOf(
-                                    "ev" to suggestion.exposureEv, "c" to suggestion.contrast))
-                            }
                         }
                     },
                     onExportFormatChange = {
@@ -2260,10 +2376,12 @@ private fun fitLongEdge(srcW: Int, srcH: Int, longEdge: Int): Pair<Int, Int> {
  * 白花一次推理（Pixel 6 基准 GPU ≈71ms / CPU ≈218ms，大图更久）。
  */
 /**
- * 是否要跑人脸检测（液化锚点）。
+ * 是否要跑人脸检测（液化锚点 + 批次 F 关键点）。
  *
- * ⚠️ 必须与 [Beauty.apply] / `RetouchLayer` 的判据**逐字一致**（现在都走
- * [BeautyParams.hasWiredLiquify]）—— 否则会出现「白跑一次几十毫秒~数秒的检测」，
- * 或者更糟：「液化生效但没喂锚点」而退回蒙版质心。
+ * ⚠️ 必须与 `RetouchLayer` 的判据**逐字一致**（蒙版液化走
+ * [BeautyParams.hasWiredLiquify]、关键点项走 [RetouchState.needsLandmarks]）
+ * —— 否则会出现「白跑一次几十毫秒~数秒的检测」，或者更糟：
+ * 「液化/眼部生效但没喂锚点/关键点」而静默降级。
  */
-private fun beautyActive(b: BeautyParams): Boolean = b.hasWiredLiquify
+private fun beautyActive(rt: RetouchState): Boolean =
+    rt.beauty.hasWiredLiquify || rt.needsLandmarks

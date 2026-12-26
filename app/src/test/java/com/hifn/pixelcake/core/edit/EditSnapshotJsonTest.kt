@@ -1,6 +1,7 @@
 package com.hifn.pixelcake.core.edit
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,5 +81,62 @@ class EditSnapshotJsonTest {
         val back = EditSnapshotJson.decode(EditSnapshotJson.encode(doc))!!
         assertEquals(listOf(ObjectScope.FaceSkin, ObjectScope.Background), back.layers.map { it.scope })
         assertEquals(0.8f, back.layers[0].strength, 1e-6f)
+    }
+
+    @Test
+    fun decode_oldJsonWithoutBatchEFields_usesDefaults() {
+        // 批次 E 之前的存档：retouch 里没有 skinBrighten/autoBlemish/
+        // personAttribute/blemishExclusions，读入必须回落默认值而不是失败
+        val old = "{\"version\":1,\"params\":{},\"retouch\":{},\"layers\":[]}"
+        val back = EditSnapshotJson.decode(old)
+        assertNotEquals(null, back)
+        assertEquals(0f, back!!.retouch.skinBrighten, 0f)
+        assertEquals(0f, back.retouch.autoBlemish, 0f)
+        assertEquals(PersonAttribute.Auto, back.retouch.personAttribute)
+        assertTrue(back.retouch.blemishExclusions.isEmpty())
+    }
+
+    @Test
+    fun decode_oldJsonWithoutBatchFFields_usesDefaults() {
+        // 批次 F 之前的存档：beauty 里没有 eyeSparkle/jawlineSlim，
+        // 读入回落 0；旧占位字段（underEyeBrighten 等）本就带默认值
+        val old = "{\"version\":1,\"params\":{},\"retouch\":{\"beauty\":{}},\"layers\":[]}"
+        val back = EditSnapshotJson.decode(old)
+        assertNotEquals(null, back)
+        assertEquals(0f, back!!.retouch.beauty.eyeSparkle, 0f)
+        assertEquals(0f, back.retouch.beauty.jawlineSlim, 0f)
+        assertEquals(0f, back.retouch.beauty.underEyeBrighten, 0f)
+        assertFalse(back.retouch.needsLandmarks)
+    }
+
+    @Test
+    fun roundtrip_batchFFieldsSurvive() {
+        val withF = doc.copy(
+            retouch = doc.retouch.copy(
+                beauty = doc.retouch.beauty.copy(
+                    underEyeBrighten = 0.4f,
+                    eyeSparkle = 0.3f,
+                    teethWhiten = 0.35f,
+                    noseSlim = 0.25f,
+                    cheekboneEnhance = 0.2f,
+                    jawlineSlim = 0.15f
+                )
+            )
+        )
+        assertEquals(withF, EditSnapshotJson.decode(EditSnapshotJson.encode(withF)))
+        assertTrue(withF.retouch.needsLandmarks)
+    }
+
+    @Test
+    fun roundtrip_batchEFieldsSurvive() {
+        val withE = doc.copy(
+            retouch = doc.retouch.copy(
+                skinBrighten = 0.3f,
+                autoBlemish = 0.45f,
+                personAttribute = PersonAttribute.Elder,
+                blemishExclusions = listOf(NormalizedStroke(0.5f, 0.4f, 0.02f))
+            )
+        )
+        assertEquals(withE, EditSnapshotJson.decode(EditSnapshotJson.encode(withE)))
     }
 }

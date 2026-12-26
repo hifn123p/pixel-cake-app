@@ -22,10 +22,14 @@ import com.hifn.pixelcake.camera.gateway.SimCameraGateway
 import com.hifn.pixelcake.camera.SonyRemote
 import com.hifn.pixelcake.core.camera.PhotoSelection
 import com.hifn.pixelcake.core.camera.TetherProcessor
+import com.hifn.pixelcake.core.edit.AutoParams
+import com.hifn.pixelcake.core.edit.AutoPipelineOptions
+import com.hifn.pixelcake.core.edit.GroupBaseline
 import com.hifn.pixelcake.core.edit.preset.CustomPresets
 import com.hifn.pixelcake.core.edit.preset.Preset
 import com.hifn.pixelcake.core.edit.preset.Presets
 import com.hifn.pixelcake.core.ml.MlFaceProvider
+import com.hifn.pixelcake.core.ml.MlLandmarkProvider
 import com.hifn.pixelcake.core.ml.MlMaskProvider
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.ui.settings.AppSettings
@@ -223,6 +227,77 @@ class CameraController(
 
     fun currentPreset(): Preset =
         allPresets.firstOrNull { it.id == presetId } ?: Presets.byId("none") ?: Presets.ALL.first()
+
+    // —— 批次 G 组级一致性：锚存会话状态（GroupBaseline 与编辑器共用），
+    //    换预设/断开/换机身重置自动锚；显式基准保留到用户清除。——
+    var anchorLabel by mutableStateOf(GroupBaseline.holder.describe())
+        private set
+    var baselineSyncOn by mutableStateOf(GroupBaseline.holder.syncEnabled)
+        private set
+
+    private fun refreshAnchorLabel() {
+        anchorLabel = GroupBaseline.holder.describe()
+        baselineSyncOn = GroupBaseline.holder.syncEnabled
+    }
+
+    /** 自动流水线选项（白平衡模式/自适应/组锚），每次出片现读设置。 */
+    private fun pipelineOptions(): AutoPipelineOptions = AutoPipelineOptions(
+        wbMode = if (settings.wbAmbience) {
+            AutoParams.WhiteBalanceMode.Ambience
+        } else {
+            AutoParams.WhiteBalanceMode.Standard
+        },
+        adaptivePreset = settings.presetAdaptive,
+        group = GroupBaseline.holder
+    )
+
+    /** 换出片预设 = 换组：自动锚重置（旧锚的肤色目标属于上一套调法）。 */
+    fun setPreset(id: String) {
+        if (id != presetId) {
+            presetId = id
+            GroupBaseline.holder.resetAnchor()
+            refreshAnchorLabel()
+            DebugLog.i(
+                DebugLog.TAG_CAMERA, "group anchor reset (preset change)",
+                mapOf("presetId" to id)
+            )
+        }
+    }
+
+    /** 把选中的第一张设为基准张：它被处理时成为组锚，之前的照片不回溯。 */
+    fun designateBaselineFromSelected() {
+        val photo = selectedPhotos.firstOrNull() ?: run {
+            notice = "先选中一张照片再设为基准"
+            return
+        }
+        GroupBaseline.holder.designateAnchorHandle(photo.handle, photo.filename)
+        refreshAnchorLabel()
+        appendDiag("已设基准张：${photo.filename}（处理到它时成为组锚，之前的照片不回溯对齐）")
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "baseline designated",
+            mapOf("handle" to photo.handle, "file" to photo.filename)
+        )
+    }
+
+    /** 同步到同组开关：开 = 后续出片以基准参数为基底并向基准肤色对齐。 */
+    fun setBaselineSync(on: Boolean) {
+        if (on && GroupBaseline.holder.baselineParams == null) {
+            notice = "还没有基准：在编辑器「AI精修」页设为基准，或先选基准张"
+            return
+        }
+        GroupBaseline.holder.syncEnabled = on
+        refreshAnchorLabel()
+        DebugLog.i(
+            DebugLog.TAG_CAMERA, "baseline sync toggled",
+            mapOf("on" to on, "anchor" to anchorLabel)
+        )
+    }
+
+    fun clearBaseline() {
+        GroupBaseline.holder.clearAll()
+        refreshAnchorLabel()
+        appendDiag("已清除基准与组锚（下一张精修重新成锚）")
+    }
 
     fun consumeNotice() {
         notice = null
@@ -472,8 +547,12 @@ class CameraController(
         thumbFailed.clear()
         MlFaceProvider.invalidate()
         MlMaskProvider.invalidate()
+        MlLandmarkProvider.invalidate()
         tetherProcessor = null
         tetherOwner = null
+        // 批次 G：换机身/新会话 = 新组，自动锚重置
+        GroupBaseline.holder.resetAnchor()
+        refreshAnchorLabel()
         capturedSeen = false
         shotPending = false
         liveWanted = true
@@ -540,6 +619,9 @@ class CameraController(
         sessionDevice = null
         liveFrame = null
         liveStatus = LiveStatus.Paused
+        // 批次 G：断开 = 组结束，自动锚重置（显式基准保留）
+        GroupBaseline.holder.resetAnchor()
+        refreshAnchorLabel()
         scope.launch {
             val startedMs = System.currentTimeMillis()
             try {
@@ -1218,9 +1300,11 @@ class CameraController(
                 preset = preset,
                 longEdge = longEdge,
                 autoRetouch = settings.cameraAutoRetouch,
+                options = pipelineOptions(),
                 onProgress = {},
                 isCancelled = { false }
             )
+            refreshAnchorLabel()
             val item = summary.items.firstOrNull()
             if (item != null && item.ok) {
                 processor.markDone(photo.handle)
@@ -1398,6 +1482,7 @@ class CameraController(
                         preset = currentPreset(),
                         longEdge = longEdge,
                         autoRetouch = settings.cameraAutoRetouch,
+                        options = pipelineOptions(),
                         // 进度从后台线程回调：转回主线程再写快照
                         onProgress = { p -> scope.launch { progressText = p.text() } },
                         isCancelled = { batchCancel.get() }
@@ -1409,6 +1494,7 @@ class CameraController(
                     val handle = if (item.handle != 0) item.handle else byName[item.filename]?.handle
                     if (item.ok && handle != null) exportedHandles = exportedHandles + handle
                 }
+                refreshAnchorLabel()
                 // 每张的精修状态（已精修/仅调色+原因）进诊断行，不静默降级
                 summary.summaryLines().forEach { appendDiag(it) }
                 notice = if (summary.cancelled) {

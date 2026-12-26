@@ -1,7 +1,9 @@
 package com.hifn.pixelcake.core.camera
 
+import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.ColorTransferParams
 import com.hifn.pixelcake.core.edit.NeutralGrayParams
+import com.hifn.pixelcake.core.edit.PersonAttribute
 import com.hifn.pixelcake.core.edit.RetouchState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,5 +151,141 @@ class AutoRetouchPolicyTest {
         assertFalse(state.beauty.hasWiredLiquify)
         assertTrue(state.inpaint.isEmpty())
         assertEquals(plan.smoothing, state.neutralGray.strength, 0f)
+    }
+
+    // ——— 批次 E：美白/祛痘保守接入 + 人物属性分档 ———
+
+    @Test
+    fun brightenAndBlemishDefaultConservativelyAndCap() {
+        val plan = AutoRetouchPolicy.plan(inputs())
+        assertEquals(AutoRetouchPolicy.DEFAULT_BRIGHTEN, plan.brighten, 1e-6f)
+        assertEquals(AutoRetouchPolicy.DEFAULT_BLEMISH, plan.blemish, 1e-6f)
+
+        val aggressive = preset().copy(skinBrighten = 0.9f, autoBlemish = 0.9f)
+        val capped = AutoRetouchPolicy.plan(inputs(presetRetouch = aggressive))
+        assertEquals(AutoRetouchPolicy.MAX_BRIGHTEN, capped.brighten, 1e-6f)
+        assertEquals(AutoRetouchPolicy.MAX_BLEMISH, capped.blemish, 1e-6f)
+
+        // toRetouchState 携带新字段，排除区恒空（自动流水线无用户描迹）
+        val state = capped.toRetouchState(aggressive)
+        assertEquals(capped.brighten, state.skinBrighten, 0f)
+        assertEquals(capped.blemish, state.autoBlemish, 0f)
+        assertTrue(state.blemishExclusions.isEmpty())
+    }
+
+    @Test
+    fun personAttributeScalesAutoStrengths() {
+        val neutral = AutoRetouchPolicy.plan(inputs())
+        val child = AutoRetouchPolicy.plan(
+            inputs().copy(personAttribute = PersonAttribute.Child)
+        )
+        assertEquals(PersonAttribute.Child, child.personAttribute)
+        assertTrue(child.smoothing < neutral.smoothing)
+        assertTrue(child.brighten < neutral.brighten)
+        assertTrue(child.blemish < neutral.blemish)
+        assertTrue(child.reason.contains("儿童"))
+
+        // 多人再降一档（美白/祛痘同磨皮口径）
+        val multi = AutoRetouchPolicy.plan(inputs(faceCount = 3))
+        assertTrue(multi.brighten < neutral.brighten)
+        assertTrue(multi.blemish < neutral.blemish)
+    }
+
+    // ———— 批次 F：眼部/牙齿保守档 + 关键点降级矩阵 ————
+
+    @Test
+    fun landmarkDetailConservativeDefaults() {
+        val plan = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = true, landmarkCount = 1)
+        )
+        assertEquals(AutoRetouchPolicy.Status.REFINED, plan.status)
+        assertEquals(AutoRetouchPolicy.DEFAULT_UNDER_EYE, plan.underEye, 1e-6f)
+        assertEquals(AutoRetouchPolicy.DEFAULT_EYE_SPARKLE, plan.eyeSparkle, 1e-6f)
+        assertEquals(AutoRetouchPolicy.DEFAULT_TEETH, plan.teeth, 1e-6f)
+        assertEquals("", plan.landmarkNote)
+        val state = plan.toRetouchState(preset())
+        assertEquals(plan.underEye, state.beauty.underEyeBrighten, 1e-6f)
+        assertEquals(plan.teeth, state.beauty.teethWhiten, 1e-6f)
+        // 修形与蒙版液化自动恒关
+        assertEquals(0f, state.beauty.noseSlim, 0f)
+        assertEquals(0f, state.beauty.cheekboneEnhance, 0f)
+        assertEquals(0f, state.beauty.jawlineSlim, 0f)
+        assertEquals(0f, state.beauty.slimFace, 0f)
+    }
+
+    @Test
+    fun landmarkDetailPresetCappedAndMultiFaceNotReduced() {
+        val strong = preset().copy(
+            beauty = BeautyParams(
+                underEyeBrighten = 0.9f, eyeSparkle = 0.9f, teethWhiten = 0.9f,
+                noseSlim = 0.9f
+            )
+        )
+        val single = AutoRetouchPolicy.plan(
+            inputs(presetRetouch = strong).copy(landmarkAvailable = true, landmarkCount = 1)
+        )
+        assertEquals(AutoRetouchPolicy.MAX_UNDER_EYE, single.underEye, 1e-6f)
+        assertEquals(AutoRetouchPolicy.MAX_EYE_SPARKLE, single.eyeSparkle, 1e-6f)
+        assertEquals(AutoRetouchPolicy.MAX_TEETH, single.teeth, 1e-6f)
+        // 多人逐脸锚定，不降档（与合并蒙版磨皮不同）
+        val multi = AutoRetouchPolicy.plan(
+            inputs(faceCount = 3, presetRetouch = strong)
+                .copy(landmarkAvailable = true, landmarkCount = 3)
+        )
+        assertEquals(single.underEye, multi.underEye, 1e-6f)
+        assertEquals(single.teeth, multi.teeth, 1e-6f)
+        assertTrue(multi.smoothing < single.smoothing)
+    }
+
+    @Test
+    fun landmarkUnavailableZeroesDetailWithNote() {
+        // 模型不可用：眼部/牙齿归零 + 标注，其余精修照常
+        val unavailable = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = false, landmarkCount = 0)
+        )
+        assertEquals(AutoRetouchPolicy.Status.REFINED, unavailable.status)
+        assertTrue(unavailable.smoothing > 0f)
+        assertEquals(0f, unavailable.underEye, 0f)
+        assertEquals(0f, unavailable.eyeSparkle, 0f)
+        assertEquals(0f, unavailable.teeth, 0f)
+        assertTrue(unavailable.landmarkNote.contains("关键点不可用"))
+        // 模型可用但无脸通过门槛：标注不同
+        val noFace = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = true, landmarkCount = 0)
+        )
+        assertEquals(0f, noFace.underEye, 0f)
+        assertTrue(noFace.landmarkNote.contains("未检出关键点"))
+        // 旧调用点（不传关键点事实）默认降级标注，不静默
+        val legacy = AutoRetouchPolicy.plan(inputs())
+        assertEquals(0f, legacy.teeth, 0f)
+        assertTrue(legacy.landmarkNote.isNotEmpty())
+    }
+
+    @Test
+    fun landmarkDetailScalesWithPersonAttribute() {
+        val neutral = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = true, landmarkCount = 1)
+        )
+        val child = AutoRetouchPolicy.plan(
+            inputs().copy(
+                personAttribute = PersonAttribute.Child,
+                landmarkAvailable = true, landmarkCount = 1
+            )
+        )
+        assertTrue(child.underEye < neutral.underEye)
+        assertTrue(child.teeth < neutral.teeth)
+    }
+
+    @Test
+    fun toningOnlyZeroesBrightenAndBlemish() {
+        val plan = AutoRetouchPolicy.plan(inputs(faceCount = 0))
+        assertEquals(AutoRetouchPolicy.Status.TONING_ONLY, plan.status)
+        assertEquals(0f, plan.brighten, 0f)
+        assertEquals(0f, plan.blemish, 0f)
+        val state = plan.toRetouchState(preset())
+        assertEquals(0f, state.skinBrighten, 0f)
+        assertEquals(0f, state.autoBlemish, 0f)
+        assertEquals(0f, plan.underEye, 0f)
+        assertEquals(0f, state.beauty.teethWhiten, 0f)
     }
 }
