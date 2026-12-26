@@ -41,8 +41,10 @@ android {
         // 参数滑块与玻璃卡片重做；同步修剪直方图与人脸后处理的冗余逻辑。
         // v0.9.7：联机自动精修（AutoRetouchAnalyzer/Policy + TetherProcessor）+ 全量 UI 优化 ——
         // 滑杆从零点填充并加零点/四分刻度、首页暖石墨小卡、相机页沉浸式监看（取景撑满上部 + 三分线）。
-        versionCode = 35
-        versionName = "0.9.7"
+        // v0.9.8：自动修图口径订正（曝光线性光 / 置信取最高分 / 方向核对两道闸）+ 相机自动化补强
+        // （TetherProcessor v2 / 全卡轮询 / RAW+JPEG 配对 / EXIF 回写 / 挑片芯片）+ 详细调试日志开关。
+        versionCode = 36
+        versionName = "0.9.8"
 
         // 刻意**不声明** testInstrumentationRunner（审计 M8）：本项目没有 androidTest 源集、
         // 也没有 androidx.test 依赖，裸声明是死配置 —— 一旦有人加仪器测试会因缺依赖直接红；

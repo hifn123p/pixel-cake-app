@@ -38,6 +38,7 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 | §31.12 | 阶段0批次A：五项 P0 修复与真机诊断日志（2026-12-25，未真机验证） |
 | §31.13 | 批次B：自动 AI 修图流水线 MVP（2026-12-25 落地，已随 PR #1 合并、CI 编译通过；未真机验证） |
 | §31.14 | 批次C：自动修图口径 + 相机自动化补强（2026-12-26，已推 main，CI 全绿；未真机验证） |
+| §31.15 | 批次D / v0.9.8：详细调试日志 + 仓库清理与归档（2026-12-26；未真机验证） |
 
 > §N 用 `## §N` 全文搜索定位（目录不生成中文锚点，避免死链）。
 
@@ -198,7 +199,7 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
   给内容套容器半径 = 用装饰吃掉信息。
   ⚠️ **2026-10-25（UI 3.0）订正**：这一条原来写死了数值（chip 14dp / card 22dp / shell 40dp），
   而 UI 3.0 的圆角标尺是 **chip 12 / deck 20 / sheet 28 / pill 99**
-  （`docs/UI3.0.html`），代码已按新标尺改过 —— 所以这里**不再写死数值**，
+  （`UI3.0.html`，v0.9.8 起归档：`git show v0.9.7:docs/UI3.0.html`），代码已按新标尺改过 —— 所以这里**不再写死数值**，
   一律以 `ui/theme/Radius.kt` 的实际定义为准（`docs/UI3.1.html` 是设计参考；v0.9.7 UI 优化之后界面以代码为准）。
 - **顶栏 / 工具条高度绑 `Spacing.controlHeight`（当前 48dp）**，不要写死 `44.dp` / `56.dp`。
   ⚠️ UI 3.0 的编辑器 Rail 例外：它是**悬浮胶囊**，高度是规范标注的 58dp（`RAIL_HEIGHT`），
@@ -761,7 +762,7 @@ USB 真机链路（握手、取景、快门、基线、批量出片）仍未验�
 | 附带修复 | `MlFaceProvider` 的 `getPixels` 参数序错误：letterbox 偏移曾被传进源图 x/y（offset 是数组偏移），非方形图越界抛异常被吞成「检测不可用」——人脸检测此前在横/竖幅图上实际跑不通。本批两处 Provider 一并改正确写法 |
 | 可靠性（01 P1-2） | `releaseForRetry` 接线：系留拉取/导出失败交还句柄下轮重试（上限 3、坏对象记账不回退），解码/渲染确定性失败不重试；成功 `markDone` 清失败计数。只下载模式拉取失败同样交还 |
 | 互斥（01 P1-4） | 手动批量 / 系留自动出片 / 单张拉取共用 `outputMutex` 串行（等待方排队、界面明示）；临时文件带句柄+唯一后缀，同名不互踩；结果按句柄对齐已导出记账 |
-| 设置 | 新增「自动出片 AI 精修」开关（`cameraAutoRetouch`，默认开、保守），进 `reset()`（12 项）；新增键无需迁移 |
+| 设置 | 新增「自动出片 AI 精修」开关（`cameraAutoRetouch`，默认开、保守），进 `reset()`（v0.9.8 起 13 项，含详细调试日志）；新增键无需迁移 |
 | 状态可见 | 每张状态（已精修/仅调色+原因）进 `ItemResult.status`、批量摘要、系留诊断行与 lastShot |
 
 真机验收 grep（`CAMERA`/`ML` 标签）：
@@ -826,3 +827,40 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 ⚠️ 未验证边界：`aspectMatches` 的 90° 假设、双格式机身的两个事件到达顺序、挑片芯片对走查脚本的影响
 （新芯片把缩略图栏往下推约 48dp，走查未重跑）均待确认；真机 USB 链路、模型检出率仍待验收。
 间隔拍摄（intervalometer）未做：遥控快门路径尚未在真机上验证，不叠加未经验证的自动连拍。
+
+### 31.15 批次D / v0.9.8：详细调试日志 + 仓库清理与归档（2026-12-26，未真机验证）
+
+用户准备真机测试，要求「日志输出调试内容可以增加一些」，同时「清理干净文件、归档历史、发布 0.9.8」。
+
+**详细调试日志**（`DebugLog.v`，设置页「详细调试日志」开关，默认开；关掉后只剩常规 INFO/WARN/ERROR）
+
+| 位置 | 新增的详细行（DEBUG 级） |
+|---|---|
+| `CameraController.runStatusLoop` | `sony state tick`：每约 4 秒（10 次轮询）一行完整状态快照 —— 电量 / 曝光 / D221 / 对焦 / 对象计数 / 记录条数 |
+| `CameraController.runTetherLoop` | `tether round`：每轮（事件或 2.5s 节拍）一行 —— 触发源 / 卡上对象数 / 本轮新片数 / 已终结数 |
+| `CameraController.ensureThumb` | `thumb failed`：缩略图读不出（占位圈转不停）的句柄 |
+| `CameraSession` | `thumb unavailable` / `object info unavailable`：缩略图与对象信息读不到时的响应名与字节数 |
+| `PtpTransport.logTransaction` | 详细模式下每种操作前 3 条之后的常规事务也逐条 `ptp txn`（取景帧 `GetObject` 除外，仍只靠汇总）；失败 / 慢事务照常 WARN |
+| `AutoRetouchAnalyzer` | `auto retouch skin stats`：皮肤 sRGB 均值 / 编码亮度 / 线性亮度 / 覆盖率 / 是否可信 / 最终 EV 与温度修正；无统计时 `stats=unavailable` |
+| `MlFaceProvider` | `face boxes`：每张脸的框与分数（`x0,y0-x1,y1@score`） |
+| `MlMaskProvider` | `skin mask detail`：源图尺寸 / 网格边长 / 是否 letterbox |
+| `CameraBatch` | `batch render params`：每张成片进渲染时的实际参数（状态 / 原因 / 磨皮强度 / 半径 / 是否有蒙版 / 曝光 / 对比 / 温度 / 色调 / 鲜艳 / 饱和 / 追色参考与强度） |
+
+- 开关下发：`MainActivity` 在 `setContent` 里 `LaunchedEffect(settings.verboseLog) { DebugLog.setVerbose(...) }`；
+  `AppSettings.verboseLog` 默认 `true`，进 `reset()`（12 → 13 项，设置页恢复默认弹窗文案同步）。
+- 导出：`DebugLog.export` 有轮转后的上一份（`log_<session>.old.txt`）时改用 `ACTION_SEND_MULTIPLE`
+  一并分享（`ArrayList<Uri>` 走 API 33+ 的带类型 `putParcelableArrayListExtra` 重载）。
+
+**清理与归档**
+
+- `audit-art/`（2026-11-21 的走查证据，138 个文件 / 17MB，自 2026-12-13 起已被 `.gitignore` 屏蔽但仍在索引里）
+  `git rm --cached` 移出仓库，本地副本放 `docs/archive/audit-art-2026-11-21/`；历史提交里仍可 `git show 9623bb6:audit-art/<path>` 取回。
+- `docs/UI3.0.html`（被 UI3.1 取代的上一版设计稿）移入 `docs/archive/`，`git show v0.9.7:docs/UI3.0.html` 可取回；
+  README / DEV_PLAN / UI_DESIGN / ENGINEERING_NOTES §2.6 / UI3.1.html 页脚的引用同步改为「已归档 + 取回方式」。
+- `scripts/nuke_gradle_caches.ps1` 无任何引用（工作流里是内联命令）→ 删除。
+- 本地 `.workbuddy/_d.txt` / `_g.txt` / `tmp/` / `tools/__pycache__` 清理（不入库）。
+
+**真机测试注意**
+
+- 设置页「详细调试日志」默认开；日志 2MB 滚动，满后 `导出调试日志` 会同时分享当前与上一份。
+- 详细日志里的 `auto retouch skin stats` 与 `batch render params` 是核对「已精修/仅调色」与成片是否相符的第一手证据。

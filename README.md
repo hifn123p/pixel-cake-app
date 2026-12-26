@@ -9,7 +9,7 @@
 [![targetSdk](https://img.shields.io/badge/targetSdk-36-blue)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3%204285F4?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-v0.9.7-success)](https://github.com/hifn123p/pixel-cake-app/releases)
+[![Version](https://img.shields.io/badge/version-v0.9.8-success)](https://github.com/hifn123p/pixel-cake-app/releases)
 [![Build](https://img.shields.io/badge/Build-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
 [![License](https://img.shields.io/badge/License-TBD-lightgrey)](#许可)
 
@@ -44,7 +44,7 @@
 ## 📱 截图
 
 > 真机截图待补充。设计稿参见 [`docs/UI3.1.html`](docs/UI3.1.html)（布局与层级修订稿，设计参考；**v0.9.7 UI 优化之后界面以代码为准**，已知差异见其文首「v0.9.7 UI 优化修订」）；
-> UI 3.0「Aperture」原稿在 [`docs/UI3.0.html`](docs/UI3.0.html)（基准骨架与 token）。
+> UI 3.0「Aperture」原稿已归档（本地 `docs/archive/UI3.0.html`，`git show v0.9.7:docs/UI3.0.html` 可取回）；设计语言以 `UI3.1.html` 为准。
 
 | 调色台 | 编辑器 | 系留仪表盘 |
 |---|---|---|
@@ -177,6 +177,7 @@ com.hifn.pixelcake
 
 | 版本 | 内容 |
 |---|---|
+| `v0.9.8` | **真机测试版：自动修图口径订正 + 相机自动化补强 + 详细调试日志**：曝光修正改线性光口径、只救明显错的曝光；置信门槛取最高分；TetherProcessor v2（记账活过循环重启 / 瞬时失败重试 / RAW+JPEG 配对）；全存储卡轮询；方向核对两道闸（渲染前允许 90°、渲染后严格核对）；联机导出回写 EXIF；取景事务日志节流；胶片条「选星标 / 选未出片」；设置页「详细调试日志」开关（默认开，逐轮状态 / 皮肤统计 / 人脸框 / 渲染参数）；悬浮遥控快门恢复。真机 USB 链路仍待验证 |
 | `v0.9.7` | **联机自动修图 + 全量 UI 优化**：相机全屏取景页；阶段0五项P0止血（0x9205默认不写/基线失败不误报/能力门控/SessionAlreadyOpen恢复/签名闸门）；联机自动AI修图流水线MVP（保守强度、液化关闭、降级标注）；诊断日志预留；滑杆重做（零点起填充）、首页暖石墨、相机沉浸式取景（去快门键/电量HUD）、全局样式统一。真机USB链路仍待验证 |
 | `v0.9.6` | **UI 3.1 全量落地**：首页 / 编辑器 / 相机 / 设置逐屏按新版布局与层级修订稿重做；`ParamSlider` / `GlassCard` 重做，连机会话图库化补齐；`MainActivity` 导入/恢复/缩略图重推导链路整理；修剪直方图与人脸后处理冗余逻辑。新增 `docs/UI3.1.html` 设计稿；383 单测全过，两轮 CI 零红 |
 | `v0.9.5` | **对标正版 UI：连机会话图库化**：CameraPanel 照片列表加**状态徽章**（RAW / 已拉取 / 已导出）+ **星标挑选**（每行 ★ + 「全部 N / ★ N」筛选 chips）+ 会话切换清空标记；随后补 Radius 导入缺失 + sRGB 路径导出标记 |
@@ -186,8 +187,8 @@ com.hifn.pixelcake
 
 > 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
 > 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
-> **已发布版本**：`v0.9.7`（`versionCode = 35`，tag @ `ba9e2b4`），Release 页可下载签名 APK。真机 USB 相机链路仍待验证。
-> **main 现状（v0.9.7 之后，未发版）**：遥控快门以取景画面右下角的悬浮键补回（仅机身声明遥控能力时出现；v0.9.7 发版提交里曾整键去掉），电量 / 卡内张数仍在机身上看。
+> **已发布版本**：`v0.9.8`（`versionCode = 36`），Release 页可下载签名 APK。真机 USB 相机链路仍待验证。
+> **v0.9.8 起**：设置页新增「详细调试日志」（默认开）；调试日志导出会连同轮转后的上一份（`.old.txt`）一起分享。
 
 ---
 ## 📱 设备要求
@@ -241,7 +242,8 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 - 格式：`yyyy-MM-dd HH:mm:ss.SSS [LEVEL] TAG: msg {kv}`
 - TAG：`LIFECYCLE` `IMPORT` `DECODE` `EDIT` `ML` `CAMERA` `API` `ERROR`
 - 启动即 dump 设备能力 + 版本 + 分辨率选档结果；ML 段额外 dump「LiteRT 版本 / 实际选中的 accelerator / 模型 sha256 前 8 位」
-- 设置页可「导出调试日志」→ 系统分享
+- 设置页「详细调试日志」开关（v0.9.8，默认开）：开启时额外记录逐轮机身状态、每轮自动出片轮询、人脸框与分数、皮肤统计、每张渲染参数、PTP 事务明细（取景帧除外）
+- 设置页可「导出调试日志」→ 系统分享（有轮转后的上一份日志时一并附上）
 
 真机复现问题后把日志回传，即可定位。
 
@@ -257,14 +259,13 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 | [`docs/DEV_PLAN.md`](docs/DEV_PLAN.md) | **开发计划（唯一有效）**：项目介绍 / 功能矩阵 / 核心原理 / 技术路线 / 代码架构 / 设备要求 / 风险 / 文档索引 |
 | [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | **工程笔记（改代码前必读）**：仓库与协作约定、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）。**每一条都是被真机 bug 逼出来的** |
 | [`docs/UI3.1.html`](docs/UI3.1.html) | **UI 3.1 布局与层级修订稿（设计参考）**：逐屏重做后的布局 / 层级 / token（相机直连已是全屏取景页）；v0.9.7 UI 优化之后界面以代码为准，已知差异见其文首「v0.9.7 UI 优化修订」 |
-| [`docs/UI3.0.html`](docs/UI3.0.html) | **UI 3.0「Aperture」设计稿（基准骨架）**：14 屏 + 2 横屏 + 动效系统 + 性能字号审计 + token；被 UI3.1 逐屏修订，冲突时以 UI3.1 为准 |
 | [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) | UI 规范与编号锚点：设计语言五支柱 / Token / §8 设计决策点 / §10 已知偏离（编号被代码 KDoc 引用，数值真值见 `UI3.1.html`；v0.9.7 UI 优化之后以代码为准） |
 | [`docs/TONING_DESIGN.md`](docs/TONING_DESIGN.md) | 调色参数体系：参数全表、管线顺序、分批实施与落地记录（批次 1~4） |
 | [`docs/OBJECT_TONE_DESIGN.md`](docs/OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表、数据模型、单趟逐层 lerp、验收方式 |
 | [`docs/ONDEVICE_MODEL_PLAN.md`](docs/ONDEVICE_MODEL_PLAN.md) | **端侧模型规划**：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 |
 | [`docs/Github_CI.md`](docs/Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 |
 | [`docs/app_icon.svg`](docs/app_icon.svg) | App 图标资产（自适应三层：背景/前景/单色） |
-| `docs/archive/` | **本地历史存档（不入库）**：早期规划稿、UI2.0 备选稿、阶段设计存档（`PHASE_DESIGN_HISTORY.md`，KDoc 编号引用的溯源处）、两份外部审计报告。**被 `.gitignore` 屏蔽 ⇒ 克隆仓库看不到**；入库过的原件可 `git show v0.6.4:docs/<文件名>` 取回 |
+| `docs/archive/` | **本地历史存档（不入库）**：早期规划稿、UI2.0 备选稿、UI3.0 原稿、阶段设计存档（`PHASE_DESIGN_HISTORY.md`，KDoc 编号引用的溯源处）、两份外部审计报告、旧走查证据（`audit-art-2026-11-21/`）。**被 `.gitignore` 屏蔽 ⇒ 克隆仓库看不到**；入库过的原件可 `git show <tag>:docs/<文件名>` 取回（UI3.0 用 `v0.9.7`） |
 
 > 三层文档体系：`docs/*_DESIGN.md`（设计决策，入库）→ `docs/ENGINEERING_NOTES.md`（工程纪律）→ 代码 KDoc（实现细节）。
 > 本地工作记忆（`.workbuddy/memory/`）与 `docs/archive/` 不入库，需要长期留存的结论一律提炼进上面的入库文档。

@@ -28,11 +28,10 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度
 
-> **已发布**：`v0.9.7`（`versionCode 35`，tag @ `ba9e2b4`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> **已发布**：`v0.9.8`（`versionCode 36`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
-> **v0.9.7 内容**：相机直连全屏取景页、阶段0五项P0止血、联机自动AI修图流水线MVP、诊断日志、全量UI优化。
-> **main 现状（v0.9.7 之后，未发版）**：遥控快门以取景画面右下角的悬浮键补回（仅机身声明遥控能力时出现）。
+> **v0.9.8 内容**：自动修图口径订正（曝光线性光 / 置信取最高分 / 方向核对两道闸）+ 相机自动化补强（TetherProcessor v2 / 全卡轮询 / RAW+JPEG 配对 / EXIF 回写 / 事务日志节流 / 挑片芯片）+ 详细调试日志开关 + 悬浮遥控快门恢复。
 > **真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
@@ -389,18 +388,17 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | [`DEV_PLAN.md`](DEV_PLAN.md) | **本文**：唯一有效计划 | 想了解「要做什么、做到哪了」 |
 | [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) | **工程纪律**：仓库与协作约定（CI 是唯一编译器）、Compose 布局陷阱、渲染/并发纪律、构建与发版、相机直连（§31）；§7 起历史台账已归档 | **动代码之前必读** |
 | [`UI3.1.html`](UI3.1.html) | **UI 3.1 布局与层级修订稿（设计参考）**：逐屏重做后的布局 / 层级 / token（含相机全屏取景页）；v0.9.7 UI 优化之后以代码为准，已知差异见其文首「v0.9.7 UI 优化修订」 | **改 UI 前先看这份** |
-| [`UI3.0.html`](UI3.0.html) | **UI 3.0 规范（基准骨架）**：One-Surface 骨架、token 真值（`:root` 与 CSS）、Rail/Deck/顶栏规格、动效与字号红线、launcher 图标规范 | 改 token / 骨架前对照 |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | UI 规范与**编号锚点**：§1 竞品基线 / §2 设计语言五支柱 / §5 动效 / §6 无障碍 / §8 设计决策点 / §9 静态预览 / §10 已知偏离；§4.0.x 修正表的**编号**被代码 KDoc 引用（数值已由 UI3.1 接管） | 查一个被 KDoc 引用的规范条目时 |
 | [`TONING_DESIGN.md`](TONING_DESIGN.md) | 调色参数体系：参数全表 / 管线顺序 / 批次 1~4 落地记录 | 改 tonal 参数或管线顺序时 |
 | [`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md) | 对象作用域调色（批次 5）：作用域全表 / 数据模型 / 单趟逐层 lerp / 哪些参数不能进层 / 验收方式 | 改对象图层或蒙版作用域时 |
 | [`ONDEVICE_MODEL_PLAN.md`](ONDEVICE_MODEL_PLAN.md) | 端侧模型规划：P6/P7 候选模型表 + 体积延迟预算 + 接入架构 | 接入新端侧模型时 |
 | [`Github_CI.md`](Github_CI.md) | **CI 现状与判据**：两条工作流、发版闭环、推送前静态闸门、网络记录、遗留 | 想知道上一次 CI 红/绿与原因 |
 | `ENGINEERING_NOTES.md` §31 | 相机直连全屏取景页（v0.9.7）：分层、传输层加固、取景与遥控快门、验证边界；§31.12–31.13：阶段0 P0 修复与联机自动 AI 修图流水线 MVP | 改相机 / USB / PTP 代码之前 |
-| `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + 两份外部审计报告 + 旧 UI 审计报告 / 旧版文档快照 | 追历史决策或审计证据链时（取回命令见其 `README.md`） |
+| `docs/archive/` | **本地历史存档（不入库）**：`PLAN.md` 等最早规划 + `PHASE_DESIGN_HISTORY.md`（KDoc 编号 `F01~F24`/`R01~R10`/`D01~D10` 溯源处）+ `UI2.0.html` + `UI3.0.html`（v0.9.8 起归档，`git show v0.9.7:docs/UI3.0.html` 可取回）+ 两份外部审计报告 + 旧 UI 审计报告 / 旧版文档快照 + 旧走查证据 | 追历史决策或审计证据链时（取回命令见其 `README.md`） |
 
 ## 10. 当前版本与待验收
 
-- **已发布版本**：`v0.9.7`（`versionCode = 35`，tag @ `ba9e2b4`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **已发布版本**：`v0.9.8`（`versionCode = 36`）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。真机相机链路仍待验证。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
@@ -420,4 +418,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
   SessionAlreadyOpen 恢复 / 签名闸门）与批次B 联机自动修图的真机日志验收（按 `ENGINEERING_NOTES.md`
   §31.12–31.13 的 grep 清单）/ 全量 UI 优化（首页 / 滑杆 / 相机页 / 设置）与其后的悬浮遥控快门
   只做过 CI 编译验证，**未真机、未做视觉验收**；模拟器走查在 UI 改版后未重跑（脚本已适配，待首次重跑）。
+  **v0.9.8 新增（至今未闭环）**：自动修图口径（§31.14）与相机自动化补强（记账活过循环重启 / 全卡轮询 /
+  RAW+JPEG 配对 / 方向核对 / EXIF 回写 / 挑片芯片）的真机验收，按 `ENGINEERING_NOTES.md` §31.14 的 grep 清单；
+  设置页「详细调试日志」默认开，真机回传日志时保留。
 - **未启动**：P3（NAS Docker 化 Rust 引擎）；端侧模型 P6/P7（`ONDEVICE_MODEL_PLAN.md`）。
