@@ -140,6 +140,8 @@ fun ParamSlider(
 
     val thumbColor = if (dark) Color.White else MaterialTheme.colorScheme.onSurface
     val trackInactive = if (dark) SliderTrackDark else SliderTrackLight
+    // 禁用时未激活轨再压一档（token 的 0.18 → 0.12）。
+    val trackInactiveDim = trackInactive.copy(alpha = 0.12f)
     // 禁用填充：中性灰 alpha —— 还看得出「偏离零点多少」，但不再冒充可调的琥珀。
     val disabledFill = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
 
@@ -259,12 +261,12 @@ fun ParamSlider(
                 colors = SliderDefaults.colors(
                     thumbColor = thumbColor,
                     activeTrackColor = accent,
-                    inactiveTrackColor = trackInactive.copy(alpha = 0.18f),
+                    inactiveTrackColor = trackInactive,
                     disabledThumbColor = thumbColor.copy(alpha = 0.38f),
                     // 禁用态统一：填充走中性灰 alpha（消除「灰拇指 + 琥珀填充」），
                     // 与下面自绘 track 的取色保持同一口径。
                     disabledActiveTrackColor = disabledFill,
-                    disabledInactiveTrackColor = trackInactive.copy(alpha = 0.12f)
+                    disabledInactiveTrackColor = trackInactiveDim
                 ),
                 thumb = {
                     Box(
@@ -293,7 +295,7 @@ fun ParamSlider(
                     } else 0f
                     // 禁用态统一：填充中性灰 alpha，未激活轨再压一档。
                     val fillColor = if (enabled) accent else disabledFill
-                    val inactiveColor = trackInactive.copy(alpha = if (enabled) 0.18f else 0.12f)
+                    val inactiveColor = if (enabled) trackInactive else trackInactiveDim
                     val tickColor = thumbColor.copy(alpha = if (enabled) 0.22f else 0.14f)
                     val zeroTickColor = thumbColor.copy(alpha = if (enabled) 0.65f else 0.35f)
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -301,7 +303,7 @@ fun ParamSlider(
                             ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
                         } else 0f
                         // 轨道画在盒高 62% 处（标签行正下方），3dp + 圆帽；
-                        // 未激活轨 alpha 由 token 的 0.13 提到 0.18，细而不消失。
+                        // 未激活轨 alpha 0.18（见 SliderTrackDark / Light），细而不消失。
                         val y = size.height * 0.62f
                         val stroke = 3.dp.toPx()
                         drawLine(

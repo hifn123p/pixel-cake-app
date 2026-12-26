@@ -99,9 +99,10 @@ val SegmentShadowDark = Color(0x52000000) // α 0.32
 val SegmentEdgeLight = Color(0xE6FFFFFF) // α 0.90，浅色下顶部亮线改白
 val SegmentShadowLight = Color(0x1A000000) // α 0.10
 
-/** 滑块轨道。深色下压亮档：轨道要比面板**略亮**才看得出来，但又不能抢过拇指 */
-val SliderTrackDark = Color(0x21FFFFFF) // α 0.13（规范 .sl-track α .13，v0.7.2 从 0.11 对齐）
-val SliderTrackLight = Color(0x21000000) // α 0.13（规范 .sl-track α .13，v0.7.2 从 0.09 对齐）
+/** 滑块未激活轨。深色下压亮档：轨道要比面板**略亮**才看得出来，但又不能抢过拇指 */
+// α 0.18：v0.9.7 轨道收到 3dp 之后 0.13 几乎不可见（原 0x21），提一档保可见。
+val SliderTrackDark = Color(0x2EFFFFFF)
+val SliderTrackLight = Color(0x2E000000)
 
 /** 白色拇指的投影。拇指是纯白实心圆，没有它会在浅色轨道上「飘」起来 */
 val SliderThumbShadow = Color(0x70000000) // α 0.44
