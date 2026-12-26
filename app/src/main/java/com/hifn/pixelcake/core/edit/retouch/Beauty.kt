@@ -2,6 +2,7 @@ package com.hifn.pixelcake.core.edit.retouch
 
 import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.RetouchMask
+import kotlin.math.exp
 
 /**
  * 美型液化（P1b-4 / Phase 3）。
@@ -32,6 +33,21 @@ import com.hifn.pixelcake.core.edit.RetouchMask
 object Beauty {
 
     /**
+     * 逐脸锚点（批次 F，渲染像素绝对坐标）：关键点给出的单脸几何。
+     * [faceWidthPx] 是影响半径的尺度 —— 像素归属哪张脸按「到脸心的距离/脸宽」判，
+     * 大脸小脸同图时各自的影响圈按自身尺度缩放，不互相吞。
+     */
+    data class FaceAnchorPx(
+        val faceX: Float,
+        val faceY: Float,
+        val eyeLeftX: Float,
+        val eyeLeftY: Float,
+        val eyeRightX: Float,
+        val eyeRightY: Float,
+        val faceWidthPx: Float
+    )
+
+    /**
      * 蒙版质心（绝对坐标）；蒙版为空（无 `mv > 0` 像素）返回 `null`。
      * 整幅单次扫描，与 [apply] 内部口径一致。按条带调用时用它算一次即可全条带复用。
      */
@@ -56,7 +72,8 @@ object Beauty {
         pixels: IntArray, w: Int, h: Int,
         params: BeautyParams, mask: RetouchMask?,
         rowOffset: Int = 0, centroid: Pair<Float, Float>? = null, fullHeight: Int = h,
-        eyeCentroid: Pair<Float, Float>? = null
+        eyeCentroid: Pair<Float, Float>? = null,
+        faceAnchors: List<FaceAnchorPx> = emptyList()
     ) {
         if (!params.hasWiredLiquify) return
         // ⚠️ 大眼用合并后的量（`wiredEyeEnlarge`）：历史上这里读的是外层 `eyeEnlarge`，
@@ -101,6 +118,46 @@ object Beauty {
                 }
                 var dx = x.toFloat()
                 var dy = ay.toFloat()
+                if (faceAnchors.isNotEmpty()) {
+                    // 批次 F 逐脸：像素归最近的脸（距离按脸宽归一化），
+                    // 超出影响圈（>1.3 脸宽）的像素不形变 —— 多人时不再拿
+                    // 最大脸的质心去拧其他人的脸；大眼逐眼局部放大（高斯衰减），
+                    // 不再以双眼中点整幅缩放。无关键点时走下方原路径，逐位不变。
+                    var best: FaceAnchorPx? = null
+                    var bestD = Float.MAX_VALUE
+                    for (a in faceAnchors) {
+                        if (a.faceWidthPx <= 0f) continue
+                        val ddx = (x - a.faceX) / a.faceWidthPx
+                        val ddy = (ay - a.faceY) / a.faceWidthPx
+                        val d = ddx * ddx + ddy * ddy
+                        if (d < bestD) { bestD = d; best = a }
+                    }
+                    val a = best
+                    if (a == null || bestD > 1.69f) {
+                        out[o] = pixels[y * w + x]
+                        continue
+                    }
+                    if (params.slimFace > 0f) dx += mv * params.slimFace * 0.3f * (x - a.faceX)
+                    if (params.slimJaw > 0f && ay > a.faceY) {
+                        dy += mv * params.slimJaw * 0.3f * (ay - a.faceY)
+                    }
+                    if (eyeAmt > 0f) {
+                        val dl = (x - a.eyeLeftX) * (x - a.eyeLeftX) +
+                            (ay - a.eyeLeftY) * (ay - a.eyeLeftY)
+                        val dr = (x - a.eyeRightX) * (x - a.eyeRightX) +
+                            (ay - a.eyeRightY) * (ay - a.eyeRightY)
+                        val useLeft = dl <= dr
+                        val exx = if (useLeft) a.eyeLeftX else a.eyeRightX
+                        val eyy = if (useLeft) a.eyeLeftY else a.eyeRightY
+                        val eyeR = a.faceWidthPx * 0.22f
+                        val fall = exp(-(if (useLeft) dl else dr) / (eyeR * eyeR))
+                        val k = 1f - mv * eyeAmt * 0.3f * fall
+                        dx = exx + (dx - exx) * k
+                        dy = eyy + (dy - eyy) * k
+                    }
+                    out[o] = sampleBilinear(pixels, w, h, dx, dy - rowOffset)
+                    continue
+                }
                 // 这里是**后向映射**（对每个输出点求其源坐标）。要让脸「变窄」，输出点必须去采
                 // 更靠外（远离质心）的源点，外侧内容才会被拉进来、整体向质心收拢。
                 // 此前误写成 `-=`（采更靠内的源点）→ 实际是「放大」，与 KDoc 的「拉向质心（瘦脸）」相反。
@@ -120,7 +177,7 @@ object Beauty {
         }
     }
 
-    private fun sampleBilinear(px: IntArray, w: Int, h: Int, fx: Float, fy: Float): Int {
+    internal fun sampleBilinear(px: IntArray, w: Int, h: Int, fx: Float, fy: Float): Int {
         val x0 = fx.toInt().coerceIn(0, w - 1)
         val y0 = fy.toInt().coerceIn(0, h - 1)
         val x1 = (x0 + 1).coerceIn(0, w - 1)

@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.hifn.pixelcake.core.ml.MlFaceProvider
+import com.hifn.pixelcake.core.ml.MlLandmarkProvider
 import com.hifn.pixelcake.core.ml.MlMaskProvider
 import com.hifn.pixelcake.ui.components.GlassCard
 import com.hifn.pixelcake.ui.components.SectionHeader
@@ -27,7 +28,7 @@ import com.hifn.pixelcake.ui.theme.Spacing
 /**
  * 端侧模型中心（UI 3.0 §N「模型中心」，v0.7.0）。
  *
- * 回答的是「AI 功能到底处于什么状态」这一类问题：分割 / 人脸两个模型有没有加载、
+ * 回答的是「AI 功能到底处于什么状态」这一类问题：分割 / 人脸 / 关键点三个模型有没有加载、
  * 跑在 GPU 还是 CPU、本会话有没有被 OOM 降级、概率缓存是否命中。数据全部来自
  * `MlMaskProvider` / `MlFaceProvider` 在 v2 时代就铺好的**只读诊断量**
  * （「让状态可见」正是这个页面存在的理由 —— 两个字段被改成 public 就能让
@@ -43,6 +44,7 @@ fun ModelCenterSheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maskDiag = remember { MlMaskProvider.diagnostics() }
     val faceDiag = remember { MlFaceProvider.diagnostics() }
+    val landmarkDiag = remember { MlLandmarkProvider.diagnostics() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -78,6 +80,14 @@ fun ModelCenterSheet(onDismiss: () -> Unit) {
             GlassCard {
                 SectionHeader(title = "人脸检测", subtitle = "face_detection_full_range_sparse · LiteRT")
                 SpacerRows(faceDiag)
+            }
+
+            GlassCard {
+                SectionHeader(
+                    title = "人脸关键点",
+                    subtitle = "face_landmarks_detector（478 点） · LiteRT"
+                )
+                SpacerRows(landmarkDiag)
             }
 
             // 「规划中」占位卡（审计 A-P3-15）：规范 §N 给端侧大模型留了槽位；

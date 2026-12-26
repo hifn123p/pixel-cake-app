@@ -149,6 +149,7 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
         preset: Preset,
         longEdge: Int,
         autoRetouch: Boolean,
+        options: com.hifn.pixelcake.core.edit.AutoPipelineOptions,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
     ): CameraBatch.Summary {

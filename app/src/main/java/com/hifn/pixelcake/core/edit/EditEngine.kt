@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.hifn.pixelcake.core.decode.LinearImage
 import com.hifn.pixelcake.core.decode.RawLinearSource
 import com.hifn.pixelcake.core.edit.retouch.RetouchLayer
+import com.hifn.pixelcake.core.ml.FaceLandmarks
 import com.hifn.pixelcake.diag.DebugLog
 import java.util.concurrent.Executors
 
@@ -35,7 +36,7 @@ import java.util.concurrent.Executors
  * ⚠️ 层的目标值是 `layerProgram.applySrgb8(整图结果的三个字节, u, v)` ——
  * **三条入口写的是同一个表达式**（见 [applyObjectLayers] 里那句注释为什么必须如此）。
  *
- * **参数顺序约定**：`retouch` / `mask` / `faceAnchor` / `layers` 放在**取消/进度 lambda 之前**，
+ * **参数顺序约定**：`retouch` / `mask` / `faceAnchor` / `landmarks` / `layers` 放在**取消/进度 lambda 之前**，
  * 使尾随 lambda 永远绑定到 `isCancelled` / `onProgress`（避免 Kotlin 尾随 lambda 误绑末尾参数的
  * 编译错误，见 CI run `34481989723`）。
  */
@@ -101,6 +102,8 @@ object EditEngine {
         retouch: RetouchState? = null,
         mask: RetouchMask? = null,
         faceAnchor: RetouchLayer.FaceAnchor? = null,
+        landmarks: List<FaceLandmarks> = emptyList(),
+        personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
         isCancelled: () -> Boolean = { false }
     ): Boolean {
@@ -137,7 +140,7 @@ object EditEngine {
             y += rows
         }
         // ① 人像精修（磨皮 / 液化 / 祛瑕 / 追色）—— 与另两条入口同位置：在细节**之前**。
-        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor)
+        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
         // ② 细节（批次 4）：整条管线里唯一的**邻域**阶段，在已物化的目标位图上再跑一遍分带。
         // 它**只在整图**——对象层进不来（邻域算子要一张低频参考图，见 ObjectLayer 的剥离规则）。
         applyDetailPass(target, p, logAlways = false)
@@ -158,6 +161,8 @@ object EditEngine {
         retouch: RetouchState? = null,
         mask: RetouchMask? = null,
         faceAnchor: RetouchLayer.FaceAnchor? = null,
+        landmarks: List<FaceLandmarks> = emptyList(),
+        personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
         isCancelled: () -> Boolean = { false }
     ): Boolean {
@@ -194,7 +199,7 @@ object EditEngine {
             target.setPixels(band, 0, w, 0, y, w, rows)
             y += rows
         }
-        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor)
+        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
         // 细节（批次 4）：必须排在精修**之后**，且三条渲染入口同序。理由见 DetailPass 的类 KDoc
         // （锐化挨着磨皮时量程会被吃掉一半）。预览用 logAlways = false —— 拖滑块时每帧写日志
         // 既刷屏、又会因 DebugLog 的 flush 反过来污染要测的耗时本身。
@@ -222,6 +227,8 @@ object EditEngine {
         retouch: RetouchState? = null,
         mask: RetouchMask? = null,
         faceAnchor: RetouchLayer.FaceAnchor? = null,
+        landmarks: List<FaceLandmarks> = emptyList(),
+        personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
         // v0.8.0 自由裁剪：矩形在 **pristine（未旋转）空间**（RAW 渲染恰好也在该空间，
         // 零转换）。带级收窄：分带只读裁剪窗口的行、只写窗口内的列 —— 暗角/颗粒等
@@ -273,7 +280,7 @@ object EditEngine {
                 ok = onProgress(y * 100 / ch)
             }
             if (ok) {
-                if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor)
+                if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
                 // 细节（批次 4）：导出路径同样排在精修**之后**，与两条预览路径**同序** ——
                 // 三条入口一旦有一处顺序不同，「预览所见 = 导出所得」这句话就不成立了。
                 // 导出是低频操作，所以每次都写日志（这正是要盯的性能基线，见下一段说明）。

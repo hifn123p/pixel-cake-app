@@ -99,6 +99,30 @@ object AutoParams {
                 luma > 0.02f
     }
 
+    /**
+     * 自动白平衡双模式（批次 G，审计 §5.5）。
+     * [Standard] 中性修正；[Ambience] 氛围：保留暖光 —— 只把「去掉暖意」
+     * 的修正（temperature 负方向）大幅打折，偏冷修正只小幅打折。
+     * 室内暖光场景用氛围档不会把烛光/钨丝灯的氛围修没。
+     */
+    enum class WhiteBalanceMode(val label: String) {
+        Standard("标准"),
+        Ambience("氛围")
+    }
+
+    /** 氛围档对「去暖」修正的保留比例（其余 65% 是有意留下的暖意）。 */
+    const val AMBIENCE_WARM_KEEP = 0.35f
+
+    /** 氛围档对「补暖」（偏冷修正）的保留比例。 */
+    const val AMBIENCE_COOL_KEEP = 0.7f
+
+    /** 按白平衡模式缩放温度修正量（纯函数，单测钉死）。 */
+    fun scaleTemperatureDelta(delta: Float, mode: WhiteBalanceMode): Float = when (mode) {
+        WhiteBalanceMode.Standard -> delta
+        WhiteBalanceMode.Ambience ->
+            if (delta < 0f) delta * AMBIENCE_WARM_KEEP else delta * AMBIENCE_COOL_KEEP
+    }
+
     /** 一次修正的结果：修正后的参数 + 两个修正量（进日志/状态行）。 */
     data class Result(
         val params: EditParams,
@@ -120,7 +144,11 @@ object AutoParams {
      * 统计不可靠（[stats] 为 null 或 [SkinStats.reliable] 为假）时原样返回
      * 基底、修正量 0 —— 调用方据此在状态行标注「仅调色」的原因。
      */
-    fun correct(base: EditParams, stats: SkinStats?): Result {
+    fun correct(
+        base: EditParams,
+        stats: SkinStats?,
+        wbMode: WhiteBalanceMode = WhiteBalanceMode.Standard
+    ): Result {
         if (stats == null || !stats.reliable) return Result(base, 0f, 0f)
 
         // —— 曝光（线性光）：皮肤亮度跌出合理区间时，往区间边缘拉一半（半步修正，
@@ -146,6 +174,9 @@ object AutoParams {
                 rb > SKIN_RB_MAX -> (SKIN_RB_MAX - rb) * 0.25f
                 else -> 0f
             }.coerceIn(-MAX_TEMPERATURE_DELTA, MAX_TEMPERATURE_DELTA)
+            // 批次 G：氛围档保留暖光（缩放后再钳位，口径与标准档一致）
+            temperatureDelta = scaleTemperatureDelta(temperatureDelta, wbMode)
+                .coerceIn(-MAX_TEMPERATURE_DELTA, MAX_TEMPERATURE_DELTA)
         }
 
         if (exposureDelta == 0f && temperatureDelta == 0f) return Result(base, 0f, 0f)

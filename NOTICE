@@ -53,6 +53,26 @@
          由本仓库自实现的纯 Kotlin 代码完成（参数出自 MediaPipe 的
          `face_detection_full_range.pbtxt`），未再分发任何上游二进制。
 
+5. MediaPipe Face Landmarker 关键点模型（批次 F，Apache-2.0）
+   - 用途：端侧 478 点人脸关键点（眼部/牙齿/五官修形/逐脸锚点，见
+     `app/src/main/java/com/hifn/pixelcake/core/ml/` 的 `FaceLandmarkModel` 系）；
+     同一 LiteRT 运行时（第 3 条）执行，**未引入 MediaPipe Tasks 库**。
+   - **MediaPipe FaceMesh V2（face_landmarks_detector）**（Apache-2.0）
+       * 随包文件：`app/src/main/assets/models/face_landmarks_detector.tflite`
+       * 体积：2,553,590 字节
+       * SHA-256：`c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5`
+       * 来源：官方 `face_landmarker.task`（float16/1）包内原样提取该子模型
+         （包内另含检测器与 blendshapes 子模型，本项目已有检测器、不用表情，
+         故不随包）。官方包下载源：
+         https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+         官方包体积 3,758,596 字节，
+         SHA-256：`64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`
+       * 模型卡：https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Face%20Mesh%20V2.pdf
+       * 说明：子模型文件**原样随包**分发，未做修改（仅从官方 .task zip 中取出）；
+         输入 256×256×3 float32（归一化 [0,1]）、输出 478×(x,y,z) 与 presence logit，
+         ROI 裁剪（检测框放大 1.5×）、解码与区域几何由本仓库自实现的纯 Kotlin
+         代码完成，未再分发任何其他上游二进制。
+
 注：本声明覆盖 LibRaw、LGPL 类依赖、LiteRT 与内置的 MediaPipe 模型。内置 LUT /
 其他模型各自的 MIT / CC / Apache 许可随资源另行标注（见 README「致谢」与
 资源 LICENSE / NOTICE）。

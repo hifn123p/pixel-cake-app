@@ -354,6 +354,25 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(Spacing.m))
 
+                // 批次 G：自动白平衡双模式 + 预设强度自适应
+                SettingSwitchRow(
+                    title = "白平衡氛围档（保留暖光）",
+                    subtitle = "关 = 标准中性修正 · 开 = 室内暖光不修没",
+                    checked = settings.wbAmbience,
+                    onChange = { settings.wbAmbience = it }
+                )
+
+                Spacer(Modifier.height(Spacing.m))
+
+                SettingSwitchRow(
+                    title = "预设强度自适应",
+                    subtitle = "画面已艳/对比已强时自动降预设强度，防叠加过火",
+                    checked = settings.presetAdaptive,
+                    onChange = { settings.presetAdaptive = it }
+                )
+
+                Spacer(Modifier.height(Spacing.m))
+
                 // 审计01 P0-1：0x9205 写主机优先默认关。真机验证专用开关 ——
                 // 先只读链路验证握手/取景/快门，再单独打开它看是否必需、是否卡死。
                 SettingSwitchRow(

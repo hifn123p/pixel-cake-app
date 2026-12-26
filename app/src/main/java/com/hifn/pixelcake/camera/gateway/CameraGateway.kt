@@ -5,6 +5,7 @@ import com.hifn.pixelcake.camera.CameraPhoto
 import com.hifn.pixelcake.camera.CameraSession
 import com.hifn.pixelcake.camera.PtpObjectInfo
 import com.hifn.pixelcake.camera.SonyRemote
+import com.hifn.pixelcake.core.edit.AutoPipelineOptions
 import com.hifn.pixelcake.core.edit.preset.Preset
 import java.io.File
 
@@ -107,6 +108,7 @@ interface CameraGateway {
         preset: Preset,
         longEdge: Int,
         autoRetouch: Boolean = true,
+        options: AutoPipelineOptions = AutoPipelineOptions(),
         onProgress: (CameraBatch.Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): CameraBatch.Summary

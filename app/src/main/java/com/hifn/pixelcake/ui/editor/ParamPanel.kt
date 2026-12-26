@@ -47,6 +47,7 @@ import com.hifn.pixelcake.core.edit.GradingBand
 import com.hifn.pixelcake.core.edit.HslBands
 import com.hifn.pixelcake.core.edit.ObjectLayer
 import com.hifn.pixelcake.core.edit.ObjectScope
+import com.hifn.pixelcake.core.edit.PersonAttribute
 import com.hifn.pixelcake.core.edit.RetouchState
 import com.hifn.pixelcake.core.edit.ToneCurve
 import com.hifn.pixelcake.core.edit.preset.CustomPreset
@@ -66,6 +67,8 @@ import kotlin.math.abs
 private const val TOOL_NONE = "none"
 private const val TOOL_SKIN = "skin"
 private const val TOOL_BLEMISH = "blemish"
+/** 自动祛痘排除区描迹（批次 E「擦回」：点选处不检测不填充）。 */
+private const val TOOL_BLEMISH_ERASE = "blemishErase"
 
 /**
  * 追色 refId → 中文名。**只覆盖有中文名的**，缺失的 id 直接显示原 id（见下面的 `?: it`）。
@@ -125,35 +128,14 @@ private val LUT_OPTIONS = listOf(
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 「明暗」分类的二级分组（§4.0.10：原「调色·影调/白平衡/偏好」更名重排）。
- *
- * 顺序即**使用频次**（与一级分类同一条约定）：曝光/对比度是最高频的两个动作，
- * 所以「明暗」排第一并作为默认落点；白平衡在暗房工作流里更靠前，但它一天动不了几次，
- * 让它默认占据面板等于每次调曝光都要多点一次。原「偏好」更名「氛围」——
- * 自然饱和度/饱和度/去朦胧调的是画面的「气氛」而不是个人偏好，按功能命名。
+ * 「调色」高级折叠层的二级分组（批次 D）：常用 8 项平铺在页面上，
+ * 其余明暗项 / HSL / 分级 / 曲线收进这里，默认折叠 —— 参数一个不少，只是不再占一级。
  */
-enum class LightTab(val label: String) {
-    // v0.7.3 拆组（§04-B「每屏 ≤2 滑块」）：旧「明暗」一屏 7 条滑块装不下，
-    // 按使用频次拆成 4 组 —— 基础（曝光/对比）、影调（高光/阴影）、白黑（白/黑色阶）、找回。
-    Base("基础"),
-    Tone("影调"),
-    Whites("白黑"),
-    Recovery("找回"),
-    WhiteBalance("白平衡"),
-    Atmosphere("氛围")
-}
-
-/** 「人像」分类的二级分组（v0.7.3 拆组）：磨皮/美型/工具各一屏 ≤4 条滑块。 */
-enum class PortraitTab(val label: String) {
-    Smooth("磨皮"),
-    Beauty("美型"),
-    Tools("工具")
-}
-
-/** 「颜色」分类的二级分组（§4.0.10：LUT 移入「预设」，只剩两个逐像素工具）。 */
-enum class ColorTab(val label: String) {
-    Mix("混色"),
-    Grading("分级")
+enum class ToneAdvancedTab(val label: String) {
+    Extra("明暗其余"),
+    Hsl("混色"),
+    Grading("分级"),
+    Curve("曲线")
 }
 
 /** 「曲线」分类的二级分组：一条亮度曲线 + 三条分通道曲线。 */
@@ -165,7 +147,7 @@ enum class CurveTab(val label: String) {
 }
 
 /**
- * 「细节」分类的二级分组（批次 4 + §4.0.10：吸收原「效果」分类）。
+ * 「细节」高级折叠层的二级分组（批次 D：4 项平铺，修饰量收进高级层）。
  *
  * ## 5 组 = 「管哪一段频带 / 画面哪里」的归并
  *
@@ -174,7 +156,7 @@ enum class CurveTab(val label: String) {
  * （§4.0.10 之前暗角/颗粒单列一个一级分类，属层级错位：它们与锐化一样都是
  * 「调色做完之后往画面上加东西」）。
  *
- * ## 顺序即**使用频次**（与 [LightTab] 同一条约定）
+ * ## 顺序即**使用频次**（与一级分类同一条约定）
  *
  * 锐化几乎每张照片都会给一点；降噪只在脏图 / 高 ISO 才动；暗角是常见的构图收尾；
  * 质感与颗粒是风格化选择。默认落点是锐化 —— 让最高频的动作用户一点开就在手边。
@@ -188,7 +170,7 @@ enum class DetailTab(val label: String) {
 }
 
 /**
- * 「预设」分类的二级分组（§4.0.10 新增）。
+ * 「滤镜」分类的二级分组（批次 D：原「预设」页整体更名，内容不变）。
  *
  * 「风格」是按当前照片渲染真缩略图的**参数栈**预设（44 套）；「滤镜」是内置 LUT。
  * 两者合进同一分类的理由：用户想「一键换个风格」时只看一个地方，不用在
@@ -214,16 +196,24 @@ enum class PresetTab(val label: String) {
  * `(PanelSelection) -> Unit`，面板里任何一处改动都走 `copy`，不会出现「某一格忘了传 setter」。
  */
 data class PanelSelection(
-    val lightTab: LightTab = LightTab.Base,
-    val portraitTab: PortraitTab = PortraitTab.Smooth,
-    val colorTab: ColorTab = ColorTab.Mix,
+    val toneAdvancedTab: ToneAdvancedTab = ToneAdvancedTab.Extra,
     val curveTab: CurveTab = CurveTab.Luma,
     val detailTab: DetailTab = DetailTab.Sharpen,
     val presetTab: PresetTab = PresetTab.Style,
     /** HSL 混色当前编辑的色相通道下标（见 [HslBands.LABELS]）。 */
     val hslBand: Int = 0,
     /** 彩色分级当前编辑的分区下标（见 [ColorGrading.ZONE_LABELS]）。 */
-    val gradeZone: Int = 0
+    val gradeZone: Int = 0,
+    /** 调色「高级」折叠层是否展开（批次 D，默认折叠）。 */
+    val toneAdvanced: Boolean = false,
+    /** 细节「高级」折叠层是否展开（批次 D，默认折叠）。 */
+    val detailAdvanced: Boolean = false,
+    /** 一键精修开关（批次 D：与顶栏 wand 合并，状态在面板、应用在 EditorScreen）。 */
+    val oneClickEnabled: Boolean = false,
+    /** 一键精修强度 0..1：在「基线 → 自动建议」之间插值，1 = 原 wand 全量。 */
+    val oneClickStrength: Float = 0.6f
+    // 人物属性不在这里：批次 E 起存 RetouchState.personAttribute（进快照/会话，
+    // 撤销与恢复都跟着走），面板只读写 retouch。
 )
 
 /**
@@ -253,71 +243,20 @@ fun ParamSubBar(
     inline: Boolean = false
 ) {
     val bar = if (inline) modifier else modifier.padding(horizontal = Spacing.cardInner, vertical = Spacing.m)
+    // 批次 D：只有「滤镜」保留二级 chips（风格/滤镜/我的）；AI 精修/调色/细节/工具
+    // 都是单页平铺 + 页内高级折叠，不再有二级分组行（deck-top 只剩作用域行）。
     when (category) {
-        EditorCategory.Light -> GlassChipRow(
-            items = LightTab.entries,
-            selected = selection.lightTab,
-            label = { it.label },
-            onSelect = { onSelectionChange(selection.copy(lightTab = it)) },
-            modifier = bar,
-            // v0.7.3：deck-top 合并行内联渲染（见 EditorScreen 的 DeckTopBar）
-            inline = true,
-            compact = true
-        )
-
-        EditorCategory.Color -> GlassChipRow(
-            items = ColorTab.entries,
-            selected = selection.colorTab,
-            label = { it.label },
-            onSelect = { onSelectionChange(selection.copy(colorTab = it)) },
-            modifier = bar,
-            // v0.7.3：deck-top 合并行内联渲染（见 EditorScreen 的 DeckTopBar）
-            inline = true,
-            compact = true
-        )
-
-        EditorCategory.Curve -> GlassChipRow(
-            items = CurveTab.entries,
-            selected = selection.curveTab,
-            label = { it.label },
-            onSelect = { onSelectionChange(selection.copy(curveTab = it)) },
-            modifier = bar,
-            // v0.7.3：deck-top 合并行内联渲染（见 EditorScreen 的 DeckTopBar）
-            inline = true,
-            compact = true
-        )
-
-        EditorCategory.Detail -> GlassChipRow(
-            items = DetailTab.entries,
-            selected = selection.detailTab,
-            label = { it.label },
-            onSelect = { onSelectionChange(selection.copy(detailTab = it)) },
-            modifier = bar,
-            // v0.7.3：deck-top 合并行内联渲染（见 EditorScreen 的 DeckTopBar）
-            inline = true,
-            compact = true
-        )
-
-        EditorCategory.Preset -> GlassChipRow(
+        EditorCategory.Filter -> GlassChipRow(
             items = PresetTab.entries,
             selected = selection.presetTab,
             label = { it.label },
             onSelect = { onSelectionChange(selection.copy(presetTab = it)) },
             modifier = bar,
-            // v0.7.3：deck-top 合并行内联渲染（见 EditorScreen 的 DeckTopBar）
             inline = true,
             compact = true
         )
 
-        EditorCategory.Portrait -> GlassChipRow(
-            items = PortraitTab.entries,
-            selected = selection.portraitTab,
-            label = { it.label },
-            onSelect = { onSelectionChange(selection.copy(portraitTab = it)) },
-            modifier = bar,
-            inline = true,
-            compact = true
-        )
+        else -> Unit
     }
 }
 
@@ -398,7 +337,28 @@ fun ParamPanel(
     onLayerChange: (ObjectLayer) -> Unit,
     onLayerCommit: () -> Unit,
     onRemoveLayer: () -> Unit,
-    onDraggingChange: (Boolean) -> Unit
+    onDraggingChange: (Boolean) -> Unit,
+    // 批次 D 新增（带默认值，旧调用点不改签名也能编译）：
+    // 一键精修是否可用（直方图未就绪时禁用，与原顶栏 wand 同口径）、
+    // 一键精修变更 (enabled, strength, commit)、工具页的裁剪/旋转动作入口。
+    oneClickAvailable: Boolean = true,
+    onOneClickChange: (Boolean, Float, Boolean) -> Unit = { _, _, _ -> },
+    onOpenCrop: () -> Unit = {},
+    onRotate: () -> Unit = {},
+    // 批次 E：祛痘排除区计数与清除（描迹本身在 RetouchState，落点手势在 EditorScreen）
+    blemishExclusionCount: Int = 0,
+    onClearBlemishExclusions: () -> Unit = {},
+    // 批次 G（带默认值，旧调用点不改）：场景推荐/强度自适应/白平衡双模式/基准同步
+    sceneLabel: String = "",
+    recommendedPresetIds: List<String> = emptyList(),
+    adaptiveEnabled: Boolean = true,
+    onAdaptiveChange: (Boolean) -> Unit = {},
+    wbAmbience: Boolean = false,
+    onWbAmbienceChange: (Boolean) -> Unit = {},
+    baselineLabel: String = "",
+    onSetBaseline: () -> Unit = {},
+    onSyncBaseline: () -> Unit = {},
+    onClearBaseline: () -> Unit = {}
 ) {
     // ⚠️ 本控件输出的是一串**纵向兄弟节点**（分组标题 / chip 行 / 每个滑块各是一个节点），
     // 所以它必须**自己**提供一个纵向容器。这不是排版偏好，而是布局正确性的前提 ——
@@ -439,48 +399,35 @@ fun ParamPanel(
         if (activeScope != null && category.scopeMode == ScopeMode.WholeImageOnly) {
             WholeImageStageNotice(activeScope)
         } else {
-            // 人像 / 预设与作用域的关系**不同**（P1-15：旧文案「不受当前作用域影响」否认了
+            // AI 精修 / 滤镜与作用域的关系**不同**（P1-15：旧文案「不受当前作用域影响」否认了
             // 预设的实际写入路径 —— `EditorScreen:874/895` 传的是 `shownParams` + `writeParams`，
             // 在对象作用域下「滤镜」分组会写进当前层）。文案必须逐类说真话。
             if (activeScope != null && category.scopeMode == ScopeMode.NotApplicable) {
                 when (category) {
-                    EditorCategory.Portrait -> Hint(
-                        "「人像」的精修状态写在整图上，不受当前作用域影响；" +
-                            "对象作用域只管「明暗 / 颜色 / 曲线」这些逐像素参数。"
+                    EditorCategory.AiRetouch -> Hint(
+                        "「AI精修」的精修状态写在整图上，不受当前作用域影响；" +
+                            "对象作用域只管「调色」这些逐像素参数。"
                     )
                     else -> Hint(
-                        "预设卡片与强度环作用于整图参数；「滤镜」分组（LUT / 强度）写进当前作用域图层。"
+                        "滤镜卡片与强度环作用于整图参数；「滤镜」分组（LUT / 强度）写进当前作用域图层。"
                     )
                 }
             }
 
             when (category) {
-                EditorCategory.Portrait -> PortraitParams(
-                    retouch, retouchTool, brushRadius, inpaintRadius, inpaintCount,
-                    selection, onSelectionChange,
-                    autoMaskEnabled, onRetouchChange, onRetouchCommit, onToolChange,
-                    onBrushRadiusChange, onInpaintRadiusChange, onClearMask, onClearInpaint,
-                    onAutoMaskChange, onDraggingChange
+                EditorCategory.AiRetouch -> AiRetouchParams(
+                    retouch, selection, onSelectionChange,
+                    autoMaskEnabled, oneClickAvailable, onOneClickChange,
+                    onRetouchChange, onRetouchCommit, onAutoMaskChange, onDraggingChange,
+                    wbAmbience = wbAmbience,
+                    onWbAmbienceChange = onWbAmbienceChange,
+                    baselineLabel = baselineLabel,
+                    onSetBaseline = onSetBaseline,
+                    onSyncBaseline = onSyncBaseline,
+                    onClearBaseline = onClearBaseline
                 )
 
-                EditorCategory.Light -> LightParams(
-                    params, selection.lightTab, onParamChange, onParamCommit, onDraggingChange
-                )
-
-                EditorCategory.Color -> ColorParams(
-                    params, selection, onSelectionChange, onParamChange, onParamCommit, onDraggingChange
-                )
-
-                EditorCategory.Curve -> CurveParams(
-                    params, selection.curveTab, onParamChange, onParamCommit, onDraggingChange,
-                    histogram
-                )
-
-                EditorCategory.Detail -> DetailParams(
-                    params, selection.detailTab, onParamChange, onParamCommit, onDraggingChange
-                )
-
-                EditorCategory.Preset -> PresetParams(
+                EditorCategory.Filter -> PresetParams(
                     presets, activePresetId, presetThumbs, onPreset,
                     selection.presetTab, params, onParamChange, onParamCommit, onDraggingChange,
                     presetAmount, onPresetAmount,
@@ -488,7 +435,29 @@ fun ParamPanel(
                     canSaveCurrent = canSaveCurrent,
                     onSaveCurrent = onSaveCurrentPreset,
                     onDeleteCustom = onDeleteCustomPreset,
-                    onImport = onImportPresets
+                    onImport = onImportPresets,
+                    sceneLabel = sceneLabel,
+                    recommendedPresetIds = recommendedPresetIds,
+                    adaptiveEnabled = adaptiveEnabled,
+                    onAdaptiveChange = onAdaptiveChange
+                )
+
+                EditorCategory.Tone -> ToneParams(
+                    params, selection, onSelectionChange,
+                    onParamChange, onParamCommit, onDraggingChange, histogram,
+                    inObjectScope = activeScope != null
+                )
+
+                EditorCategory.Detail -> DetailPageParams(
+                    params, selection, onSelectionChange,
+                    onParamChange, onParamCommit, onDraggingChange
+                )
+
+                EditorCategory.Tools -> ToolsParams(
+                    retouchTool, brushRadius, inpaintRadius, inpaintCount,
+                    onToolChange, onBrushRadiusChange, onInpaintRadiusChange,
+                    onClearMask, onClearInpaint, onOpenCrop, onRotate, onDraggingChange,
+                    blemishExclusionCount, onClearBlemishExclusions
                 )
             }
         }
@@ -630,35 +599,104 @@ private fun WholeImageStageNotice(scope: ObjectScope) {
 // 各分类内容
 // ———————————————————————————————————————————————————————————————
 
+/**
+ * 「AI精修」页（批次 D 默认落点）：一键精修 + 人物属性 + 美颜 + 修形 + 追色，一页平铺。
+ *
+ * 旧「人像」三页签（磨皮/美型/工具）拆开：磨皮/美型进本页，画笔工具去「工具」页 ——
+ * 用户打开编辑器的第一需求是「一键变好看」，不该先选二级 chip 才看得到开关。
+ * 一键精修与原顶栏 wand 合并：开关打开按强度在「基线 → 自动建议」间插值应用
+ * （应用逻辑在 `EditorScreen`，本页只报状态变更），关闭恢复基线三项。
+ */
 @Composable
-private fun PortraitParams(
+private fun AiRetouchParams(
     retouch: RetouchState,
-    tool: String,
-    brushRadius: Float,
-    inpaintRadius: Float,
-    inpaintCount: Int,
     selection: PanelSelection,
     onSelectionChange: (PanelSelection) -> Unit,
     autoMaskEnabled: Boolean,
+    oneClickAvailable: Boolean,
+    onOneClickChange: (Boolean, Float, Boolean) -> Unit,
     onRetouchChange: (RetouchState) -> Unit,
     onRetouchCommit: () -> Unit,
-    onToolChange: (String) -> Unit,
-    onBrushRadiusChange: (Float) -> Unit,
-    onInpaintRadiusChange: (Float) -> Unit,
-    onClearMask: () -> Unit,
-    onClearInpaint: () -> Unit,
     onAutoMaskChange: (Boolean) -> Unit,
-    onDraggingChange: (Boolean) -> Unit
+    onDraggingChange: (Boolean) -> Unit,
+    wbAmbience: Boolean = false,
+    onWbAmbienceChange: (Boolean) -> Unit = {},
+    baselineLabel: String = "",
+    onSetBaseline: () -> Unit = {},
+    onSyncBaseline: () -> Unit = {},
+    onClearBaseline: () -> Unit = {}
 ) {
-    // 作用域开关放最前：它决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
-    GroupLabel("作用域")
+    GroupLabel("一键精修")
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            // 与滑杆标签同规格（labelMedium），面板内同一层级只用一套字
+            Text(
+                "一键精修",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                if (!oneClickAvailable) {
+                    "直方图就绪后可用"
+                } else if (selection.oneClickEnabled) {
+                    "已按强度应用自动曝光/对比/色温建议，关闭恢复打开前的值"
+                } else {
+                    "按画面直方图给出保守的曝光/对比/色温建议"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs)
+            )
+        }
+        Switch(
+            checked = selection.oneClickEnabled,
+            enabled = oneClickAvailable,
+            onCheckedChange = {
+                onSelectionChange(selection.copy(oneClickEnabled = it))
+                onOneClickChange(it, selection.oneClickStrength, true)
+            },
+            colors = amberSwitchColors()
+        )
+    }
+    ParamSlider(
+        label = "一键强度", value = selection.oneClickStrength,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        enabled = oneClickAvailable,
+        onValueChange = {
+            onSelectionChange(selection.copy(oneClickStrength = it))
+            if (selection.oneClickEnabled) onOneClickChange(true, it, false)
+        },
+        onValueChangeFinished = {
+            if (selection.oneClickEnabled) {
+                onOneClickChange(true, selection.oneClickStrength, true)
+            }
+        },
+        onDraggingChange = onDraggingChange
+    )
+
+    GroupLabel("人物属性")
+    GlassChipRow(
+        items = PersonAttribute.entries,
+        selected = retouch.personAttribute,
+        label = { it.label },
+        onSelect = {
+            onRetouchChange(retouch.copy(personAttribute = it))
+            onRetouchCommit()
+        }
+    )
+    Hint("自动 = 按画面判定（判不准用中性档）；手动选择优先。分档决定一键/自动的默认强度，手动滑杆不受影响。")
+
+    GroupLabel("美颜")
+    // 自动蒙版开关决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 "自动蒙版（AI 皮肤识别）",
                 style = MaterialTheme.typography.labelMedium,
@@ -675,235 +713,433 @@ private fun PortraitParams(
                 modifier = Modifier.padding(top = Spacing.xs)
             )
         }
-        // 琥珀软底选中语言（与 chip 的 primary 14% 底同口径），不用 M3 裸默认配色：
-        // 开 = 琥珀拇指 + 14% 琥珀轨；关 = 中性灰轨 + 弱拇指，边框同档收敛。
         Switch(
             checked = autoMaskEnabled,
             onCheckedChange = onAutoMaskChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.primary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
-                checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                disabledCheckedThumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
-                disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                disabledCheckedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-            )
+            colors = amberSwitchColors()
         )
     }
+    ParamSlider(
+        label = "磨皮强度", value = retouch.neutralGray.strength,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = {
+            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(strength = it)))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    // U2 同口径：强度 0 = 磨皮整段跳过，阈值 / 半径是修饰量，禁用 + 说明。
+    val smoothingOn = retouch.neutralGray.strength > 0f
+    ParamSlider(
+        label = "磨皮阈值", value = retouch.neutralGray.threshold.toFloat(),
+        valueRange = 0f..64f, step = 1f, format = { "%.0f".format(it) },
+        enabled = smoothingOn,
+        onValueChange = {
+            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(threshold = it.toInt())))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "磨皮半径", value = retouch.neutralGray.radiusNorm,
+        valueRange = 0.002f..0.05f, step = 0.002f, format = { "%.3f".format(it) },
+        enabled = smoothingOn,
+        onValueChange = {
+            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(radiusNorm = it)))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    if (!smoothingOn) Hint("磨皮强度 0% = 整段跳过：阈值 / 半径暂不参与。阈值是「多平才算皮肤」的判定线：低 = 只磨很平的区域（保细节），高 = 更激进的整片磨平。")
+    ParamSlider(
+        label = "美白提亮", value = retouch.skinBrighten,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(skinBrighten = it)) },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "自动祛痘", value = retouch.autoBlemish,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(autoBlemish = it)) },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    Hint("美白只作用于皮肤区并保护高光；自动祛痘检测暗红瑕疵并填充，误修的痣/雀斑可在「工具」页用「祛痘擦回」点选排除。")
 
-    // —— 三页签（v0.7.3 拆组，§04-B「每屏 ≤4 条滑块」）：磨皮 / 美型 / 工具 ——
-    // 旧版把磨皮滑块藏在「皮肤画笔」工具分支里（选了工具才看得到），
-    // 页签化后语义更直：磨皮调的是「量」，工具选的是「点图片会发生什么」。
-    when (selection.portraitTab) {
-        PortraitTab.Smooth -> {
-            ParamSlider(
-                label = "磨皮强度", value = retouch.neutralGray.strength,
-                valueRange = 0f..1f, step = 0.05f,
-                onValueChange = {
-                    onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(strength = it)))
-                },
-                onValueChangeFinished = onRetouchCommit,
-                onDraggingChange = onDraggingChange
-            )
-            // U2 同口径：强度 0 = 磨皮整段跳过，阈值 / 半径是修饰量，禁用 + 说明。
-            val smoothingOn = retouch.neutralGray.strength > 0f
-            ParamSlider(
-                label = "磨皮阈值", value = retouch.neutralGray.threshold.toFloat(),
-                valueRange = 0f..64f, step = 1f, format = { "%.0f".format(it) },
-                enabled = smoothingOn,
-                onValueChange = {
-                    onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(threshold = it.toInt())))
-                },
-                onValueChangeFinished = onRetouchCommit,
-                onDraggingChange = onDraggingChange
-            )
-            ParamSlider(
-                label = "磨皮半径", value = retouch.neutralGray.radiusNorm,
-                valueRange = 0.002f..0.05f, step = 0.002f, format = { "%.3f".format(it) },
-                enabled = smoothingOn,
-                onValueChange = {
-                    onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(radiusNorm = it)))
-                },
-                onValueChangeFinished = onRetouchCommit,
-                onDraggingChange = onDraggingChange
-            )
-            if (!smoothingOn) Hint("磨皮强度 0% = 整段跳过：阈值 / 半径暂不参与。阈值是「多平才算皮肤」的判定线：低 = 只磨很平的区域（保细节），高 = 更激进的整片磨平。")
-            Hint("蒙版来源 = 自动蒙版（上面的开关）+ 皮肤画笔（「工具」页）。")
+    GroupLabel("眼部与牙齿")
+    ParamSlider(
+        label = "黑眼圈/眼袋", value = retouch.beauty.underEyeBrighten,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = {
+            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(underEyeBrighten = it)))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "眼神光", value = retouch.beauty.eyeSparkle,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = {
+            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeSparkle = it)))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "牙齿美白", value = retouch.beauty.teethWhiten,
+        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = {
+            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(teethWhiten = it)))
+        },
+        onValueChangeFinished = onRetouchCommit,
+        onDraggingChange = onDraggingChange
+    )
+    Hint("眼部/牙齿按人脸关键点逐脸定位（多人各修各的）；未检出关键点时不生效，状态行会标注。牙齿只提亮唇内低饱和像素，不漂唇色。")
+
+    GroupLabel("修形")
+    ParamSlider(
+        label = "瘦脸", value = retouch.beauty.slimFace, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimFace = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "收下颌", value = retouch.beauty.slimJaw, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimJaw = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "大眼", value = retouch.beauty.eyeEnlarge, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeEnlarge = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "瘦鼻", value = retouch.beauty.noseSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(noseSlim = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "瘦颧骨", value = retouch.beauty.cheekboneEnhance, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekboneEnhance = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "下颌线", value = retouch.beauty.jawlineSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(jawlineSlim = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    Hint("瘦脸/收下颌/大眼作用于自动蒙版/画笔圈定的皮肤区（有关键点时逐脸锚定）；瘦鼻/瘦颧骨/下颌线按关键点逐脸形变，未检出关键点时不生效。画笔在「工具」页。")
+    ParamSlider(
+        label = "瘦腰", value = retouch.beauty.waistSlender, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(waistSlender = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "瘦臂", value = retouch.beauty.armSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(armSlim = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "拉腿", value = retouch.beauty.legStretch, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(legStretch = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    Hint(
+        "瘦腰/瘦臂按人物蒙版轮廓内收（瘦臂为上身轮廓近似，无姿态模型不分臂与躯干）；" +
+            "拉腿拉伸下半身，腿部背景纹理/直线复杂时自动降级不生效。" +
+            "人物蒙版不可用时三项不生效，状态行会标注。自动出片恒关身体修形。"
+    )
+
+    GroupLabel("轻妆")
+    ParamSlider(
+        label = "唇色", value = retouch.beauty.lipColor, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(lipColor = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    ParamSlider(
+        label = "腮红", value = retouch.beauty.cheekBlush, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekBlush = it))) },
+        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+    )
+    Hint("唇色/腮红按关键点定位唇区/颧区，保守叠加；未检出关键点时不生效。自动出片与一键精修默认不带轻妆（无人盯着易显脏），手动滑杆可用。")
+
+    GroupLabel("追色")
+    GlassChipRow(
+        items = COLOR_TRANSFER_OPTIONS,
+        selected = COLOR_TRANSFER_OPTIONS.firstOrNull { it.first == retouch.colorTransfer.refId },
+        label = { it.second },
+        onSelect = { (id, _) ->
+            onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(refId = id)))
+            onRetouchCommit()
         }
+    )
+    if (retouch.colorTransfer.refId != "none") {
+        ParamSlider(
+            label = "追色强度", value = retouch.colorTransfer.intensity,
+            valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+            onValueChange = {
+                onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(intensity = it)))
+            },
+            onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+        )
+    }
+    Hint("追色时皮肤区自动降权（有自动蒙版时），背景对齐不把脸带偏。")
 
-        PortraitTab.Beauty -> {
-            ParamSlider(
-                label = "瘦脸", value = retouch.beauty.slimFace, valueRange = 0f..1f, step = 0.05f,
-                onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimFace = it))) },
-                onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-            )
-            ParamSlider(
-                label = "收下颌", value = retouch.beauty.slimJaw, valueRange = 0f..1f, step = 0.05f,
-                onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimJaw = it))) },
-                onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-            )
-            ParamSlider(
-                label = "大眼", value = retouch.beauty.eyeEnlarge, valueRange = 0f..1f, step = 0.05f,
-                onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeEnlarge = it))) },
-                onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-            )
+    GroupLabel("自动白平衡")
+    GlassChipRow(
+        items = listOf(false, true),
+        selected = wbAmbience,
+        label = { if (it) "氛围（保留暖光）" else "标准（中性）" },
+        onSelect = onWbAmbienceChange
+    )
+    Hint("氛围档保留室内暖光：自动流水线与一键精修的色温修正只小幅去暖。设置页同一开关。")
 
-            // —— 细部位美容（§4.0.10 删）——
-            // 原「细部位美容」面板（8 个部位 chip）已整体移除：渲染侧真正接线的只有大眼
-            // （且它就是上面「美型」组里的那条），其余 7 个 chip 点进去全是「尚未接入」的空态。
-            // 待分区磨皮 / 局部形变算子落地（DEV_PLAN P4）时，随算子一起恢复。
+    GroupLabel("基准张同步")
+    if (baselineLabel.isNotEmpty()) Hint(baselineLabel)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s)
+    ) {
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSetBaseline) {
+            Text("设为基准")
+        }
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSyncBaseline) {
+            Text("同步到同组")
+        }
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onClearBaseline) {
+            Text("清除基准")
+        }
+    }
+    Hint(
+        "「设为基准」存当前调法+肤色统计；相机联机组开同步后后续出片以它为基底并对齐肤色。" +
+            "「同步到同组」在编辑器内把基准参数应用到当前照片（同组 = 本次会话；" +
+            "手动批量多选同步暂无现成入口，不在此假装）。"
+    )
+}
 
-            GroupLabel("追色")
-            GlassChipRow(
-                items = COLOR_TRANSFER_OPTIONS,
-                selected = COLOR_TRANSFER_OPTIONS.firstOrNull { it.first == retouch.colorTransfer.refId },
-                label = { it.second },
-                onSelect = { (id, _) ->
-                    onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(refId = id)))
-                    onRetouchCommit()
-                }
+/** 面板内 Switch 的统一配色（琥珀软底选中语言，与 chip 的 primary 14% 底同口径）。 */
+@Composable
+private fun amberSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.primary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = AmberSoftAlpha),
+    checkedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    disabledCheckedThumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+    disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+    disabledCheckedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+    disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+    disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+)
+
+/**
+ * 「工具」页（批次 D）：低频手动工具归一处 —— 裁剪/旋转、画笔祛瑕、作用域图层入口。
+ * 作用域行本身钉在面板顶部（deck-top），本页只给说明，不重复造一个选择器。
+ */
+@Composable
+private fun ToolsParams(
+    tool: String,
+    brushRadius: Float,
+    inpaintRadius: Float,
+    inpaintCount: Int,
+    onToolChange: (String) -> Unit,
+    onBrushRadiusChange: (Float) -> Unit,
+    onInpaintRadiusChange: (Float) -> Unit,
+    onClearMask: () -> Unit,
+    onClearInpaint: () -> Unit,
+    onOpenCrop: () -> Unit,
+    onRotate: () -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
+    blemishExclusionCount: Int = 0,
+    onClearBlemishExclusions: () -> Unit = {}
+) {
+    GroupLabel("几何")
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onOpenCrop) {
+            Text("裁剪")
+        }
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onRotate) {
+            Text("旋转 90°")
+        }
+    }
+
+    GroupLabel("画布工具")
+    GlassChipRow(
+        items = listOf(TOOL_NONE, TOOL_SKIN, TOOL_BLEMISH, TOOL_BLEMISH_ERASE),
+        selected = tool,
+        label = { id ->
+            when (id) {
+                TOOL_SKIN -> "皮肤画笔"
+                TOOL_BLEMISH -> "祛瑕"
+                TOOL_BLEMISH_ERASE -> "祛痘擦回"
+                else -> "关闭"
+            }
+        },
+        onSelect = onToolChange
+    )
+    when (tool) {
+        TOOL_SKIN -> {
+            ParamSlider(
+                label = "笔刷大小", value = brushRadius,
+                valueRange = 0.005f..0.15f, step = 0.005f, format = { "%.3f".format(it) },
+                onValueChange = onBrushRadiusChange,
+                // 刻意不提交：半径是**工具设置**不是图像参数，进撤销栈会制造
+                // 「画面无变化的历史步骤」。
+                onValueChangeFinished = {},
+                onDraggingChange = onDraggingChange
             )
-            if (retouch.colorTransfer.refId != "none") {
-                ParamSlider(
-                    label = "追色强度", value = retouch.colorTransfer.intensity,
-                    valueRange = 0f..1f, step = 0.05f,
-                    onValueChange = {
-                        onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(intensity = it)))
-                    },
-                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+            ClearButton("清除皮肤蒙版", onClearMask)
+        }
+        TOOL_BLEMISH -> {
+            ParamSlider(
+                label = "瑕疵点半径", value = inpaintRadius,
+                valueRange = 0.002f..0.04f, step = 0.002f, format = { "%.3f".format(it) },
+                onValueChange = onInpaintRadiusChange,
+                // 刻意不提交：同「笔刷大小」——工具设置不进撤销栈。
+                onValueChangeFinished = {},
+                onDraggingChange = onDraggingChange
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("已标记瑕疵点", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    inpaintCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 32.dp)
                 )
             }
+            ClearButton("清除瑕疵点", onClearInpaint)
         }
-
-        PortraitTab.Tools -> {
-            GroupLabel("画布工具")
-            GlassChipRow(
-                items = listOf(TOOL_NONE, TOOL_SKIN, TOOL_BLEMISH),
-                selected = tool,
-                label = { id -> when (id) { TOOL_SKIN -> "皮肤画笔"; TOOL_BLEMISH -> "祛瑕"; else -> "关闭" } },
-                onSelect = onToolChange
+        TOOL_BLEMISH_ERASE -> {
+            ParamSlider(
+                label = "擦回半径", value = inpaintRadius,
+                valueRange = 0.002f..0.04f, step = 0.002f, format = { "%.3f".format(it) },
+                onValueChange = onInpaintRadiusChange,
+                onValueChangeFinished = {},
+                onDraggingChange = onDraggingChange
             )
-            when (tool) {
-                TOOL_SKIN -> {
-                    ParamSlider(
-                        label = "笔刷大小", value = brushRadius,
-                        valueRange = 0.005f..0.15f, step = 0.005f, format = { "%.3f".format(it) },
-                        onValueChange = onBrushRadiusChange,
-                        // 刻意不提交：半径是**工具设置**不是图像参数，进撤销栈会制造
-                        // 「画面无变化的历史步骤」。
-                        onValueChangeFinished = {},
-                        onDraggingChange = onDraggingChange
-                    )
-                    ClearButton("清除皮肤蒙版", onClearMask)
-                }
-                TOOL_BLEMISH -> {
-                    ParamSlider(
-                        label = "瑕疵点半径", value = inpaintRadius,
-                        valueRange = 0.002f..0.04f, step = 0.002f, format = { "%.3f".format(it) },
-                        onValueChange = onInpaintRadiusChange,
-                        // 刻意不提交：同「笔刷大小」——工具设置不进撤销栈。
-                        onValueChangeFinished = {},
-                        onDraggingChange = onDraggingChange
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("已标记瑕疵点", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            inpaintCount.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // 与滑杆读数同口径：等宽数字 + 固定最小宽度右对齐
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.widthIn(min = 32.dp)
-                        )
-                    }
-                    ClearButton("清除瑕疵点", onClearInpaint)
-                }
-                else -> Hint("选「皮肤画笔」涂抹蒙版，或选「祛瑕」点掉小瑕疵。")
+            Hint("在照片上点选被自动祛痘误修的位置（痣/雀斑等），该处不再检测填充。已排除 $blemishExclusionCount 处。")
+            if (blemishExclusionCount > 0) {
+                ClearButton("清除全部排除区", onClearBlemishExclusions)
+            }
+        }
+        else -> Hint("选「皮肤画笔」涂抹蒙版，或选「祛瑕」点掉小瑕疵。")
+    }
+
+    GroupLabel("作用域图层")
+    Hint("作用域行在面板顶部：选人物/皮肤/背景等对象后，「调色」滑杆只作用于该对象；切回「整图」恢复整图调色。")
+}
+
+/** 「高级」折叠层标题行：展开/收起只改选择态，不改任何参数。 */
+@Composable
+private fun AdvancedHeader(expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GroupLabel("高级")
+        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onToggle) {
+            Text(if (expanded) "收起" else "展开")
+        }
+    }
+}
+
+/**
+ * 「调色」页（批次 D）：常用 8 项平铺 + 高级折叠（明暗其余/HSL/分级/曲线）。
+ * 8 项映射现有 [EditParams] 字段，引擎与预设格式不动；高级层老参数一个不少。
+ * 四个明暗滑块的正方向统一为「往亮推」（Lightroom 口径，见 [EditParams] 类文档）。
+ */
+@Composable
+private fun ToneParams(
+    params: EditParams,
+    selection: PanelSelection,
+    onSelectionChange: (PanelSelection) -> Unit,
+    onParamChange: (EditParams) -> Unit,
+    onCommit: () -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
+    histogram: Triple<FloatArray, FloatArray, FloatArray>? = null,
+    // 对象作用域下「清晰」是整幅阶段参数、会被图层清洗剥掉（withoutWholeImageStages），
+    // 必须禁用 + 说明，不能给一条调了没反应的滑杆。
+    inObjectScope: Boolean = false
+) {
+    EditSlider("曝光", params.exposureEv, -2f, 2f, 0.1f, { p, v -> p.copy(exposureEv = v) }, params, onParamChange, onCommit, onDraggingChange, format = EV)
+    EditSlider("对比", params.contrast, -1f, 1f, 0.05f, { p, v -> p.copy(contrast = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("高光", params.highlights, -1f, 1f, 0.05f, { p, v -> p.copy(highlights = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("阴影", params.shadows, -1f, 1f, 0.05f, { p, v -> p.copy(shadows = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("色温", params.temperature, -1f, 1f, 0.05f, { p, v -> p.copy(temperature = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("色调", params.tint, -1f, 1f, 0.05f, { p, v -> p.copy(tint = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("饱和", params.saturation, -1f, 1f, 0.05f, { p, v -> p.copy(saturation = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("清晰", params.clarity, -1f, 1f, 0.05f, { p, v -> p.copy(clarity = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT, enabled = !inObjectScope)
+    Hint(
+        if (inObjectScope) {
+            "「清晰」是整幅阶段参数，对象作用域下不参与；切回「整图」可调。其余 7 项只作用于当前对象。"
+        } else {
+            "色温正 = 偏暖（增红减蓝）；色调正 = 偏品红。白黑/找回/混色/分级/曲线在「高级」里。"
+        }
+    )
+
+    AdvancedHeader(selection.toneAdvanced) {
+        onSelectionChange(selection.copy(toneAdvanced = !selection.toneAdvanced))
+    }
+    if (selection.toneAdvanced) {
+        GlassChipRow(
+            items = ToneAdvancedTab.entries,
+            selected = selection.toneAdvancedTab,
+            label = { it.label },
+            onSelect = { onSelectionChange(selection.copy(toneAdvancedTab = it)) }
+        )
+        when (selection.toneAdvancedTab) {
+            ToneAdvancedTab.Extra -> {
+                EditSlider("白色色阶", params.whites, -1f, 1f, 0.05f, { p, v -> p.copy(whites = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+                EditSlider("黑色色阶", params.blacks, -1f, 1f, 0.05f, { p, v -> p.copy(blacks = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+                EditSlider("高光找回", params.highlightRecovery, 0f, 1f, 0.05f, { p, v -> p.copy(highlightRecovery = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
+                EditSlider("自然饱和度", params.vibrance, -1f, 1f, 0.05f, { p, v -> p.copy(vibrance = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+                EditSlider("去朦胧", params.dehaze, -1f, 1f, 0.05f, { p, v -> p.copy(dehaze = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+                Hint("白/黑色阶动的是两端锚点；高光找回把线性域压肩起点往下移；自然饱和度护肤色，去朦胧是黑点 + 拉伸的一阶近似。")
+            }
+
+            ToneAdvancedTab.Hsl -> HslGroup(
+                params, selection.hslBand,
+                { onSelectionChange(selection.copy(hslBand = it)) },
+                onParamChange, onCommit, onDraggingChange
+            )
+
+            ToneAdvancedTab.Grading -> GradingGroup(
+                params, selection.gradeZone,
+                { onSelectionChange(selection.copy(gradeZone = it)) },
+                onParamChange, onCommit, onDraggingChange
+            )
+
+            ToneAdvancedTab.Curve -> {
+                GlassChipRow(
+                    items = CurveTab.entries,
+                    selected = selection.curveTab,
+                    label = { it.label },
+                    onSelect = { onSelectionChange(selection.copy(curveTab = it)) }
+                )
+                CurveParams(
+                    params, selection.curveTab, onParamChange, onCommit, onDraggingChange,
+                    histogram
+                )
             }
         }
     }
 }
 
 /**
- * 「明暗」分类：明暗 / 白平衡 / 氛围（§4.0.10，原「调色」，`docs/TONING_DESIGN.md` §2.1 / §2.2）。
- *
- * ## 分组内的顺序是有讲究的
- *
- * 明暗组按 Lightroom 的顺序排：曝光 → 对比度 → 高光 → 阴影 → 白色色阶 → 黑色色阶。
- * 这**不是**从亮到暗的数学顺序，而是「先定整体、再分别管两端」的暗房习惯：
- * 先高光后阴影，因为压高光是比提阴影更常见的动作（天空总是先爆）。
- * 随机排序会让用户在滑块之间来回找，这是调色界面最容易踩的坑。
- *
- * ⚠️ 四个滑块的正方向**统一为「往亮推」**（与 Lightroom 一致，见 [EditParams] 的类文档）。
- *
- * ## 直方图（§4.0.10 新增）
- *
- * 「明暗」页顶部铺当前渲染图的 RGB 直方图 —— 拖动下面的滑块时分布实时变化，
- * 「先看像素堆在哪儿、再决定往哪边推」不再是盲调。数据由 `EditorScreen` 随每次渲染
- * 完成在后台重算（采样步长 4/8），不在渲染热路径上。
+ * 「细节」页（批次 D）：锐化/降噪/暗角/颗粒 4 项平铺 + 高级折叠（各修饰量与纹理）。
+ * 「降噪」平铺杆同时写亮度+色度两路（显示两路均值）；要分开调进高级层。
  */
 @Composable
-private fun LightParams(
-    params: EditParams,
-    tab: LightTab,
-    onParamChange: (EditParams) -> Unit,
-    onCommit: () -> Unit,
-    onDraggingChange: (Boolean) -> Unit
-) {
-    when (tab) {
-        // 组名由 Deck 顶部的分组 chips 承担（One-Surface：控制台不再重复标题）。
-        LightTab.WhiteBalance -> {
-            EditSlider("色温", params.temperature, -1f, 1f, 0.05f, { p, v -> p.copy(temperature = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            EditSlider("色调", params.tint, -1f, 1f, 0.05f, { p, v -> p.copy(tint = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("色温正 = 偏暖（增红减蓝）；色调正 = 偏品红。RAW 上这两项改的是线性增益，不会像 JPEG 那样一拉就出色阶断层。")
-        }
-
-        LightTab.Base -> {
-            EditSlider("曝光", params.exposureEv, -2f, 2f, 0.1f, { p, v -> p.copy(exposureEv = v) }, params, onParamChange, onCommit, onDraggingChange, format = EV)
-            EditSlider("对比度", params.contrast, -1f, 1f, 0.05f, { p, v -> p.copy(contrast = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("曝光 ±2 EV、对比度 ±100%。四个明暗滑块的正方向一律是「往亮推」（Lightroom 口径）。")
-        }
-
-        LightTab.Tone -> {
-            EditSlider("高光", params.highlights, -1f, 1f, 0.05f, { p, v -> p.copy(highlights = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            EditSlider("阴影", params.shadows, -1f, 1f, 0.05f, { p, v -> p.copy(shadows = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("高光/阴影分别压「已经存在」的亮部与暗部，各 50% 灰为界 —— 与曝光的整体平移正交。")
-        }
-
-        LightTab.Whites -> {
-            EditSlider("白色色阶", params.whites, -1f, 1f, 0.05f, { p, v -> p.copy(whites = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            EditSlider("黑色色阶", params.blacks, -1f, 1f, 0.05f, { p, v -> p.copy(blacks = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("白/黑色阶动的是两端锚点：白点定「多亮算纯白」，黑点定「多暗算纯黑」。")
-        }
-
-        LightTab.Recovery -> {
-            EditSlider("强度", params.highlightRecovery, 0f, 1f, 0.05f, { p, v -> p.copy(highlightRecovery = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
-            Hint("高光找回把线性域的压肩起点往下移：被曝光推到白点以上的云层只有它救得回来，其余滑块都只能压「已经存在」的亮度。")
-        }
-
-        LightTab.Atmosphere -> {
-            EditSlider("自然饱和度", params.vibrance, -1f, 1f, 0.05f, { p, v -> p.copy(vibrance = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            EditSlider("饱和度", params.saturation, -1f, 1f, 0.05f, { p, v -> p.copy(saturation = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            EditSlider("去朦胧", params.dehaze, -1f, 1f, 0.05f, { p, v -> p.copy(dehaze = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("自然饱和度按「这块颜色已经有多艳」反比加权：已经很艳的地方几乎不动，发灰的地方先亮起来 —— 护肤色靠的就是它。去朦胧是黑点 + 拉伸的一阶近似（完整版需要邻域估计）。")
-        }
-    }
-}
-
-
-/** 「颜色」分类：混色 / 分级（LUT 已移入「预设」，§4.0.10）。 */
-@Composable
-private fun ColorParams(
+private fun DetailPageParams(
     params: EditParams,
     selection: PanelSelection,
     onSelectionChange: (PanelSelection) -> Unit,
@@ -911,17 +1147,28 @@ private fun ColorParams(
     onCommit: () -> Unit,
     onDraggingChange: (Boolean) -> Unit
 ) {
-    when (selection.colorTab) {
-        ColorTab.Mix -> HslGroup(
-            params, selection.hslBand,
-            { onSelectionChange(selection.copy(hslBand = it)) },
-            onParamChange, onCommit, onDraggingChange
-        )
+    EditSlider("锐化", params.sharpenAmount, 0f, 1f, 0.05f, { p, v -> p.copy(sharpenAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
+    EditSlider(
+        "降噪", (params.nrLuminance + params.nrColor) / 2f, 0f, 1f, 0.05f,
+        { p, v -> p.copy(nrLuminance = v, nrColor = v) },
+        params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U
+    )
+    EditSlider("暗角", params.vignetteAmount, -1f, 1f, 0.05f, { p, v -> p.copy(vignetteAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+    EditSlider("颗粒", params.grainAmount, 0f, 1f, 0.05f, { p, v -> p.copy(grainAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
+    Hint("暗角负 = 压暗四角。降噪平铺杆同时调亮度+色度两路，分开调在「高级」里；半径/细节/纹理等修饰量也在高级层。")
 
-        ColorTab.Grading -> GradingGroup(
-            params, selection.gradeZone,
-            { onSelectionChange(selection.copy(gradeZone = it)) },
-            onParamChange, onCommit, onDraggingChange
+    AdvancedHeader(selection.detailAdvanced) {
+        onSelectionChange(selection.copy(detailAdvanced = !selection.detailAdvanced))
+    }
+    if (selection.detailAdvanced) {
+        GlassChipRow(
+            items = DetailTab.entries,
+            selected = selection.detailTab,
+            label = { it.label },
+            onSelect = { onSelectionChange(selection.copy(detailTab = it)) }
+        )
+        DetailParams(
+            params, selection.detailTab, onParamChange, onCommit, onDraggingChange
         )
     }
 }
@@ -1030,7 +1277,7 @@ private fun GradingGroup(
     Hint("一个分区 = 一档亮度范围，给它染一个颜色并抬/压明度。着色向量已减去自身亮度，所以中性灰不会被连带提亮 —— 这正是「电影感」的常见来源：阴影压青、高光偏橙。")
 }
 
-/** 内置 LUT（由一级分类降为「颜色」的二级，见 [EditorCategory]）。 */
+/** 内置 LUT（「滤镜」页的二级分组，见 [EditorCategory]）。 */
 @Composable
 private fun LutGroup(
     params: EditParams,
@@ -1238,7 +1485,7 @@ private fun MyPresetsSection(
 
 
 /**
- * 曲线分类：亮度曲线 + 红/绿/蓝三条分通道曲线，形态完全一致，只有作用对象不同。
+ * 曲线（调色高级层）：亮度曲线 + 红/绿/蓝三条分通道曲线，形态完全一致，只有作用对象不同。
  *
  * 三条分通道曲线**复用**同一套三锚点模型与同一个 [ColorMath.buildLumaLut]：
  * 「亮度曲线按比值整体缩放（保色相）」与「分通道曲线直接改该通道响应」是两件事，
@@ -1309,7 +1556,7 @@ private fun CurveParams(
 }
 
 /**
- * 细节分类（批次 4 + §4.0.10 吸收原「效果」）：锐化 / 降噪 / 暗角 / 质感 / 颗粒。
+ * 细节高级层（批次 D）：锐化 / 降噪 / 暗角 / 质感 / 颗粒的修饰量。
  *
  * ## 为什么值一个独立的一级分类
  *
@@ -1460,7 +1707,7 @@ private fun DetailParams(
 }
 
 /**
- * 预设分类（§4.0.10 起含两个二级分组）：
+ * 滤镜页（批次 D 由「预设」更名，含三个二级分组）：
  * - **风格**（`docs/UI_DESIGN.md` §1.5 的 **A 档**）：卡片带**真实缩略图**的参数栈预设；
  * - **滤镜**：内置 LUT（从「颜色」迁入 —— LUT 就是一套固化调色，与预设同属「一键风格」）。
  *
@@ -1485,7 +1732,11 @@ private fun PresetParams(
     canSaveCurrent: Boolean = false,
     onSaveCurrent: (String) -> Unit = {},
     onDeleteCustom: (String) -> Unit = {},
-    onImport: (android.net.Uri) -> Unit = {}
+    onImport: (android.net.Uri) -> Unit = {},
+    sceneLabel: String = "",
+    recommendedPresetIds: List<String> = emptyList(),
+    adaptiveEnabled: Boolean = true,
+    onAdaptiveChange: (Boolean) -> Unit = {}
 ) {
     when (tab) {
         PresetTab.My -> {
@@ -1501,6 +1752,44 @@ private fun PresetParams(
             )
         }
         PresetTab.Style -> {
+            // 批次 G 场景推荐位：按画面场景启发式排序的推荐预设（可忽略，手动选择优先）
+            val recommended = recommendedPresetIds
+                .mapNotNull { id -> presets.firstOrNull { it.id == id } }
+            if (recommended.isNotEmpty()) {
+                GroupLabel(if (sceneLabel.isNotEmpty()) "适配画面 · $sceneLabel" else "适配画面")
+                PresetThumbRow(
+                    items = recommended,
+                    selected = recommended.firstOrNull { it.id == activePresetId },
+                    label = { it.name + " ·推荐" },
+                    thumb = { presetThumbs[it.id] },
+                    onSelect = onPreset
+                )
+                Hint("按场景（亮度/色温/人像占比）启发式推荐，只是排序建议；手动选的预设永远优先。")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "预设强度自适应",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "画面已艳/对比已强时套用预设自动降强度（强度环可再调）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Spacing.xs)
+                    )
+                }
+                Switch(
+                    checked = adaptiveEnabled,
+                    onCheckedChange = onAdaptiveChange,
+                    colors = amberSwitchColors()
+                )
+            }
             GroupLabel("风格预设")
             PresetThumbRow(
                 items = presets,

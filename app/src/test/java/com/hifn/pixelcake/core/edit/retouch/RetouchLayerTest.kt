@@ -79,7 +79,12 @@ class RetouchLayerTest {
             eyeCentroid = anchor?.let { it.eyeX to it.eyeY }
         )
         Inpaint.apply(px, w, h, state.inpaint)
-        ColorTransfer.apply(px, w, h, state.colorTransfer)
+        // 批次 G 追色肤色保护：编排层把真实皮肤蒙版传给追色降权（FullMask/null 不传），
+        // 参照实现必须同口径，否则椭圆蒙版用例在蒙版顶行先不一致。
+        ColorTransfer.apply(
+            px, w, h, state.colorTransfer,
+            skinMask = if (mask != null && mask !== FullMask) m else null
+        )
         return px
     }
 

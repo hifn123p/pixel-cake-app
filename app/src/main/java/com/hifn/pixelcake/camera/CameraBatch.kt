@@ -7,6 +7,7 @@ import com.hifn.pixelcake.core.camera.AutoRetouchPolicy
 import com.hifn.pixelcake.core.decode.Decoder
 import com.hifn.pixelcake.core.decode.ExportFormat
 import com.hifn.pixelcake.core.decode.Exporter
+import com.hifn.pixelcake.core.edit.AutoPipelineOptions
 import com.hifn.pixelcake.core.edit.EditEngine
 import com.hifn.pixelcake.core.edit.RetouchScale
 import com.hifn.pixelcake.core.edit.preset.Preset
@@ -121,6 +122,7 @@ object CameraBatch {
         preset: Preset,
         longEdge: Int,
         autoRetouch: Boolean = true,
+        options: AutoPipelineOptions = AutoPipelineOptions(),
         onProgress: (Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): Summary = withContext(Dispatchers.IO) {
@@ -150,7 +152,10 @@ object CameraBatch {
             mapOf(
                 "total" to photos.size, "preset" to preset.name,
                 "presetId" to preset.id, "longEdge" to longEdge,
-                "autoRetouch" to autoRetouch
+                "autoRetouch" to autoRetouch,
+                "wbMode" to options.wbMode.name,
+                "adaptivePreset" to options.adaptivePreset,
+                "anchor" to options.group.describe()
             )
         )
 
@@ -234,7 +239,7 @@ object CameraBatch {
                 // 单张兜底：渲染/解码可能抛 OOM（`Error` 也算），一律转成失败项记入 items，
                 // 绝不让一张毁掉整批（PHASE_DESIGN_HISTORY.md（P2 部分） §D6「任何一步失败都返回带原因的报告」）。
                 val result = try {
-                    processOne(context, target, photo, preset, longEdge, autoRetouch)
+                    processOne(context, target, photo, preset, longEdge, autoRetouch, options)
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
                 } catch (t: Throwable) {
@@ -315,7 +320,8 @@ object CameraBatch {
         photo: CameraPhoto,
         preset: Preset,
         longEdge: Int,
-        autoRetouch: Boolean
+        autoRetouch: Boolean,
+        options: AutoPipelineOptions = AutoPipelineOptions()
     ): ItemResult {
         val name = targetName(photo)
         var stage = "渲染"
@@ -335,7 +341,8 @@ object CameraBatch {
                     context, file, photo, preset, autoRetouch,
                     targetW = photo.info.imageWidth,
                     targetH = photo.info.imageHeight,
-                    decoded = null
+                    decoded = null,
+                    options = options
                 )
                 status = outcome.statusText
                 stage = "渲染"
@@ -345,7 +352,8 @@ object CameraBatch {
                     maxLongSide = longEdge,
                     p = outcome.params,
                     retouch = RetouchScale.toRenderState(outcome.retouch, w, h),
-                    mask = outcome.mask
+                    mask = outcome.mask,
+                    landmarks = outcome.landmarks
                 ) { true }
                 val renderMs = System.currentTimeMillis() - renderStarted
                 // 渲染后的严格核对：蒙版是按代理图的最终朝向算的，成片必须与它同向。
@@ -370,12 +378,14 @@ object CameraBatch {
                     )
                     rendered.recycle()
                     status = "仅调色（成片方向与代理图不一致）"
+                    // 方向不一致重渲：蒙版与关键点一并撤下（坐标都不可信）
                     bitmap = EditEngine.renderLinearFile(
                         path = file.absolutePath,
                         maxLongSide = longEdge,
                         p = outcome.params,
                         retouch = RetouchScale.toRenderState(outcome.retouch, w, h),
-                        mask = null
+                        mask = null,
+                        landmarks = emptyList()
                     ) { true }
                 }
                 if (bitmap == null) {
@@ -418,7 +428,8 @@ object CameraBatch {
                         val outcome = AutoRetouchAnalyzer.analyze(
                             context, file, photo, preset, autoRetouch,
                             targetW = w, targetH = h,
-                            decoded = decoded.bitmap
+                            decoded = decoded.bitmap,
+                            options = options
                         )
                         status = outcome.statusText
                         stage = "渲染"
@@ -430,7 +441,8 @@ object CameraBatch {
                         val renderStarted = System.currentTimeMillis()
                         val ok = EditEngine.renderIntoSrgb(
                             target, decoded.bitmap, outcome.params,
-                            RetouchScale.toRenderState(outcome.retouch, w, h), outcome.mask
+                            RetouchScale.toRenderState(outcome.retouch, w, h), outcome.mask,
+                            landmarks = outcome.landmarks
                         )
                         val renderMs = System.currentTimeMillis() - renderStarted
                         if (!ok) throw IllegalStateException("srgb render size mismatch ${w}x$h")
@@ -480,12 +492,26 @@ object CameraBatch {
                 "status" to outcome.plan.status.label, "reason" to outcome.plan.reason,
                 "smoothing" to outcome.retouch.neutralGray.strength,
                 "radiusNorm" to outcome.retouch.neutralGray.radiusNorm,
+                "brighten" to outcome.retouch.skinBrighten,
+                "blemish" to outcome.retouch.autoBlemish,
+                "landmarks" to outcome.landmarks.size,
+                "underEye" to outcome.plan.underEye,
+                "eyeSparkle" to outcome.plan.eyeSparkle,
+                "teeth" to outcome.plan.teeth,
+                "landmarkNote" to outcome.plan.landmarkNote.ifEmpty { "-" },
+                "personAttr" to outcome.retouch.personAttribute.name,
                 "hasMask" to (outcome.mask != null),
                 "expEv" to p.exposureEv, "contrast" to p.contrast,
                 "temperature" to p.temperature, "tint" to p.tint,
                 "vibrance" to p.vibrance, "saturation" to p.saturation,
                 "colorRef" to outcome.retouch.colorTransfer.refId,
-                "colorIntensity" to outcome.retouch.colorTransfer.intensity
+                "colorIntensity" to outcome.retouch.colorTransfer.intensity,
+                "scene" to outcome.sceneLabel,
+                "presetUsed" to outcome.presetUsedId,
+                "adaptFactor" to outcome.adaptiveFactor,
+                "anchor" to outcome.anchorNote,
+                "driftEv" to outcome.driftEv,
+                "driftTemp" to outcome.driftTemp
             )
         )
     }

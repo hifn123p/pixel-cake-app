@@ -2,6 +2,8 @@ package com.hifn.pixelcake.core.camera
 
 import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.ColorTransferParams
+import com.hifn.pixelcake.core.edit.PersonAttribute
+import com.hifn.pixelcake.core.edit.PersonProfile
 import com.hifn.pixelcake.core.edit.RetouchState
 import kotlin.math.abs
 
@@ -27,6 +29,19 @@ import kotlin.math.abs
  *   手动编辑器里的液化不受影响；
  * - 追色：只沿用预设自带的参考与强度（封顶 [MAX_COLOR_TRANSFER]），
  *   预设没配就不 invent 参考图；
+ * - 美白/祛痘（批次 E）：预设给了用预设值、没给用保守默认，封顶
+ *   [MAX_BRIGHTEN]/[MAX_BLEMISH]，多人再降一档；
+ * - 眼部/牙齿（批次 F）：关键点逐脸锚定、小强度保守档（封顶
+ *   [MAX_UNDER_EYE]/[MAX_EYE_SPARKLE]/[MAX_TEETH]）；多人不降档
+ *   （逐脸区域互不串扰，与合并蒙版的磨皮不同）；关键点不可用/未检出
+ *   ⇒ 三项归零 + [Plan.landmarkNote] 标注，其余精修照常；
+ * - 五官修形（瘦鼻/颧骨/下颌线）自动恒关：与液化同一口径，无人盯着的
+ *   形变不进自动流水线（手动编辑器不受影响）；
+ * - 身体修形（瘦腰/瘦臂/拉腿）与轻妆（唇色/腮红，批次 H）自动恒关：
+ *   [Plan.toRetouchState] 只组装眼部/牙齿三项，其余 BeautyParams 全零，
+ *   预设里带的 waistSlender/lipColor 不进自动流水线（日志 bodyShaping/makeup=off）；
+ * - 人物属性分档（批次 E）：手动覆盖（预设携带）优先，否则启发式判定，
+ *   倍率缩放磨皮/美白/祛痘的自动量；液化倍率只记录，液化恒关不变；
  * - 任一前置条件不满足（无人脸/置信低/模型不可用/覆盖异常/代理方向不一致）
  *   ⇒ 只调色 + 明确原因，绝不拿全幅蒙版冒充皮肤蒙版。
  *
@@ -48,6 +63,36 @@ object AutoRetouchPolicy {
 
     /** 追色强度上限（预设常见 0.3~0.7，自动流水线封到 0.6）。 */
     const val MAX_COLOR_TRANSFER = 0.6f
+
+    /** 美白强度上限（批次 E 保守档：自动流水线无人盯着，宁可不白不可假白）。 */
+    const val MAX_BRIGHTEN = 0.25f
+
+    /** 预设未配美白时的默认强度。 */
+    const val DEFAULT_BRIGHTEN = 0.15f
+
+    /** 自动祛痘强度上限（误检代价是抹掉痣/雀斑，封顶比手动滑杆保守）。 */
+    const val MAX_BLEMISH = 0.4f
+
+    /** 预设未配祛痘时的默认强度。 */
+    const val DEFAULT_BLEMISH = 0.25f
+
+    /** 黑眼圈/眼袋提亮上限（批次 F：眼下区提亮过头会显浮肿，保守封顶）。 */
+    const val MAX_UNDER_EYE = 0.35f
+
+    /** 预设未配黑眼圈时的默认强度。 */
+    const val DEFAULT_UNDER_EYE = 0.20f
+
+    /** 眼神光上限（虹膜提亮+对比，自动档只给一点）。 */
+    const val MAX_EYE_SPARKLE = 0.30f
+
+    /** 预设未配眼神光时的默认强度。 */
+    const val DEFAULT_EYE_SPARKLE = 0.15f
+
+    /** 牙齿美白上限（保守：防瓷片感）。 */
+    const val MAX_TEETH = 0.30f
+
+    /** 预设未配牙齿美白时的默认强度。 */
+    const val DEFAULT_TEETH = 0.15f
 
     /** 人脸置信门槛：检测器内部已滤到 0.6，自动精修再抬一档。 */
     const val MIN_FACE_SCORE = 0.70f
@@ -93,7 +138,21 @@ object AutoRetouchPolicy {
         val maskAvailable: Boolean,
         val coverage: Float,
         val proxyAspectOk: Boolean,
-        val presetRetouch: RetouchState
+        val presetRetouch: RetouchState,
+        // —— 批次 E：人物属性判定信号（带默认值，旧调用点不改）——
+        /** 手动覆盖（预设携带）；Auto = 走启发式。 */
+        val personAttribute: PersonAttribute = PersonAttribute.Auto,
+        /** 最大人脸框面积 / 画面面积。 */
+        val faceAreaRatio: Float = 0f,
+        /** 皮肤区平均色 sRGB 0..1（无统计时 0，启发式回中性）。 */
+        val skinMeanR: Float = 0f,
+        val skinMeanG: Float = 0f,
+        val skinMeanB: Float = 0f,
+        // —— 批次 F：关键点事实（带默认值，旧调用点不改）——
+        /** 关键点模型是否可用；false = 模型缺失/推理失败（与「跑通但无脸」区分）。 */
+        val landmarkAvailable: Boolean = false,
+        /** 通过 presence 门槛的逐脸关键点数。 */
+        val landmarkCount: Int = 0
     )
 
     /**
@@ -112,7 +171,23 @@ object AutoRetouchPolicy {
         val radiusNorm: Float,
         val colorTransfer: ColorTransferParams,
         val multiFace: Boolean,
-        val reason: String
+        val reason: String,
+        // —— 批次 E（带默认值，copy(reason=…) 等旧用法不变）——
+        /** 实际执行的美白强度（仅调色时 0）。 */
+        val brighten: Float = 0f,
+        /** 实际执行的自动祛痘强度（仅调色时 0）。 */
+        val blemish: Float = 0f,
+        /** 解析后的人物属性（手动覆盖或启发式判定；日志标注）。 */
+        val personAttribute: PersonAttribute = PersonAttribute.Auto,
+        // —— 批次 F（带默认值，旧构造/copy 用法不变）——
+        /** 实际执行的黑眼圈提亮强度（无关键点/仅调色时 0）。 */
+        val underEye: Float = 0f,
+        /** 实际执行的眼神光强度（同上）。 */
+        val eyeSparkle: Float = 0f,
+        /** 实际执行的牙齿美白强度（同上）。 */
+        val teeth: Float = 0f,
+        /** 关键点降级标注（空 = 关键点正常执行）；诊断行/日志直接展示。 */
+        val landmarkNote: String = ""
     ) {
         /**
          * 组装渲染用的 [RetouchState]：液化恒关（[BeautyParams] 全零）、
@@ -124,9 +199,18 @@ object AutoRetouchPolicy {
                 strength = smoothing,
                 radiusNorm = radiusNorm
             ),
-            beauty = BeautyParams(),
+            // 批次 F：只带眼部/牙齿三项；修形与蒙版液化恒关（BeautyParams 其余全零）
+            beauty = BeautyParams(
+                underEyeBrighten = underEye,
+                eyeSparkle = eyeSparkle,
+                teethWhiten = teeth
+            ),
             inpaint = emptyList(),
-            colorTransfer = colorTransfer
+            colorTransfer = colorTransfer,
+            skinBrighten = brighten,
+            autoBlemish = blemish,
+            personAttribute = personAttribute,
+            blemishExclusions = emptyList()
         )
     }
 
@@ -181,6 +265,28 @@ object AutoRetouchPolicy {
             DEFAULT_RADIUS_NORM
         }).coerceIn(0.004f, MAX_RADIUS_NORM)
         val multi = (inputs.faceCount ?: 0) >= 2
+        // 人物属性：手动覆盖优先，否则启发式（判不准中性）。降级时也解析，
+        // 日志里能看到「这张按什么档判的」，但强度字段在仅调色时恒 0。
+        val resolvedAttribute = PersonProfile.resolve(
+            inputs.personAttribute,
+            PersonProfile.Signals(
+                faceAreaRatio = inputs.faceAreaRatio,
+                skinMeanR = inputs.skinMeanR,
+                skinMeanG = inputs.skinMeanG,
+                skinMeanB = inputs.skinMeanB,
+                skinCoverage = inputs.coverage,
+                faceCount = inputs.faceCount ?: 0
+            )
+        )
+        val multipliers = PersonProfile.multipliersFor(resolvedAttribute)
+
+        // 关键点降级标注（批次 F）：仅调色时眼部/牙齿必然不执行，原因与主降级一致，
+        // 不重复标注；已精修时单独说明关键点这一项的去留。
+        val landmarkNote = when {
+            !inputs.landmarkAvailable -> "关键点不可用：眼部/牙齿跳过"
+            inputs.landmarkCount <= 0 -> "未检出关键点：眼部/牙齿跳过"
+            else -> ""
+        }
 
         fun toningOnly(reason: String): Plan = Plan(
             status = Status.TONING_ONLY,
@@ -188,7 +294,9 @@ object AutoRetouchPolicy {
             radiusNorm = radiusNorm,
             colorTransfer = colorTransfer,
             multiFace = multi,
-            reason = reason
+            reason = reason,
+            personAttribute = resolvedAttribute,
+            landmarkNote = landmarkNote
         )
 
         if (!inputs.autoEnabled) return toningOnly("自动精修已关闭")
@@ -205,10 +313,38 @@ object AutoRetouchPolicy {
         } else {
             DEFAULT_SMOOTHING
         }
+        val scaledBase = base * multipliers.smoothing
         val smoothing = if (multi) {
-            (base * MULTI_SMOOTHING_FACTOR).coerceAtMost(MAX_SMOOTHING_MULTI)
+            (scaledBase * MULTI_SMOOTHING_FACTOR).coerceAtMost(MAX_SMOOTHING_MULTI)
         } else {
-            base.coerceAtMost(MAX_SMOOTHING_SINGLE)
+            scaledBase.coerceAtMost(MAX_SMOOTHING_SINGLE)
+        }
+        val brightenBase = if (preset.skinBrighten > 0f) preset.skinBrighten else DEFAULT_BRIGHTEN
+        val brighten = (brightenBase * multipliers.brighten *
+            if (multi) MULTI_SMOOTHING_FACTOR else 1f).coerceAtMost(MAX_BRIGHTEN)
+        val blemishBase = if (preset.autoBlemish > 0f) preset.autoBlemish else DEFAULT_BLEMISH
+        val blemish = (blemishBase * multipliers.blemish *
+            if (multi) MULTI_SMOOTHING_FACTOR else 1f).coerceAtMost(MAX_BLEMISH)
+        // 批次 F 眼部/牙齿：关键点逐脸锚定，多人不降档；无关键点三项归零。
+        val landmarkOk = inputs.landmarkAvailable && inputs.landmarkCount > 0
+        fun landmarkStrength(presetValue: Float, default: Float, max: Float): Float {
+            if (!landmarkOk) return 0f
+            val base = if (presetValue > 0f) presetValue else default
+            return (base * multipliers.eyeTeeth).coerceAtMost(max)
+        }
+        val underEye = landmarkStrength(
+            preset.beauty.underEyeBrighten, DEFAULT_UNDER_EYE, MAX_UNDER_EYE
+        )
+        val eyeSparkle = landmarkStrength(
+            preset.beauty.eyeSparkle, DEFAULT_EYE_SPARKLE, MAX_EYE_SPARKLE
+        )
+        val teeth = landmarkStrength(
+            preset.beauty.teethWhiten, DEFAULT_TEETH, MAX_TEETH
+        )
+        val attributeNote = if (resolvedAttribute != PersonAttribute.Auto) {
+            "（属性：${resolvedAttribute.label}）"
+        } else {
+            ""
         }
         return Plan(
             status = Status.REFINED,
@@ -216,7 +352,14 @@ object AutoRetouchPolicy {
             radiusNorm = radiusNorm,
             colorTransfer = colorTransfer,
             multiFace = multi,
-            reason = if (multi) "多人：磨皮降档、液化禁用" else "单人精修"
+            reason = (if (multi) "多人：磨皮降档、液化禁用" else "单人精修") + attributeNote,
+            brighten = brighten,
+            blemish = blemish,
+            personAttribute = resolvedAttribute,
+            underEye = underEye,
+            eyeSparkle = eyeSparkle,
+            teeth = teeth,
+            landmarkNote = landmarkNote
         )
     }
 }

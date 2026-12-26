@@ -56,6 +56,32 @@ class ColorTransferTest {
     }
 
     @Test
+    fun skinProtectionDampsSkinPixelsOnly() {
+        // 批次 G 肤色保护：左半皮肤权重 1、右半 0。平整 128 + portra 满强度：
+        // 非皮肤 R=140；皮肤 eff=1*(1-0.55)=0.45 → R=140*0.45+128*0.55=133.4→133
+        val px = flat(128)
+        val weights = FloatArray(px.size) { i -> if (i % 8 < 4) 1f else 0f }
+        val stats = ColorTransfer.Stats(128.0, 128.0, 128.0, 1.0, 1.0, 1.0)
+        ColorTransfer.applyWithStats(
+            px, px.size,
+            ColorTransferParams(refId = "portra", intensity = 1f),
+            stats, skinWeights = weights
+        )
+        assertEquals(133, channel(px[0], 16))
+        assertEquals(140, channel(px[7], 16))
+    }
+
+    @Test
+    fun noSkinWeightsKeepsOriginalBehavior() {
+        val a = flat(128)
+        val b = flat(128)
+        val params = ColorTransferParams(refId = "portra", intensity = 0.7f)
+        ColorTransfer.apply(a, 8, 8, params)
+        ColorTransfer.apply(b, 8, 8, params, skinMask = null)
+        assertEquals(a.contentHashCode(), b.contentHashCode())
+    }
+
+    @Test
     fun bwMonoProducesGrayscale() {
         // 纯红像素 (230, 60, 60) 在 mono=true 时三通道共用亮度 z-score ⇒ 输出三通道完全相等。
         val px = IntArray(8)

@@ -106,11 +106,18 @@ import androidx.compose.ui.unit.sp
 import com.hifn.pixelcake.core.decode.ExportFormat
 import com.hifn.pixelcake.core.edit.CropRect
 import com.hifn.pixelcake.core.edit.EditCrop
+import com.hifn.pixelcake.core.edit.AutoEnhance
+import com.hifn.pixelcake.core.edit.AutoParams
+import com.hifn.pixelcake.core.edit.GroupBaseline
+import com.hifn.pixelcake.core.edit.PresetAdapt
+import com.hifn.pixelcake.core.edit.SceneClassifier
 import com.hifn.pixelcake.core.edit.EditParams
 import com.hifn.pixelcake.diag.DebugLog
 import com.hifn.pixelcake.core.edit.Histogram
 import com.hifn.pixelcake.core.edit.lerped
+import com.hifn.pixelcake.core.edit.NormalizedStroke
 import com.hifn.pixelcake.core.edit.ObjectLayer
+import com.hifn.pixelcake.core.edit.PersonProfile
 import com.hifn.pixelcake.core.edit.ObjectScope
 import com.hifn.pixelcake.core.edit.RetouchState
 import com.hifn.pixelcake.core.edit.hasScope
@@ -239,14 +246,14 @@ private val HUD_VALUE_SPLIT = Regex("^([+-]?[0-9.,]+)(.*)$")
  *
  * ```
  * ┌────────────────────────────┐
- * │ 顶栏（玻璃胶囊，悬浮）        │ ← 返回 撤销 重做 历史 分割 自动增强 导出
+ * │ 顶栏（玻璃胶囊，悬浮）        │ ← 返回 撤销 重做 历史 分割 导出
  * │ 读数带 40dp（直方图卡+状态）  │ ← UI3.1 §03：两者都在照片**上方**，不压照片
  * │                            │
  * │      照片（全屏画布）        │ ← 缩放 / 平移 / 长按对比 / 涂抹
  * │   [中央 HUD：巨大读数]       │ ← 拖滑块时浮现
  * ├────────────────────────────┤
  * │ Deck 控制台（内容自适应）     │ ← 作用域 chips + 分组 chips + 当前组内容
- * │ Rail 工具栏（六工具）        │ ← 图标 + 文字，琥珀选中
+ * │ Rail 工具栏（五类）        │ ← 图标 + 文字，琥珀选中
  * └────────────────────────────┘
  * ```
  *
@@ -371,14 +378,18 @@ fun EditorScreen(
     onExport: () -> Unit,
     onExportFormatChange: (ExportFormat) -> Unit = {},
     onCancelExport: () -> Unit = {},
-    onAutoEnhance: (Triple<FloatArray, FloatArray, FloatArray>?) -> Unit = {},
     jpegQuality: Int = 92,
+    // 批次 G（带默认值）：白平衡氛围档 / 预设强度自适应（与设置页同一状态）
+    wbAmbience: Boolean = false,
+    onWbAmbienceChange: (Boolean) -> Unit = {},
+    presetAdaptive: Boolean = true,
+    onPresetAdaptiveChange: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     var showOriginal by remember { mutableStateOf(false) }
-        // v0.7.5（流程审计 J1）：默认落点改「明暗」—— 首次用户的高频任务是曝光，
-    // 不是磨皮/美型（旧默认让每个会话都多一次无意义点击）。
-    var category by remember { mutableStateOf(EditorCategory.Light) }
+    // 批次 D：默认落点「AI精修」—— 打开编辑器的第一需求是「一键变好看」，
+    // 不是曝光滑杆（菜单精简的出发点，见 docs/AUDIT_GAP_PIXCAKE.md §3）。
+    var category by remember { mutableStateOf(EditorCategory.AiRetouch) }
     // 作用域（批次 5）：`null` = 整图。选择态不进快照；key=original 防跨图残留。
     var activeScope by remember(original) { mutableStateOf<ObjectScope?>(null) }
     val scope: ObjectScope? = activeScope?.takeIf { layers.hasScope(it) }
@@ -405,7 +416,78 @@ fun EditorScreen(
     // onParamChange，而 AppRoot 在 onParamChange 里无条件清 activePresetId ⇒
     // 第一格拖动就把预设取消、环在指下消失（node 销毁连 commit 都发不出）。
     // 强度环是预设的一部分，不是「手动改动」。
-    var presetAmount by remember(activePresetId) { mutableStateOf(1f) }
+    // 批次 G：场景统计按原图算一次（不随编辑漂移）；推荐位与强度自适应共用。
+    val sceneInfo = remember(original, objectMasks) {
+        sceneInfoOf(original, objectMasks)
+    }
+    var presetSeq by remember { mutableStateOf(0) }
+    var pendingPresetAmount by remember { mutableStateOf(1f) }
+    var presetAmount by remember(activePresetId, presetSeq) {
+        mutableStateOf(pendingPresetAmount)
+    }
+    // 手动选预设时按画面余量缩放初始强度（可关）；强度环显示缩放后的值，
+    // 用户拖环仍从整套预设等比回退（口径不变）。日志标注缩放量。
+    val onPresetAdaptive: (Preset) -> Unit = { p ->
+        val stats = sceneInfo?.stats
+        val factor = if (presetAdaptive && stats != null && p.id != "none") {
+            PresetAdapt.factor(
+                stats,
+                p.params.saturation + p.params.vibrance,
+                p.params.contrast + p.params.clarity
+            )
+        } else {
+            1f
+        }
+        pendingPresetAmount = factor
+        presetSeq++
+        if (factor < 1f) {
+            DebugLog.i(
+                DebugLog.TAG_EDIT, "preset adaptive scaled",
+                mapOf(
+                    "preset" to p.id, "factor" to factor,
+                    "scene" to (sceneInfo?.result?.scene?.label ?: "-")
+                )
+            )
+            onPreset(
+                p.copy(
+                    params = p.params.lerped(factor),
+                    retouch = p.retouch.lerped(factor)
+                )
+            )
+        } else {
+            onPreset(p)
+        }
+    }
+    // 批次 G 基准张：与相机联机组共用 GroupBaseline（同组 = 本次会话）
+    var baselineLabel by remember { mutableStateOf(GroupBaseline.holder.describe()) }
+    val onSetBaseline: () -> Unit = {
+        GroupBaseline.holder.setBaseline(
+            params, retouch, sceneInfo?.skinStats, "编辑器当前调法"
+        )
+        baselineLabel = GroupBaseline.holder.describe()
+        DebugLog.i(
+            DebugLog.TAG_EDIT, "baseline set from editor",
+            mapOf("hasSkinStats" to (sceneInfo?.skinStats != null))
+        )
+    }
+    val onSyncBaseline: () -> Unit = {
+        val holder = GroupBaseline.holder
+        val bp = holder.baselineParams
+        val br = holder.baselineRetouch
+        if (bp != null && br != null) {
+            onParamChange(bp)
+            onRetouchChange(br)
+            onParamCommit()
+            baselineLabel = "已把基准参数同步到当前照片（${holder.baselineSource}）"
+            DebugLog.i(DebugLog.TAG_EDIT, "baseline synced to editor photo", emptyMap())
+        } else {
+            baselineLabel = "还没有基准：先「设为基准」，或在相机页选基准张"
+        }
+    }
+    val onClearBaseline: () -> Unit = {
+        GroupBaseline.holder.clearAll()
+        baselineLabel = GroupBaseline.holder.describe()
+    }
     val onPresetAmount: (Float) -> Unit = { a ->
         presetAmount = a
         val preset = presets.firstOrNull { it.id == activePresetId }
@@ -458,12 +540,14 @@ fun EditorScreen(
     // 不会污染新簿 —— 这是把 provide 放在 Crossfade lambda 内部的原因。）
     val adjustRegistries = remember { mutableMapOf<Pair<EditorCategory, String>, ParamAdjustRegistry>() }
     fun groupKeyOf(cat: EditorCategory): String = when (cat) {
-        EditorCategory.Light -> selection.lightTab.name
-        EditorCategory.Color -> selection.colorTab.name
-        EditorCategory.Curve -> selection.curveTab.name
-        EditorCategory.Detail -> selection.detailTab.name
-        EditorCategory.Preset -> selection.presetTab.name
-        EditorCategory.Portrait -> "portrait"
+        EditorCategory.AiRetouch -> "ai"
+        EditorCategory.Filter -> selection.presetTab.name
+        // 高级折叠展开/切组即换登记簿，旧组规格不泄漏（与切二级分组同一口径）
+        EditorCategory.Tone ->
+            if (selection.toneAdvanced) "tone-" + selection.toneAdvancedTab.name else "tone"
+        EditorCategory.Detail ->
+            if (selection.detailAdvanced) "detail-" + selection.detailTab.name else "detail"
+        EditorCategory.Tools -> "tools"
     }
     val activeAdjustKey = category to groupKeyOf(category)
     val activeRegistry = adjustRegistries.getOrPut(activeAdjustKey) { ParamAdjustRegistry() }
@@ -555,7 +639,7 @@ fun EditorScreen(
     // 同一张图内迟一帧的直方图对启发式（自动增强）是可接受的，跨图陈旧才必须作废。
     val lastHistogramSource = remember { AtomicReference<Bitmap?>(null) }
     val histogram by produceState<Triple<FloatArray, FloatArray, FloatArray>?>(null, renderVersion, rendered) {
-        // P0-3 A8（修订）：换图先清旧值 —— 防止上一张图的陈旧直方图被 onAutoEnhance 消费
+        // P0-3 A8（修订）：换图先清旧值 —— 防止上一张图的陈旧直方图被一键精修消费
         if (lastHistogramSource.get() !== original) {
             value = null
             lastHistogramSource.set(original)
@@ -598,6 +682,111 @@ fun EditorScreen(
                     Triple(Histogram.normalize(hr), Histogram.normalize(hg), Histogram.normalize(hb))
                 }.getOrNull()
             }
+        }
+    }
+
+    // —— 一键精修（批次 D：原顶栏 wand 合并进 AI 精修页）——
+    //
+    // 打开时捕获基线参数 + 自动建议（AutoEnhance 三项），强度在两者间插值；
+    // 关闭恢复基线三项（其余参数保留用户期间的改动）。建议只算一次并存住：
+    // 应用后直方图已变，强度拖动时重算建议会漂移。换图复位开关与基线。
+    var oneClickBaseline by remember(original) { mutableStateOf<EditParams?>(null) }
+    var oneClickSuggestion by remember(original) { mutableStateOf<EditParams?>(null) }
+    // 批次 E/F：一键同时给人像建议（磨皮/美白/祛痘/眼部/牙齿 × 属性倍率），基线同理捕获/恢复
+    var oneClickRetouchBaseline by remember(original) { mutableStateOf<RetouchState?>(null) }
+    LaunchedEffect(original) {
+        if (selection.oneClickEnabled) {
+            selection = selection.copy(oneClickEnabled = false)
+        }
+    }
+    val onOneClickChange: (Boolean, Float, Boolean) -> Unit = { enabled, strength, commit ->
+        if (enabled) {
+            val h = histogram
+            if (h != null) {
+                if (oneClickBaseline == null) {
+                    oneClickBaseline = params
+                    oneClickSuggestion = AutoEnhance.suggest(h)
+                    oneClickRetouchBaseline = retouch
+                }
+                val base = oneClickBaseline!!
+                val sugg = oneClickSuggestion!!
+                val k = strength.coerceIn(0f, 1f)
+                // 批次 G 氛围档：一键的去暖分量打折，保留暖光（与自动流水线同口径）
+                val tempDelta = AutoParams.scaleTemperatureDelta(
+                    (sugg.temperature - base.temperature) * k,
+                    if (wbAmbience) {
+                        AutoParams.WhiteBalanceMode.Ambience
+                    } else {
+                        AutoParams.WhiteBalanceMode.Standard
+                    }
+                )
+                onParamChange(
+                    params.copy(
+                        exposureEv = base.exposureEv + (sugg.exposureEv - base.exposureEv) * k,
+                        contrast = base.contrast + (sugg.contrast - base.contrast) * k,
+                        temperature = base.temperature + tempDelta
+                    )
+                )
+                // 人像建议从基线算（不叠加）：强度拖动不累积；属性取当前选择
+                oneClickRetouchBaseline?.let { rBase ->
+                    val suggested = PersonProfile.oneClickRetouch(
+                        rBase, k, retouch.personAttribute
+                    )
+                    onRetouchChange(
+                        retouch.copy(
+                            neutralGray = retouch.neutralGray.copy(
+                                strength = suggested.neutralGray.strength
+                            ),
+                            skinBrighten = suggested.skinBrighten,
+                            autoBlemish = suggested.autoBlemish,
+                            // 批次 F：眼部/牙齿建议同批写入（修形不进一键）
+                            beauty = retouch.beauty.copy(
+                                underEyeBrighten = suggested.beauty.underEyeBrighten,
+                                eyeSparkle = suggested.beauty.eyeSparkle,
+                                teethWhiten = suggested.beauty.teethWhiten
+                            )
+                        )
+                    )
+                }
+                if (commit) {
+                    onParamCommit()
+                    DebugLog.i(
+                        DebugLog.TAG_EDIT, "one click retouch",
+                        mapOf("strength" to k, "ev" to sugg.exposureEv, "c" to sugg.contrast)
+                    )
+                }
+            }
+        } else {
+            val base = oneClickBaseline
+            if (base != null) {
+                onParamChange(
+                    params.copy(
+                        exposureEv = base.exposureEv,
+                        contrast = base.contrast,
+                        temperature = base.temperature
+                    )
+                )
+                oneClickRetouchBaseline?.let { rBase ->
+                    onRetouchChange(
+                        retouch.copy(
+                            neutralGray = retouch.neutralGray.copy(
+                                strength = rBase.neutralGray.strength
+                            ),
+                            skinBrighten = rBase.skinBrighten,
+                            autoBlemish = rBase.autoBlemish,
+                            beauty = retouch.beauty.copy(
+                                underEyeBrighten = rBase.beauty.underEyeBrighten,
+                                eyeSparkle = rBase.beauty.eyeSparkle,
+                                teethWhiten = rBase.beauty.teethWhiten
+                            )
+                        )
+                    )
+                }
+                if (commit) onParamCommit()
+            }
+            oneClickBaseline = null
+            oneClickSuggestion = null
+            oneClickRetouchBaseline = null
         }
     }
 
@@ -878,6 +1067,17 @@ fun EditorScreen(
                         },
                         onBrushStroke = onBrushStroke,
                         onInpaintStroke = onInpaintStroke,
+                        onBlemishEraseStroke = { nx, ny ->
+                            if (retouch.blemishExclusions.size < 256) {
+                                onRetouchChange(
+                                    retouch.copy(
+                                        blemishExclusions = retouch.blemishExclusions +
+                                            NormalizedStroke(nx, ny, inpaintRadius)
+                                    )
+                                )
+                                onRetouchCommit()
+                            }
+                        },
                         // —— 双通道：照片上横拖 = 调「当前激活参数」（量程全宽 = 全程）——
                         // 增量按「位移 / 画布宽 × 量程」换算，deck 滑块与 HUD 实时同步；
                         // 拖动起止即隐形式开关（chrome 退到 32% 残影）。
@@ -1339,9 +1539,32 @@ fun EditorScreen(
                                     onClearMask = onClearMask,
                                     onClearInpaint = onClearInpaint,
                                     onAutoMaskChange = onAutoMaskChange,
-                                    onPreset = onPreset,
+                                    onPreset = onPresetAdaptive,
+                                    sceneLabel = sceneInfo?.result?.scene?.label ?: "",
+                                    recommendedPresetIds = sceneInfo?.let {
+                                        SceneClassifier.recommendedPresetIds(it.result.scene)
+                                    } ?: emptyList(),
+                                    adaptiveEnabled = presetAdaptive,
+                                    onAdaptiveChange = onPresetAdaptiveChange,
+                                    wbAmbience = wbAmbience,
+                                    onWbAmbienceChange = onWbAmbienceChange,
+                                    baselineLabel = baselineLabel,
+                                    onSetBaseline = onSetBaseline,
+                                    onSyncBaseline = onSyncBaseline,
+                                    onClearBaseline = onClearBaseline,
                                     onLayerChange = { onLayersChange(layers.upsert(it)) },
                                     onLayerCommit = onLayersCommit,
+                                    oneClickAvailable = histogram != null,
+                                    onOneClickChange = onOneClickChange,
+                                    onOpenCrop = openCrop,
+                                    onRotate = onRotate,
+                                    blemishExclusionCount = retouch.blemishExclusions.size,
+                                    onClearBlemishExclusions = {
+                                        onRetouchChange(
+                                            retouch.copy(blemishExclusions = emptyList())
+                                        )
+                                        onRetouchCommit()
+                                    },
                                     onRemoveLayer = {
                                         scope?.let { sc ->
                                             onLayersChange(layers.without(sc))
@@ -1409,8 +1632,6 @@ fun EditorScreen(
                             if (splitCompare) showOriginal = false
                         },
                         onRotate = onRotate,
-                        onAutoEnhance = { onAutoEnhance(histogram) },
-                        histogramReady = histogram != null,
                         onExport = { showExport = true }
                     )
                 }
@@ -1434,7 +1655,7 @@ fun EditorScreen(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         // v0.7.4：直方图改**悬浮小卡**（见顶部 overlay），横屏不再占流式版面。
                             Spacer(Modifier.weight(1f))
-                        // ———— Rail 工具栏（六工具，图标 + 文字）————
+                        // ———— Rail 工具栏（五类，图标 + 文字）————
                         // Rail 同 deck 一起进亮档（审计 A-P2-1）：它是悬浮 chrome，
                         // 亮照片上石墨色玻璃同样「压不住」。
                         ChromeSkin(lightChrome) {
@@ -1453,7 +1674,6 @@ fun EditorScreen(
                                     if (cropModeNow.value) closeCrop()
                                     category = it
                                 },
-                                onOpenCrop = openCrop,
                                 modifier = Modifier.heightIn(min = RAIL_HEIGHT)
                             )
                         }
@@ -1622,7 +1842,7 @@ fun EditorScreen(
                 }
                 }
                 }
-                // ———— Rail 工具栏（六工具，图标 + 文字）————
+                // ———— Rail 工具栏（五类，图标 + 文字）————
                 ChromeSkin(lightChrome) {
                 Box(
                     modifier = Modifier
@@ -1638,7 +1858,6 @@ fun EditorScreen(
                             if (cropModeNow.value) closeCrop()
                             category = it
                         },
-                        onOpenCrop = openCrop,
                         modifier = Modifier.heightIn(min = RAIL_HEIGHT)
                     )
                 }
@@ -2128,8 +2347,6 @@ private fun EditorTopBar(
     onRedo: () -> Unit,
     splitCompare: Boolean,
     onToggleSplit: () -> Unit,
-    histogramReady: Boolean = false,
-    onAutoEnhance: () -> Unit = {},
     onRotate: () -> Unit = {},
     onExport: () -> Unit
 ) {
@@ -2173,13 +2390,8 @@ private fun EditorTopBar(
                         selected = splitCompare,
                         onClick = onToggleSplit
                     )
-                    Spacer(Modifier.width(Spacing.s))
-                    IconAction(
-                        def = AppIcons.Wand,
-                        label = "自动增强",
-                        enabled = histogramReady,
-                        onClick = onAutoEnhance
-                    )
+                    // 批次 D：原顶栏 wand（自动增强）与 AI 精修页「一键精修」合并，
+                    // 顶栏不再留第二个「自动」入口。
                     // v0.7.4：旋转迁入历史面板头部（顶栏容量有限，历史头部本就是
                     // 编辑动作行：撤销/重做/旋转）。
                     Spacer(Modifier.width(Spacing.s))
@@ -2399,6 +2611,7 @@ private fun Modifier.previewGestures(
     onParamDragEnd: () -> Unit = {},
     onBrushStroke: (Float, Float) -> Unit,
     onInpaintStroke: (Float, Float) -> Unit,
+    onBlemishEraseStroke: (Float, Float) -> Unit = { _, _ -> },
     onPressChanged: (Boolean) -> Unit
 ): Modifier = pointerInput(retouchTool, boxPx, contentSize, pickMode, onParamAdjust != null, onPick != null) {
     val slopPx = 8.dp.toPx()
@@ -2504,6 +2717,9 @@ private fun Modifier.previewGestures(
             if (retouchTool == "blemish") {
                 pointToContentNorm(first.position, boxPx, contentSize, readZoom(), readPan())
                     ?.let { onInpaintStroke(it.first, it.second) }
+            } else if (retouchTool == "blemishErase") {
+                pointToContentNorm(first.position, boxPx, contentSize, readZoom(), readPan())
+                    ?.let { onBlemishEraseStroke(it.first, it.second) }
             } else if (retouchTool == "none") {
                 if (pickMode) {
                     // 拾取模式：单击即命中测试（双击缩放在此期间让位）
@@ -2853,4 +3069,119 @@ private fun CropActionButton(label: String, filled: Boolean, onClick: () -> Unit
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
     }
+}
+
+
+/** 批次 G 编辑器场景信息：场景统计 + 分类 + 肤色统计（基准张用）。 */
+private data class SceneInfo(
+    val stats: SceneClassifier.SceneStats,
+    val result: SceneClassifier.Result,
+    val skinStats: AutoParams.SkinStats?
+)
+
+/**
+ * 从原图缩略采样算场景统计（只算一次/换图重算，不随编辑漂移 ——
+ * 推荐位若跟着已编辑画面跳，用户选预设时推荐自己变脸）。
+ * 人物/皮肤覆盖与肤色均值来自对象蒙版采样；蒙版不可用时覆盖记未知（-1）。
+ */
+private fun sceneInfoOf(original: Bitmap, objectMasks: ObjectMasks?): SceneInfo? {
+    return runCatching {
+        val side = 160
+        val scale = side.toFloat() / maxOf(original.width, original.height)
+        val tw = (original.width * scale).toInt().coerceAtLeast(1)
+        val th = (original.height * scale).toInt().coerceAtLeast(1)
+        val thumb = Bitmap.createScaledBitmap(original, tw, th, true)
+        try {
+            val pixels = IntArray(tw * th)
+            thumb.getPixels(pixels, 0, tw, 0, 0, tw, th)
+            val personMask = objectMasks?.maskFor(ObjectScope.Person)?.resampleTo(tw, th)
+            val skinMask = objectMasks?.maskFor(ObjectScope.Skin)?.resampleTo(tw, th)
+            var n = 0.0
+            var lumaSum = 0.0
+            var lumaSq = 0.0
+            var dark = 0.0
+            var bright = 0.0
+            var rSum = 0.0
+            var bSum = 0.0
+            var satSum = 0.0
+            var personSum = 0.0
+            var skinWeight = 0.0
+            var skinR = 0.0
+            var skinG = 0.0
+            var skinB = 0.0
+            for (y in 0 until th) {
+                for (x in 0 until tw) {
+                    val p = pixels[y * tw + x]
+                    val r = ((p shr 16) and 0xff) / 255.0
+                    val g = ((p shr 8) and 0xff) / 255.0
+                    val b = (p and 0xff) / 255.0
+                    val luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    n += 1.0
+                    lumaSum += luma
+                    lumaSq += luma * luma
+                    if (luma < 0.18) dark += 1.0
+                    if (luma > 0.82) bright += 1.0
+                    rSum += r
+                    bSum += b
+                    val maxC = maxOf(r, g, b)
+                    val minC = minOf(r, g, b)
+                    satSum += if (maxC > 0.0) (maxC - minC) / maxC else 0.0
+                    if (personMask != null) personSum += personMask.sample(x, y)
+                    if (skinMask != null) {
+                        val wgt = skinMask.sample(x, y).toDouble()
+                        if (wgt > 0.05) {
+                            skinWeight += wgt
+                            skinR += wgt * r
+                            skinG += wgt * g
+                            skinB += wgt * b
+                        }
+                    }
+                }
+            }
+            if (n <= 0.0) return@runCatching null
+            val mean = lumaSum / n
+            val skinCoverage = if (skinMask != null) {
+                (skinWeight / n).toFloat()
+            } else {
+                -1f
+            }
+            val skinStats = if (skinWeight > 0.0) {
+                AutoParams.SkinStats(
+                    meanR = (skinR / skinWeight).toFloat(),
+                    meanG = (skinG / skinWeight).toFloat(),
+                    meanB = (skinB / skinWeight).toFloat(),
+                    coverage = skinCoverage.coerceAtLeast(0f)
+                )
+            } else {
+                null
+            }
+            val meanR = rSum / n
+            val meanB = bSum / n
+            val stats = SceneClassifier.SceneStats(
+                meanLuma = mean.toFloat(),
+                darkFrac = (dark / n).toFloat(),
+                brightFrac = (bright / n).toFloat(),
+                warmth = if (meanR + meanB > 0.01) {
+                    ((meanR - meanB) / (meanR + meanB)).toFloat()
+                } else {
+                    0f
+                },
+                meanSaturation = (satSum / n).toFloat(),
+                contrastStd = kotlin.math.sqrt(
+                    (lumaSq / n - mean * mean).coerceAtLeast(0.0)
+                ).toFloat(),
+                personCoverage = if (personMask != null) {
+                    (personSum / n).toFloat()
+                } else {
+                    -1f
+                },
+                skinCoverage = skinCoverage,
+                skinLuma = skinStats?.luma ?: -1f,
+                faceCount = -1
+            )
+            SceneInfo(stats, SceneClassifier.classify(stats), skinStats)
+        } finally {
+            if (thumb !== original) thumb.recycle()
+        }
+    }.getOrNull()
 }
