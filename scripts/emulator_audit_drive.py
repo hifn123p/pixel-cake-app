@@ -110,16 +110,20 @@ def visible_node(root, attr, value, contains=False, top=0.0, bottom=1.0):
     return out
 
 
-def scroll_panel(up=True, y1=None, y2=None, ms=550, wait=0.75):
+def scroll_panel(up=True, y1=None, y2=None, ms=550, wait=0.75, x_frac=0.5):
     """在参数面板内容区滚一屏（y1/y2 是手指起点/终点比例，均落在 Deck 内容区内）。
 
     第 17 轮后按 v0.9.7 版式校准：Deck 上限 330dp（≈866px）+ 顶部钉住行（作用域/子页签）
     之后内容视口约 y=1479..2150（0.616..0.896）。上滑看下面用 0.82→0.62，
     下滑回顶部用 0.66→0.86（起点避开钉住行，否则手势落在不可滚区）。
+
+    x_frac：手势的横向落点比例。默认屏幕中线；曲线页（CurveEditor 消费拖动手势）
+    须传 0.04 —— 落在 Column 左侧内边距（实测 ScrollView 左缘 x=26、子内容左缘 x=68，
+    x≈43 在 verticalScroll 命中区内、子内容之外）。
     """
     if y1 is None or y2 is None:
         y1, y2 = (0.82, 0.62) if up else (0.66, 0.86)
-    swipe(int(W * 0.5), int(H * y1), int(W * 0.5), int(H * y2), ms=ms, wait=wait)
+    swipe(int(W * x_frac), int(H * y1), int(W * x_frac), int(H * y2), ms=ms, wait=wait)
 
 
 def scroll_panel_to_top(tag, max_swipes=10):
@@ -672,7 +676,10 @@ if curve_ok:
         curve_all += t or ""
         if ("亮度曲线" in curve_all) and ("中间调" in curve_all):
             break
-        scroll_panel(up=True)
+        # ⚠️ 第 19 轮实证：曲线页中央是 CurveEditor（消费拖动手势来拖锚点）——
+        # 屏幕中线竖滑被图编辑器吃掉，面板纹丝不动且误改了曲线（dump 里冒出「重置」）。
+        # 改在左侧内边距（x≈43：ScrollView 左缘 26、子内容左缘 68，命中滚动容器但不碰子控件）竖滑。
+        scroll_panel(up=True, x_frac=0.04)
     check("CURVE IN ADVANCED", ("亮度曲线" in curve_all) and ("中间调" in curve_all),
           detail="调色高级层曲线 tab（亮度/红/绿/蓝 + 黑场/中间调/白场）")
 else:
