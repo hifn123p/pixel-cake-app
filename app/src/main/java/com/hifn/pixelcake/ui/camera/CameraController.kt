@@ -148,8 +148,20 @@ class CameraController(
 
     var lastShot by mutableStateOf<LastShot?>(null)
 
-    /** 拍完自动出片（本次连接内的开关；是否真的写相册仍由设置里的「完成后自动导出」决定）。 */
-    var tetherOn by mutableStateOf(true)
+    /**
+     * 拍完自动出片（**本次连接**内的会话开关、不落盘；是否真的写相册
+     * 仍由设置里的「完成后自动导出」决定）。拨动它算一次新操作，清掉吸底区
+     * 常驻的批量结果行（见 [batchResultText]）。
+     */
+    private var tetherOnState by mutableStateOf(true)
+    var tetherOn: Boolean
+        get() = tetherOnState
+        set(value) {
+            if (value != tetherOnState) {
+                tetherOnState = value
+                clearBatchResult()
+            }
+        }
 
     var shutterBusy by mutableStateOf(false)
         private set
@@ -167,6 +179,31 @@ class CameraController(
     /** 一次性提示（界面自动淡出）。 */
     var notice by mutableStateOf<String?>(null)
 
+    /**
+     * 批量出片结果行（吸底区常驻）：如「批量完成：成功 3 · 失败 1（失败已保留选中，可重试）」。
+     *
+     * 不走 [notice] 的 NoticeToast：那是 2.8s 自动淡出的一次性提示，批量结果
+     * 恰恰要留着对照「哪几张还选中着」。常驻到**下一次操作**为止——改选择 /
+     * 换预设 / 拨自动出片开关 / 再出片 / 导入精修 / 按快门等都会清掉它
+     * （各入口调 [clearBatchResult]），换机身/断开也清。
+     */
+    var batchResultText by mutableStateOf<String?>(null)
+        private set
+
+    /** 结果行是否要警示色（有失败/未处理/取消/异常）。与 [batchResultText] 同步设置。 */
+    var batchResultWarn by mutableStateOf(false)
+        private set
+
+    private fun setBatchResult(text: String, warn: Boolean) {
+        batchResultText = text
+        batchResultWarn = warn
+    }
+
+    private fun clearBatchResult() {
+        batchResultText = null
+        batchResultWarn = false
+    }
+
     /** 诊断行（连接 / 轮询 / 出片的关键事件，可在界面展开）。 */
     var diagLines by mutableStateOf<List<String>>(emptyList())
         private set
@@ -177,7 +214,17 @@ class CameraController(
     /** 缩略图缓存（句柄 → 位图）。 */
     val thumbs = mutableStateMapOf<Int, Bitmap>()
 
-    private val thumbFailed = HashSet<Int>()
+    /**
+     * 已判定读不出的缩略图句柄（界面据此显示占位+文件名，不再无限转圈）。
+     * 必须是可观察状态：此前是私有 HashSet，失败了界面无从知道，圈转不停。
+     */
+    var thumbFailed by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    /** 每张缩略图的重试代次：[retryThumb] 自增，界面 LaunchedEffect 以此为 key 重新拉取。 */
+    var thumbRetryEpoch by mutableStateOf<Map<Int, Int>>(emptyMap())
+        private set
+
     private val thumbMutex = Mutex()
 
     /**
@@ -222,6 +269,18 @@ class CameraController(
             settings.cameraDefaultPresetId = value
         }
 
+    /**
+     * 设置里的 AI 精修总开关（只读暴露给自动出片行副标题拼装）。
+     * AppSettings 内部是 mutableStateOf 背ing，组合里读它会订阅变化，
+     * 设置页改了这边副标题跟着变，不另存一份状态免得漂移。
+     */
+    val autoRetouchEnabled: Boolean
+        get() = settings.cameraAutoRetouch
+
+    /** 设置里的「完成后自动导出」（关 = 系留只下载到缓存）。同上，只读暴露。 */
+    val tetherAutoExportEnabled: Boolean
+        get() = settings.tetherAutoExport
+
     val selectedPhotos: List<CameraPhoto>
         get() = photos.filter { it.handle in selectedHandles }
 
@@ -253,6 +312,7 @@ class CameraController(
 
     /** 换出片预设 = 换组：自动锚重置（旧锚的肤色目标属于上一套调法）。 */
     fun setPreset(id: String) {
+        clearBatchResult()
         if (id != presetId) {
             presetId = id
             GroupBaseline.holder.resetAnchor()
@@ -266,6 +326,7 @@ class CameraController(
 
     /** 把选中的第一张设为基准张：它被处理时成为组锚，之前的照片不回溯。 */
     fun designateBaselineFromSelected() {
+        clearBatchResult()
         val photo = selectedPhotos.firstOrNull() ?: run {
             notice = "先选中一张照片再设为基准"
             return
@@ -281,6 +342,7 @@ class CameraController(
 
     /** 同步到同组开关：开 = 后续出片以基准参数为基底并向基准肤色对齐。 */
     fun setBaselineSync(on: Boolean) {
+        clearBatchResult()
         if (on && GroupBaseline.holder.baselineParams == null) {
             notice = "还没有基准：在编辑器「AI精修」页设为基准，或先选基准张"
             return
@@ -294,6 +356,7 @@ class CameraController(
     }
 
     fun clearBaseline() {
+        clearBatchResult()
         GroupBaseline.holder.clearAll()
         refreshAnchorLabel()
         appendDiag("已清除基准与组锚（下一张精修重新成锚）")
@@ -541,10 +604,12 @@ class CameraController(
         liveFrame = null
         liveState = null
         thumbs.clear()
+        clearBatchResult()
         // 上一台机身留下的状态不带过来：判过「缩略图读不出」的句柄、ML 的单槽缓存
         // （缓存键里带句柄，换机身之后句柄会重用；顺带把「本次会话禁用」的 OOM 计数复位）、
         // 以及自动出片的记账（另一台相机的句柄空间与它无关）。
-        thumbFailed.clear()
+        thumbFailed = emptySet()
+        thumbRetryEpoch = emptyMap()
         MlFaceProvider.invalidate()
         MlMaskProvider.invalidate()
         MlLandmarkProvider.invalidate()
@@ -611,6 +676,7 @@ class CameraController(
     fun disconnect() {
         val g = gateway
         if (g == null || batchRunning) return
+        clearBatchResult()
         DebugLog.i(
             DebugLog.TAG_CAMERA, "disconnect start",
             mapOf("sid" to g.diagId, "label" to g.label, "sim" to g.simulated)
@@ -1045,6 +1111,7 @@ class CameraController(
     fun capture() {
         val g = gateway ?: return
         if (shutterBusy || batchRunning) return
+        clearBatchResult()
         shutterBusy = true
         scope.launch {
             val startedMs = System.currentTimeMillis()
@@ -1381,19 +1448,23 @@ class CameraController(
     // ———————————————— 相册 / 选择 / 出片 ————————————————
 
     fun toggleSelect(handle: Int) {
+        clearBatchResult()
         selectedHandles = if (handle in selectedHandles) selectedHandles - handle else selectedHandles + handle
     }
 
     fun toggleStar(handle: Int) {
+        clearBatchResult()
         starredHandles = if (handle in starredHandles) starredHandles - handle else starredHandles + handle
     }
 
     fun selectAllOrNone() {
+        clearBatchResult()
         selectedHandles = PhotoSelection.toggle(selectedHandles, photos.map { it.handle }.toSet())
     }
 
     /** 只选星标的（正好已全选星标时再点是全不选）：拍完先挑片、再一键出片。 */
     fun selectStarredOrNone() {
+        clearBatchResult()
         val handles = photos.map { it.handle }
         selectedHandles = PhotoSelection.toggle(
             selectedHandles,
@@ -1403,6 +1474,7 @@ class CameraController(
 
     /** 只选还没出片的：自动出片关过一阵、或个别失败之后，补出剩下的那几张。 */
     fun selectUnexportedOrNone() {
+        clearBatchResult()
         val handles = photos.map { it.handle }
         selectedHandles = PhotoSelection.toggle(
             selectedHandles,
@@ -1410,15 +1482,19 @@ class CameraController(
         )
     }
 
-    /** 加载一张缩略图（已加载 / 已判定失败则立即返回）。 */
+    /**
+     * 加载一张缩略图（已加载 / 已判定失败则立即返回）。
+     * 失败写入可观察的 [thumbFailed]，界面显示占位+文件名而不是无限转圈；
+     * 用户点占位上的「重试」走 [retryThumb] 把句柄移出失败集再拉一次。
+     */
     suspend fun ensureThumb(g: CameraGateway, handle: Int) {
         if (thumbs.containsKey(handle) || handle in thumbFailed) return
         val bitmap = thumbMutex.withLock {
             if (thumbs.containsKey(handle)) return
             val bytes = g.thumb(handle)
             if (bytes == null) {
-                thumbFailed.add(handle)
-                // v0.9.8：缩略图读不出（占位圈转不停）—— 详细模式留一行；常规模式不刷屏
+                thumbFailed = thumbFailed + handle
+                // v0.9.8：缩略图读不出 —— 详细模式留一行；常规模式不刷屏
                 DebugLog.v(DebugLog.TAG_CAMERA, "thumb failed", mapOf("handle" to handle, "sid" to g.diagId))
                 return
             }
@@ -1426,17 +1502,30 @@ class CameraController(
             delay(THUMB_YIELD_MS)
             withContext(Dispatchers.Default) { decodeJpeg(bytes, THUMB_EDGE) }
         } ?: run {
-            thumbFailed.add(handle)
+            thumbFailed = thumbFailed + handle
             return
         }
         if (thumbs.size > THUMB_CACHE_MAX) thumbs.clear()
         thumbs[handle] = bitmap
     }
 
+    /**
+     * 重试一张失败的缩略图：移出 [thumbFailed] 并自增重试代次，
+     * 界面 LaunchedEffect(gateway, handle, epoch) 随即重新调 [ensureThumb]。
+     * 再次失败会重新进失败集、占位回来，不会转圈等死。
+     */
+    fun retryThumb(handle: Int) {
+        if (handle !in thumbFailed) return
+        thumbFailed = thumbFailed - handle
+        thumbRetryEpoch = thumbRetryEpoch + (handle to ((thumbRetryEpoch[handle] ?: 0) + 1))
+        DebugLog.v(DebugLog.TAG_CAMERA, "thumb retry", mapOf("handle" to handle))
+    }
+
     /** 把一张照片拉到本地缓存并交给编辑器。 */
     fun importToEditor(photo: CameraPhoto, onOpen: (File) -> Unit) {
         val g = gateway ?: return
         if (busy || batchRunning) return
+        clearBatchResult()
         busy = true
         progressText = "正在拉取 ${photo.filename}…"
         scope.launch {
@@ -1463,11 +1552,18 @@ class CameraController(
         }
     }
 
-    /** 选中照片批量出片（拉取 → 套预设 → 导出到相册）。 */
+    /**
+     * 选中照片批量出片（拉取 → 套预设 → 导出到相册）。
+     *
+     * 收场后**成功句柄移出选中**（不用再手动取消、也不会误重出），
+     * 失败与取消未处理的**保留选中**以便直接重试；结果常驻吸底区一行
+     * （[batchResultText]），下一次操作消失。
+     */
     fun exportSelected() {
         val g = gateway ?: return
         val chosen = selectedPhotos
         if (chosen.isEmpty() || busy || batchRunning) return
+        clearBatchResult()
         busy = true
         batchRunning = true
         batchCancel.set(false)
@@ -1489,31 +1585,50 @@ class CameraController(
                     )
                 }
                 val byName = chosen.associateBy { CameraBatch.targetName(it) }
+                val okHandles = HashSet<Int>()
                 for (item in summary.items) {
                     // 优先按句柄对齐（同名照片不再串账），文件名只作兜底
                     val handle = if (item.handle != 0) item.handle else byName[item.filename]?.handle
-                    if (item.ok && handle != null) exportedHandles = exportedHandles + handle
+                    if (item.ok && handle != null) okHandles += handle
                 }
+                exportedHandles = exportedHandles + okHandles
+                // 成功移出选中；失败/取消未处理（items 之外的 chosen）不在
+                // okHandles 里，自然保留选中可重试。批量期间选择被界面锁住，
+                // 这里的 selectedHandles 与 chosen 同源，不会误删用户新选的。
+                selectedHandles = selectedHandles - okHandles
                 refreshAnchorLabel()
                 // 每张的精修状态（已精修/仅调色+原因）进诊断行，不静默降级
                 summary.summaryLines().forEach { appendDiag(it) }
-                notice = if (summary.cancelled) {
-                    "批量已取消：成功 ${summary.okCount} / ${summary.items.size} 张"
-                } else {
-                    "批量完成：成功 ${summary.okCount} / ${summary.items.size} 张"
-                }
+                val failedCount = summary.items.count { !it.ok }
+                // 取消在文件边界生效：chosen 里没进 items 的就是未处理
+                val unprocessedCount = (chosen.size - summary.items.size).coerceAtLeast(0)
+                setBatchResult(
+                    batchResultLine(
+                        ok = summary.okCount,
+                        failed = failedCount,
+                        unprocessed = unprocessedCount,
+                        cancelled = summary.cancelled
+                    ),
+                    warn = summary.cancelled || failedCount > 0 || unprocessedCount > 0
+                )
                 DebugLog.i(
                     DebugLog.TAG_CAMERA, "batch done",
                     mapOf(
                         "sid" to g.diagId,
                         "ok" to summary.okCount, "total" to summary.items.size,
+                        "failed" to failedCount, "unprocessed" to unprocessedCount,
+                        "keptSelected" to selectedHandles.size,
                         "cancelled" to summary.cancelled, "ms" to summary.elapsedMs
                     )
                 )
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                notice = "批量异常中断：${t.message ?: t.javaClass.simpleName}"
+                // 异常中断时哪几张已成功无从对齐：选中全部保留，用户可整批重试
+                setBatchResult(
+                    "批量异常中断：${t.message ?: t.javaClass.simpleName}（已保留选中，可重试）",
+                    warn = true
+                )
                 DebugLog.e(
                     DebugLog.TAG_CAMERA, "batch crashed",
                     mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
@@ -1559,5 +1674,62 @@ class CameraController(
         const val THUMB_EDGE = 320
         const val THUMB_CACHE_MAX = 300
         const val DIAG_KEEP = 60
+    }
+}
+
+/**
+ * 批量结果行文案（吸底区常驻，下一次操作消失）。
+ * 成功句柄已移出选中、失败/未处理保留选中——文案把这件事说清，
+ * 用户不用猜为什么还有几张选中着。纯函数，单测钉死各组合。
+ */
+internal fun batchResultLine(
+    ok: Int,
+    failed: Int,
+    unprocessed: Int,
+    cancelled: Boolean
+): String {
+    val head = if (cancelled) "批量已取消" else "批量完成"
+    val parts = mutableListOf("成功 $ok")
+    if (failed > 0) parts += "失败 $failed"
+    if (unprocessed > 0) parts += "未处理 $unprocessed"
+    val suffix = when {
+        failed > 0 && unprocessed > 0 -> "（失败与未处理已保留选中，可重试）"
+        failed > 0 -> "（失败已保留选中，可重试）"
+        unprocessed > 0 -> "（未处理已保留选中，可重试）"
+        else -> ""
+    }
+    return head + "：" + parts.joinToString(" · ") + suffix
+}
+
+/**
+ * 「拍完自动出片」行副标题：动态真实口径，不写死「导出到相册」。
+ *
+ * 状态来源（拼装前已核实，不编造）：
+ * - [tetherOn]：[CameraController.tetherOn]，本次连接内的会话开关；
+ * - [presetName]/[presetIsAutoScene]：[CameraController.currentPreset]，
+ *   id="none"（原图）时分析层按场景自动选预设族，副标题如实说
+ *   「按场景自动选预设」而不是套「原图」；
+ * - [autoRetouch]：设置 cameraAutoRetouch（关 = 只套预设调色）；
+ * - [autoExport]：设置 tetherAutoExport（关 = 系留只下载到缓存，
+ *   预设与 AI 精修都不生效，文案明说暂不生效而不是假装会套）。
+ */
+internal fun autoExportSubtitleText(
+    tetherOn: Boolean,
+    presetName: String,
+    presetIsAutoScene: Boolean,
+    autoRetouch: Boolean,
+    autoExport: Boolean
+): String {
+    val presetPart = if (presetIsAutoScene) "按场景自动选预设" else "套「$presetName」预设"
+    val retouchPart = if (autoRetouch) "AI精修开" else "AI精修关（只调色）"
+    val config = if (autoExport) {
+        "$presetPart · $retouchPart · 导出到相册"
+    } else {
+        "只下载到缓存（设置里关了自动导出；当前$presetPart、$retouchPart，暂不生效）"
+    }
+    return if (tetherOn) {
+        "本次连接：拍到新片$config"
+    } else {
+        "本次连接已关：只拍不自动出片，可在下方手动选择；打开后拍到新片$config"
     }
 }

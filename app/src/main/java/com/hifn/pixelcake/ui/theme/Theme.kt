@@ -13,6 +13,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+/*
+ * 三套 scheme 的 token 补齐口径（消除 M3 默认紫灰混入）。
+ *
+ * 补哪些是 **grep 全仓 + M3 组件默认取色**定的，不是把 ColorScheme 全字段填满：
+ * - 直接引用：`surfaceContainerHigh`（HomeScreen 解码中浮标）、`error`（导出/状态行/
+ *   设置三处）、`scrim`（HomeScreen 压暗层）；
+ * - 组件默认取色：`AlertDialog` 容器 = `surfaceContainerHigh`（全仓 5 处）、
+ *   `ModalBottomSheet` 遮罩 = `scrim`（3 处，容器已被显式覆盖为 `surface`）、
+ *   `OutlinedTextField` 错误态走 `error` 家族；
+ * - `surfaceContainer*` 五档整组映射已有暖石墨容器阶梯（Glass.kt 的
+ *   [ContainerLevel] 同源）：**档位越高 = 越亮 = 越浮**，明暗同向。
+ *   ⚠️ 这与 M3 浅色默认方向相反（M3 浅色 High 更暗）——本项目以自有阶梯语义为准：
+ *   浅色浮标/对话框取近白 [ContainerLightHigh]，压在 scrim 上才读得出「浮」；
+ * - `inverse*`：Snackbar/Tooltip 类反色浮层的默认面（任务点名补齐），
+ *   浅色取深石墨面 + 琥珀字，深色取纸面 + 深琥珀字，与正色面互为反相；
+ * - 未补：`tertiary*` / `secondaryContainer*` / `surfaceDim|Bright|Tint` ——
+ *   全仓无直接引用，也无组件默认渲染路径（FilterChip 选中色全站走
+ *   `amberChipColors()` 显式覆盖；`surfaceTint` 默认即跟随已设的 `primary`）。
+ *   将来真用到再按同一阶梯补，不预填。
+ */
+
 /**
  * 浅色普通主题（首页 / 设置）。
  *
@@ -33,8 +54,21 @@ private val LightColors = lightColorScheme(
     onSurface = Ink,
     surfaceVariant = ContainerLightLow,
     onSurfaceVariant = Color(0xFF4A4740),
+    surfaceContainerLowest = ContainerLightLowest,
+    surfaceContainerLow = ContainerLightLow,
+    surfaceContainer = ContainerLight,
+    surfaceContainerHigh = ContainerLightHigh,
+    surfaceContainerHighest = ContainerLightHighest,
+    inverseSurface = ContainerDark,
+    inverseOnSurface = OnDarkSurface,
+    inversePrimary = SeedOnDark,
+    error = Bad,
+    onError = Color.White,
+    errorContainer = Color(0xFFF7DFD6),
+    onErrorContainer = Color(0xFF601410),
     outline = Color(0xFFC7C3B8),
-    outlineVariant = Color(0xFFE4E2D9)
+    outlineVariant = Color(0xFFE4E2D9),
+    scrim = Color(0xFF161311)
 )
 
 /**
@@ -68,8 +102,23 @@ private val DarkColors = darkColorScheme(
     onSurface = OnDarkSurface,
     surfaceVariant = ContainerDarkHigh,
     onSurfaceVariant = Color(0xFFA5A29A),
+    // 容器阶梯 / 反色 / 错误 / scrim 的补齐口径见 LightColors 上方注释。
+    // 深色 error 用工作台语义红 [WsErr]（已按 Deck 校验对比度），不再吃 M3 粉红默认。
+    surfaceContainerLowest = ContainerDarkLowest,
+    surfaceContainerLow = ContainerDarkLow,
+    surfaceContainer = ContainerDark,
+    surfaceContainerHigh = ContainerDarkHigh,
+    surfaceContainerHighest = ContainerDarkHighest,
+    inverseSurface = ContainerLight,
+    inverseOnSurface = Ink,
+    inversePrimary = Seed,
+    error = WsErr,
+    onError = Color(0xFF3D0E09),
+    errorContainer = Color(0xFF5F1D16),
+    onErrorContainer = Color(0xFFF5D5CC),
     outline = Color(0xFF77746B),
-    outlineVariant = Color(0xFF3B3933)
+    outlineVariant = Color(0xFF3B3933),
+    scrim = Color(0xFF161311)
 )
 
 @Composable
@@ -157,8 +206,23 @@ private val WorkspaceColors = darkColorScheme(
     onSurface = OnDarkSurface,
     surfaceVariant = ContainerDarkHigh,
     onSurfaceVariant = Color(0xFFA5A29A),
+    // 与 DarkColors 同一套补齐（口径见 LightColors 上方注释）：编辑页的
+    // AlertDialog / ExportSheet 遮罩 / 状态行 error 都走这里，不再漏 M3 紫灰。
+    surfaceContainerLowest = ContainerDarkLowest,
+    surfaceContainerLow = ContainerDarkLow,
+    surfaceContainer = ContainerDark,
+    surfaceContainerHigh = ContainerDarkHigh,
+    surfaceContainerHighest = ContainerDarkHighest,
+    inverseSurface = ContainerLight,
+    inverseOnSurface = Ink,
+    inversePrimary = Seed,
+    error = WsErr,
+    onError = Color(0xFF3D0E09),
+    errorContainer = Color(0xFF5F1D16),
+    onErrorContainer = Color(0xFFF5D5CC),
     outline = Color(0xFF6B6963),
-    outlineVariant = Color(0xFF34322E)
+    outlineVariant = Color(0xFF34322E),
+    scrim = Color(0xFF161311)
 )
 
 /**

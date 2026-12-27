@@ -163,7 +163,9 @@ object AutoRetouchPolicy {
      * @param colorTransfer 实际执行的追色（预设沿用并封顶；仅调色时也执行，
      *   它是预设调色的一部分、且不依赖蒙版）
      * @param multiFace 是否多人（日志标注）
-     * @param reason 状态原因（诊断行/日志直接展示）
+     * @param reason 状态原因原码（日志字段，措辞稳定不随界面话术变；
+     *   界面展示用 [userReason]，两者不要混用）
+     * @param userReason 状态原因的用户话术（状态行展示；空 = 回退 [reason]）
      */
     data class Plan(
         val status: Status,
@@ -187,8 +189,32 @@ object AutoRetouchPolicy {
         /** 实际执行的牙齿美白强度（同上）。 */
         val teeth: Float = 0f,
         /** 关键点降级标注（空 = 关键点正常执行）；诊断行/日志直接展示。 */
-        val landmarkNote: String = ""
+        val landmarkNote: String = "",
+        /** 状态原因的用户话术（状态行展示；空 = 回退 [reason] 原码）。 */
+        val userReason: String = ""
     ) {
+        /**
+         * 状态行一句话，如「已精修（单人精修；关键点不可用：眼部/牙齿跳过）」
+         * 「仅调色（未可靠识别到皮肤，只套预设调色）」。降级不静默：原因与
+         * 关键点去留都写在这一行里，界面/诊断行直接用，不再各自拼。
+         *
+         * ⚠️ [landmarkNote] 追加**必须以 [Status.REFINED] 为条件**：仅调色时
+         * 眼部/牙齿必然不执行、原因已由主降级说明，而 [toningOnly] 组装的
+         * Plan 仍带着 landmarkNote 的默认值（关键点事实未传时是
+         * 「关键点不可用：眼部/牙齿跳过」）——无条件追加会把仅调色的原因
+         * 误报成关键点问题。单测钉死这一条。
+         */
+        val statusText: String
+            get() {
+                val base = userReason.ifEmpty { reason }
+                val note = if (status == Status.REFINED) landmarkNote else ""
+                return if (note.isEmpty()) {
+                    "${status.label}（$base）"
+                } else {
+                    "${status.label}（$base；$note）"
+                }
+            }
+
         /**
          * 组装渲染用的 [RetouchState]：液化恒关（[BeautyParams] 全零）、
          * 不带手动修复描迹，磨皮半径/阈值沿用预设口径。
@@ -288,7 +314,9 @@ object AutoRetouchPolicy {
             else -> ""
         }
 
-        fun toningOnly(reason: String): Plan = Plan(
+        // reason = 原码（日志），userReason = 用户话术（状态行）：降级原因
+        // 对用户说人话（没把握就不修、只调色），日志里保留可检索的原码。
+        fun toningOnly(reason: String, userReason: String): Plan = Plan(
             status = Status.TONING_ONLY,
             smoothing = 0f,
             radiusNorm = radiusNorm,
@@ -296,17 +324,31 @@ object AutoRetouchPolicy {
             multiFace = multi,
             reason = reason,
             personAttribute = resolvedAttribute,
-            landmarkNote = landmarkNote
+            landmarkNote = landmarkNote,
+            userReason = userReason
         )
 
-        if (!inputs.autoEnabled) return toningOnly("自动精修已关闭")
-        if (!inputs.proxyAspectOk) return toningOnly("代理图方向与原图不一致")
-        val faces = inputs.faceCount ?: return toningOnly("人脸检测不可用")
-        if (faces == 0) return toningOnly("未检测到人脸")
-        if (inputs.topScore < MIN_FACE_SCORE) return toningOnly("人脸置信低")
-        if (!inputs.maskAvailable) return toningOnly("皮肤蒙版不可用")
-        if (inputs.coverage < MIN_COVERAGE) return toningOnly("皮肤覆盖过低")
-        if (inputs.coverage > MAX_COVERAGE) return toningOnly("皮肤覆盖异常")
+        if (!inputs.autoEnabled) {
+            return toningOnly("自动精修已关闭", "设置里关了自动精修，只套预设调色")
+        }
+        if (!inputs.proxyAspectOk) {
+            return toningOnly("代理图方向与原图不一致", "照片方向没对上，为防修错位置只调色")
+        }
+        val faces = inputs.faceCount
+            ?: return toningOnly("人脸检测不可用", "人脸识别暂时不可用，只套预设调色")
+        if (faces == 0) return toningOnly("未检测到人脸", "没识别到人脸，只套预设调色")
+        if (inputs.topScore < MIN_FACE_SCORE) {
+            return toningOnly("人脸置信低", "人脸不够清晰，没把握精修，只套预设调色")
+        }
+        if (!inputs.maskAvailable) {
+            return toningOnly("皮肤蒙版不可用", "皮肤识别暂时不可用，只套预设调色")
+        }
+        if (inputs.coverage < MIN_COVERAGE) {
+            return toningOnly("皮肤覆盖过低", "未可靠识别到皮肤，只套预设调色")
+        }
+        if (inputs.coverage > MAX_COVERAGE) {
+            return toningOnly("皮肤覆盖异常", "皮肤识别结果不可靠，只套预设调色")
+        }
 
         val base = if (preset.neutralGray.strength > 0f) {
             preset.neutralGray.strength
@@ -359,7 +401,8 @@ object AutoRetouchPolicy {
             underEye = underEye,
             eyeSparkle = eyeSparkle,
             teeth = teeth,
-            landmarkNote = landmarkNote
+            landmarkNote = landmarkNote,
+            userReason = (if (multi) "多人合影：磨皮轻一点" else "单人精修") + attributeNote
         )
     }
 }
