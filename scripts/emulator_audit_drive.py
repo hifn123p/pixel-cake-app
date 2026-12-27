@@ -791,7 +791,15 @@ if applied:
             if mb and int(mb.group(2)) - int(mb.group(1)) >= 230:
                 dial = node
                 break
-        key = re.sub(r"\d+", "", t2 or "")
+        # 到底判据必须**剥掉全部节点属性**（含 bounds）：同一屏幕内容滚动一点点后，
+        # 文案/Bounds 各处 y 坐标整体平移，原始 XML 指纹一直在变，拿它判「到底」会
+        # 在第 14 步（环刚好完整露出时）提前退出（第 21 轮实证）。只取 text + content-desc
+        # 的有序序列：到底后再次上滑内容不变，指纹才稳定。
+        key = "\n".join(
+            (n.get("text") or "") + "|" + (n.get("content-desc") or "")
+            for n in root2.iter("node")
+            if (n.get("text") or n.get("content-desc"))
+        ) if root2 is not None else ""
         if key and key == prev_dial:
             break
         prev_dial = key
