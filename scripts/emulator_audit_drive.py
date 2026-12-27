@@ -809,7 +809,7 @@ if applied:
             break
         prev_dial = key
         scroll_panel(up=True, y1=0.87, y2=0.61, ms=650, wait=0.75)
-    if dial:
+    if dial is not None:
         dial_before = dial.get("content-desc") or ""
         m_before = re.search(r"(\d+)%", dial_before)
         cur_pct = int(m_before.group(1)) if m_before else None
@@ -835,7 +835,7 @@ if applied:
               detail=f"{dial_before} -> {dial_after or 'not visible'} (target={target}%)")
         shot("26b_strength_dial_dragged", delay=0.3)
     else:
-        check("DIAL DRAG", False, detail="预设强度环未滚到（28 步内未进入视口）")
+        check("DIAL DRAG", False, detail="预设强度环未滚到（30 步内未进入视口）")
 # 滤镜 tab：3D cube LUT chips + 「滤镜强度」滑块
 # ⚠️ 第 18 轮实证：底部 rail 也有「滤镜」二字，tap("text","滤镜") 取「面积最小」会命中 rail
 # （344,2269）而不是钉在面板顶部的子页签（371,1336）—— 页面根本没切到 LUT tab。
