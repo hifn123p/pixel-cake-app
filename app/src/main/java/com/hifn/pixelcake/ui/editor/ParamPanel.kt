@@ -667,9 +667,9 @@ private fun AiRetouchParams(
                 if (!oneClickAvailable) {
                     "直方图就绪后可用"
                 } else if (selection.oneClickEnabled) {
-                    "已按强度应用曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿（不含修形），关闭恢复打开前的值"
+                    "已按强度应用曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（瘦脸/收下颌/大眼/五官，按人物分档；无脸/无关键点时修形不生效），关闭恢复打开前的值"
                 } else {
-                    "曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿（不含修形）；打开后按下方强度应用"
+                    "曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（按人物分档，儿童不修形）；打开后按下方强度应用"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -742,11 +742,17 @@ fun EditorScreen(
                             ),
                             skinBrighten = suggested.skinBrighten,
                             autoBlemish = suggested.autoBlemish,
-                            // 批次 F：眼部/牙齿建议同批写入（修形不进一键）
+                            // 批次 F：眼部/牙齿建议同批写入；修形进手动一键（保守分档）
                             beauty = retouch.beauty.copy(
                                 underEyeBrighten = suggested.beauty.underEyeBrighten,
                                 eyeSparkle = suggested.beauty.eyeSparkle,
-                                teethWhiten = suggested.beauty.teethWhiten
+                                teethWhiten = suggested.beauty.teethWhiten,
+                                slimFace = suggested.beauty.slimFace,
+                                slimJaw = suggested.beauty.slimJaw,
+                                eyeEnlarge = suggested.beauty.eyeEnlarge,
+                                noseSlim = suggested.beauty.noseSlim,
+                                cheekboneEnhance = suggested.beauty.cheekboneEnhance,
+                                jawlineSlim = suggested.beauty.jawlineSlim
                             )
                         )
                     )
@@ -780,7 +786,13 @@ fun EditorScreen(
                             beauty = retouch.beauty.copy(
                                 underEyeBrighten = rBase.beauty.underEyeBrighten,
                                 eyeSparkle = rBase.beauty.eyeSparkle,
-                                teethWhiten = rBase.beauty.teethWhiten
+                                teethWhiten = rBase.beauty.teethWhiten,
+                                slimFace = rBase.beauty.slimFace,
+                                slimJaw = rBase.beauty.slimJaw,
+                                eyeEnlarge = rBase.beauty.eyeEnlarge,
+                                noseSlim = rBase.beauty.noseSlim,
+                                cheekboneEnhance = rBase.beauty.cheekboneEnhance,
+                                jawlineSlim = rBase.beauty.jawlineSlim
                             )
                         )
                     )
