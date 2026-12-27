@@ -542,11 +542,17 @@ for i, rail in enumerate(RAILS):
     ok = tap("text", rail, f"10_rail_{rail}", wait=1.8)
     check(f"RAIL {rail}", ok)
     shot(f"11_deck_{rail}", delay=0.8)
-# 细节页：4 项平铺 + 高级折叠（批次 D）
+# 细节页：4 项平铺 + 高级折叠（批次 D）—— 4 行滑块 + 提示 + 高级头约 760px，视口边缘
 tap("text", "细节", "10f_rail_detail_verify", wait=1.5)
-root, t = dump("11d_detail_deck")
-check("DETAIL COMMON 4", ("锐化" in (t or "")) and ("暗角" in (t or ""))
-      and ("颗粒" in (t or "")) and ("高级" in (t or "")),
+scroll_panel_to_top("11d_detail_top")
+detail_all = ""
+for _try in range(3):
+    root, t = dump(f"11d_detail_deck{_try}")
+    detail_all += t or ""
+    if all(k in detail_all for k in ("锐化", "降噪", "暗角", "颗粒", "高级")):
+        break
+    scroll_panel(up=True)
+check("DETAIL COMMON 4", all(k in detail_all for k in ("锐化", "降噪", "暗角", "颗粒", "高级")),
       detail="锐化/降噪/暗角/颗粒 + 高级折叠")
 # 默认落点应是 AI精修（从工具切回 AI精修，验证首页面板内容含新算子）
 tap("text", "AI精修", "10e_rail_ai_default", wait=1.8)
@@ -560,12 +566,25 @@ if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
 # AI 精修页内容长（一键/美颜/眼部/修形/轻妆/追色/白平衡/基准张同步），滚动逐屏收集文本再断言。
 # 视口只有 ~700px（Deck 上限 330dp）：顶部 4 个断言项也未必同屏，全部用累积文本判断。
 ai_all = t or ""
-for _try in range(10):
+# 第 18 轮实证：AI 页内容极长，旧参数（默认行程 480px、10 次）只滚到「唇色」。
+# 默认行程实测每屏位移 ~400px（与视口 ~870px 有充足重叠，不会漏项），把上限提到 30 次，
+# 出现末尾全部关键组或连续两屏文本指纹一致（到底）即停。
+AI_LATE_KEYS = ("瘦腰", "拉腿", "唇色", "腮红", "追色", "自动白平衡",
+                "氛围（保留暖光）", "基准张同步", "设为基准", "同步到同组")
+prev_ai = None
+for _try in range(30):
     scroll_panel(up=True)
     root, t = dump(f"11h_ai_scroll{_try}")
     ai_all += t or ""
-    if all(k in ai_all for k in ("基准张同步", "自动白平衡", "设为基准")):
+    if all(k in ai_all for k in AI_LATE_KEYS):
+        results.append(f"AI scroll: all late sections collected after {_try + 1} swipes")
         break
+    key = re.sub(r"\d+", "", t or "")
+    if key and key == prev_ai:
+        results.append(f"AI scroll: bottom reached after {_try + 1} swipes; missing="
+                       f"{[k for k in AI_LATE_KEYS if k not in ai_all]}")
+        break
+    prev_ai = key
 shot("11i_ai_bottom", delay=0.3)
 check("AI RETOUCH DECK", ("一键精修" in ai_all) and ("一键强度" in ai_all)
       and ("人物属性" in ai_all) and ("美颜" in ai_all),
@@ -618,21 +637,43 @@ else:
 # 曲线不再是一级分类（批次 D 收进「调色 → 高级 → 曲线」）：旧脚本 tap("曲线") 会失效。
 tap("text", "调色", "22a_rail_tone_for_curve", wait=1.5)
 scroll_panel_to_top("22a_tone_top")
-root, tone_state = dump("22b_tone_state")
-if "收起" not in (tone_state or ""):
-    # 若高级层没保持展开（D 步没命中/状态重置）：滚回展开按钮再点
-    tap_panel_text("展开", "22b_tone_advanced_open_curve", wait=1.2)
-curve_ok = tap_panel_text("曲线", "22c_tone_advanced_curve_tab", wait=1.5, tries=8)
+# 第 18 轮实证：高级层在 D 步已展开，但滚回顶部后「收起」在视口外，
+# 旧判据 `"收起" not in tone_state` 误判为未展开 → 去点不存在的「展开」并滚过目标。
+# 改为逐屏下滚查找「展开 / 收起」按钮：看见「展开」才点，看见「收起」即已展开。
+advanced_expanded = False
+for _try in range(9):
+    root, _t = dump(f"22b_tone_adv_state{_try}")
+    if visible_node(root, "text", "收起"):
+        advanced_expanded = True
+        results.append(f"ADVANCED STATE: already expanded (seek={_try})")
+        break
+    vis = visible_node(root, "text", "展开")
+    if vis:
+        tap_node(vis[0][1], "22b_tone_advanced_open_curve", wait=1.2)
+        advanced_expanded = True
+        break
+    scroll_panel(up=True)
+# 「曲线」是高级层 4 个 chip 的第 4 个（FlowRow 换行到第二行），须滚到视口内找精确文本
+# （hint 里也有「曲线」二字，visible_node 精确匹配不会误中）。
+curve_ok = False
+if advanced_expanded:
+    for _try in range(9):
+        root, _t = dump(f"22c_tone_curve_seek{_try}")
+        vis = visible_node(root, "text", "曲线")
+        if vis:
+            curve_ok = tap_node(vis[0][1], "22c_tone_advanced_curve_tab", wait=1.5)
+            break
+        scroll_panel(up=True)
 if curve_ok:
     shot("23_curve_deck")
     curve_all = ""
     for _try in range(4):
         root, t = dump(f"23_curve_content{_try}")
         curve_all += t or ""
-        if ("亮度" in curve_all) and ("中间调" in curve_all):
+        if ("亮度曲线" in curve_all) and ("中间调" in curve_all):
             break
         scroll_panel(up=True)
-    check("CURVE IN ADVANCED", ("亮度" in curve_all) and ("中间调" in curve_all),
+    check("CURVE IN ADVANCED", ("亮度曲线" in curve_all) and ("中间调" in curve_all),
           detail="调色高级层曲线 tab（亮度/红/绿/蓝 + 黑场/中间调/白场）")
 else:
     check("CURVE IN ADVANCED", False, detail="曲线页签未找到")
@@ -744,25 +785,36 @@ if applied:
     else:
         check("DIAL DRAG", False, critical=False, detail="not reached in viewport (recorded, not defect)")
 # 滤镜 tab：3D cube LUT chips + 「滤镜强度」滑块
-tap("text", "滤镜", "F2_filter_tab", wait=1.5)
+# ⚠️ 第 18 轮实证：底部 rail 也有「滤镜」二字，tap("text","滤镜") 取「面积最小」会命中 rail
+# （344,2269）而不是钉在面板顶部的子页签（371,1336）—— 页面根本没切到 LUT tab。
+# visible_node 按 y 升序返回，子页签 y≈1336 永远排在 rail y≈2269 之前。
+sub_ok = tap_panel_text("滤镜", "F2_filter_tab", wait=1.5, tries=3)
+results.append(f"FILTER SUBTAB tap={sub_ok}")
 scroll_panel_to_top("F2_lut_top")
-root, _ = dump("F2_lut_deck")
 shot("24b_lut_filter_deck")
-check("LUT CHIPS", "青橙对比" in (_ or ""), detail="内置 LUT chip 行")
-tap("text", "青橙对比", "F2_lut_apply", wait=2.0, contains=True)
-time.sleep(1.0)
-shot("24c_lut_applied")
-found_lut_intensity = False
-for attempt in range(4):
-    root2, t2 = dump(f"F2_lut_intensity_try{attempt}")
-    if "滤镜强度" in (t2 or ""):
-        found_lut_intensity = True
+# LUT 选项 15 个（FlowRow 多行）：「青橙对比」在第 2 行附近，滚着找并点中，再找强度滑块
+lut_all = ""
+lut_tapped = False
+lut_intensity = False
+for attempt in range(10):
+    root2, t2 = dump(f"F2_lut_deck{attempt}")
+    lut_all += t2 or ""
+    if lut_tapped and "滤镜强度" in (t2 or ""):
+        lut_intensity = True
         break
+    if not lut_tapped:
+        vis = visible_node(root2, "text", "青橙对比")
+        if vis:
+            lut_tapped = tap_node(vis[0][1], "F2_lut_apply", wait=1.8)
+            continue  # 不滚动，先看点击后的界面（强度滑块可能就在当前视口内）
     scroll_panel(up=True)
-check("LUT INTENSITY SLIDER", found_lut_intensity, detail="选 LUT 后强度滑块应可见")
+check("LUT CHIPS", "青橙对比" in lut_all, detail="内置 LUT chip 行")
+shot("24c_lut_applied")
+check("LUT INTENSITY SLIDER", lut_intensity or ("滤镜强度" in lut_all and lut_tapped),
+      detail="选 LUT 后强度滑块应可见")
 shot("24d_lut_intensity", delay=0.3)
 # 我的 tab：用户预设库入口
-tap("text", "我的", "F2_my_tab", wait=1.2, allow_missing=True)
+tap_panel_text("我的", "F2_my_tab", wait=1.2, tries=3)
 scroll_panel_to_top("F2_my_top")
 root, t = dump("F2_my_presets")
 check("MY PRESETS TAB", ("保存当前" in (t or "")) or ("导入" in (t or "")) or ("预设" in (t or "")))
@@ -800,6 +852,12 @@ else:
     time.sleep(2.5)
     shot("37_pick_mask_contour")
     tap("content-desc", "退出点选作用域", "38_pick_exit", wait=1.0, contains=True, allow_missing=True, attempts=3)
+    _rp, _tp = dump("37b_pick_layer")
+    check("PICK SCOPE LAYER", ("作用域：" in (_tp or "")) or ("移除本层" in (_tp or "")),
+          critical=False, detail="点选生成对象层（背景/人物等）")
+    # 点选后激活的是对象层作用域：切回「整图」作用域，后面的工具页才是整图版式
+    # （否则「作用域：背景 / 移除本层 / 层强度」整块占住面板上部，工具项被顶出视口）。
+    tap_panel_text("整图", "38_pick_whole_scope", wait=1.2, tries=2)
 
 # ———— G2. 裁剪模式（历史面板头部入口）+ 工具页几何动作 ————
 try:
@@ -820,10 +878,18 @@ try:
     check("CROP ASPECT APPLIED", ("重置" in (t2 or "")) and ("取消" in (t2 or "")))
     tap("text", "取消", "G2_crop_cancel", wait=1.5, contains=True, allow_missing=True)
     # 批次 D：「工具」页含裁剪 / 旋转 90° / 皮肤画笔 / 祛瑕 / 祛痘擦回
+    # 第 18 轮实证：单次 dump 只看到「几何 / 裁剪 / 旋转 90° / 画布工具」——「画布工具」的
+    # chip 行在视口下沿之外；改为回到顶部后逐屏滚动累积文本再断言。
     tap("text", "工具", "G2_tools_tab", wait=1.5)
-    root, t = dump("G2_tools_deck")
-    check("TOOLS PAGE", ("裁剪" in (t or "")) and ("旋转 90°" in (t or ""))
-          and ("皮肤画笔" in (t or "")) and ("祛痘擦回" in (t or "")),
+    scroll_panel_to_top("G2_tools_top")
+    tools_all = ""
+    for _try in range(5):
+        root, t = dump(f"G2_tools_deck{_try}")
+        tools_all += t or ""
+        if all(k in tools_all for k in ("裁剪", "旋转 90°", "皮肤画笔", "祛瑕", "祛痘擦回")):
+            break
+        scroll_panel(up=True)
+    check("TOOLS PAGE", all(k in tools_all for k in ("裁剪", "旋转 90°", "皮肤画笔", "祛瑕", "祛痘擦回")),
           detail="几何 + 画布工具（含批次 E 祛痘擦回）")
     shot("30d_tools_deck")
 except Exception as e:
