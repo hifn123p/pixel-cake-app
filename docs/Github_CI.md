@@ -14,7 +14,7 @@
 | 已发布版本 | **`v0.9.8`**（`versionCode 36`，tag @ `35b89b4`，Release 页已挂 `pixelcake-v0.9.8-release.apk`） |
 | 发版 run | v0.9.6：main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮；v0.9.7：main `51904993041`（`ba9e2b4`）全绿，tag `51909090911` 五个 job 全绿（含 Publish GitHub Release） |
 | 单测 | 383 个 `@Test`（v0.9.6 时点）→ 463（v0.9.8）→ **547**（PR #3 合并后：新增 84 个，覆盖 GroupConsistency / PersonProfile / SceneClassifier / BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等） |
-| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档）；v0.9.8 之后已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）并整合文档（`4c69be3`）；2026-12-27 模拟器走查适配 PR #3 五类菜单 / AI 精修 / 组级一致性 / 三模型 / 设置（`54e9499` ~ `4d2d4ad`），第 20 轮 `52064774226` **走查全绿**（61 PASS / 1 NOTE / 0 FAIL）
+| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档）；v0.9.8 之后已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）并整合文档（`4c69be3`）；2026-12-27 模拟器走查适配 PR #3 五类菜单 / AI 精修 / 组级一致性 / 三模型 / 设置（`54e9499` ~ `4d2d4ad`），第 24 轮 `52090516782` **走查全绿**（62 PASS / 0 FAIL / 0 NOTE，含强度环实测拖动与恢复默认 15 项逐条断言）
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
 
@@ -42,6 +42,9 @@
 | 模拟器走查（第 18 轮，2026-12-27） | `52059442283`（`615602a`） | 导入成功；**7 条关键断言失败**（AI BODY & MAKEUP / AI TRACE & WB / AI BASELINE SYNC / CURVE IN ADVANCED / LUT CHIPS / LUT INTENSITY SLIDER / TOOLS PAGE）—— 均为脚本滚动/定位问题，非 App 缺陷。修复 `39f87e5`（AI 长页滚动到底、曲线页签定位、LUT 子页签误点 rail、工具页滚动累积）；该修复的 Android CI `52062305385` 全绿 |
 | 模拟器走查（第 19 轮，2026-12-27） | `52062351662`（`39f87e5`） | **失败 1 条**：CURVE IN ADVANCED —— 曲线 tab 已打开，但屏幕中线竖滑被 `CurveEditor` 拖动手势吃掉，面板不滚且误拖曲线锚点。修复 `4d2d4ad`：`scroll_panel` 增加 `x_frac`，改在左侧内边距竖滑 |
 | 模拟器走查（第 20 轮，2026-12-27） | `52064774226`（`4d2d4ad`） | **全绿**：`=== SUMMARY: 0 critical assertion(s) failed ===`，61 PASS / 1 NOTE（DIAL DRAG 强度环未滚进视口，非缺陷）/ 0 FAIL / 0 NOT FOUND；53 张截图 + 174 份 XML，`logcat-crash.txt` 0 字节。同 commit Android CI `52064759367` 全绿 |
+| 模拟器走查（第 21 轮，2026-12-27） | `52077015844`（`ba0d4af`） | **构建失败（infra）**：Maven Central 对 `kotlin-stdlib:2.0.21` 等返回 429 Too Many Requests；同 commit Android CI `52076845214` 全绿。重触发 `52082024737` 进走查，**仅 DIAL DRAG 失败**：环已在 `26b_dial13.xml` 完整露出，但旧到底判据用含 `bounds` 的原始 XML 指纹，滚动时 y 坐标平移导致第 14 步提前退出。修复 `65089c1`（语义文本指纹到底判据）与 `bcec6ce`（连续两次不变才停 + seek 日志） |
+| 模拟器走查（第 22–23 轮，2026-12-27） | `52084551467`（`65089c1`）/ `52087941316`（`bcec6ce`） | 均**仅 DIAL DRAG 失败**：第 23 轮 seek 日志实证 `DIAL FOUND at step 13: [414,1807][666,2059]` 却报「未滚到」，根因是 ElementTree 无子元素节点 `bool(elem)=False` 使 `if dial:` 走进 else 分支。修复 `47271f3`：改 `if dial is not None:`。期间 `SETTINGS RESET 15 ITEMS` 稳定全绿 |
+| 模拟器走查（第 24 轮，2026-12-27） | `52090516782`（`47271f3`） | **全绿**：`=== SUMMARY: 0 critical assertion(s) failed ===`，**62 PASS** / 0 FAIL / 0 NOTE（清零历史记录项）；`DIAL DRAG` 实测 100% → 50%，`SETTINGS RESET 15 ITEMS` 逐项核对 15 项无缺漏；54 张截图 + 183 份 XML，`logcat-crash.txt` 0 字节。同 commit Android CI `52090507168` 全绿 |
 
 ---
 
@@ -56,7 +59,7 @@
 手动跑（默认 ref = main）**不落 git** —— 证据与失败日志只进 artifact（`emulator-audit` / `build-and-test-log`），不会再把该分支推出来；
 只有 push `emulator-audit` 分支触发时，证据才由 CI 机器人以
 `ci-shots: emulator walkthrough evidence (run <id>)` 提交回该分支（只存放「代码 + 走查证据」、**不发布**，用完可删）。
-走查脚本绑定界面文案（v0.9.7 UI 改版 + PR #3 五类菜单）：已按 5 类菜单、AI 精修、组级一致性、三模型与设置页适配，并新增关键断言失败闸门（`abort-walkthrough-assertions.flag`）。2026-12-27 第 17–20 轮收敛后**第 20 轮（`52064774226`）全绿**（61 PASS / 1 NOTE / 0 FAIL）。维护要点：uiautomator dump 只含屏幕内节点，长面板 / 设置 / 模型中心须滚动累积；子页签与底部 rail 重名（如「滤镜」）时按 y 升序取顶部节点；曲线页竖滑走左侧内边距避开 `CurveEditor` 手势。
+走查脚本绑定界面文案（v0.9.7 UI 改版 + PR #3 五类菜单）：已按 5 类菜单、AI 精修、组级一致性、三模型与设置页适配，并新增关键断言失败闸门（`abort-walkthrough-assertions.flag`）。2026-12-27 第 17–24 轮收敛后**第 24 轮（`52090516782`）全绿**（62 PASS / 0 FAIL / 0 NOTE）。维护要点：uiautomator dump 只含屏幕内节点，长面板 / 设置 / 模型中心须滚动累积；子页签与底部 rail 重名（如「滤镜」）时按 y 升序取顶部节点；曲线页竖滑走左侧内边距避开 `CurveEditor` 手势；到底判据用 `text + content-desc` 语义指纹（连续两次不变）而非含 `bounds` 的原始 XML；判空用 `is not None`（ElementTree 空节点 falsy）。
 
 > ⚠️ 拿真机调试包建议用 `emulator-audit.yml` 的 debug 工件。`android.yml` 的失败日志提交自 2026-12-25 起**只在 ref 为 main 时**执行
 > （`if: failure() && github.ref == 'refs/heads/main'`），在非 main 分支 / PR / tag 上触发失败只会把日志作为 artifact 上传，不会再推上 main；main 上失败仍会由 ci-log-bot 提交日志。
@@ -112,8 +115,8 @@ CI 失败时用 `git add -f` 提交的**历史证据**（已在 `.gitignore`，2
 
 - **相机直连真机验证**：USB 握手、取景帧率、遥控快门、拔线重连（`ENGINEERING_NOTES.md` §31.6）。
 - **v0.9.7 自动修图与悬浮遥控快门真机验收**：阶段0 批次A/B 的 CAMERA/ML 日志判据见 `ENGINEERING_NOTES.md` §31.12–31.13；悬浮遥控快门只做过 CI 编译验证。
-- **v0.9.7 UI 优化 + PR #3 五类菜单真机视觉验收**：首页 / 滑杆 / 相机页 / 设置及 PR #3 的 5 类菜单、AI 精修、组级一致性、三模型、详细调试日志已由模拟器走查第 20 轮（`52064774226`）验证 UI 存在与交互可达；**真机视觉 / 手感验收仍待人工**。
-- ~~已知文案偏差（待修）~~ **已修**：设置「恢复全部默认设置？」确认弹窗原写「以下 13 项…」漏「白平衡氛围档（保留暖光）」「预设强度自适应」；已改为逐条列出 `AppSettings.reset()` 实际重置的 15 项（副标题同步改为「只重置设置项，不动照片」），走查断言 `SETTINGS RESET 15 ITEMS` 逐项核对（见第 21 轮）。
+- **v0.9.7 UI 优化 + PR #3 五类菜单真机视觉验收**：首页 / 滑杆 / 相机页 / 设置及 PR #3 的 5 类菜单、AI 精修、组级一致性、三模型、详细调试日志已由模拟器走查第 24 轮（`52090516782`）验证 UI 存在与交互可达；**真机视觉 / 手感验收仍待人工**。
+- ~~已知文案偏差（待修）~~ **已修**：设置「恢复全部默认设置？」确认弹窗原写「以下 13 项…」漏「白平衡氛围档（保留暖光）」「预设强度自适应」；已改为逐条列出 `AppSettings.reset()` 实际重置的 15 项（副标题同步改为「只重置设置项，不动照片」），走查断言 `SETTINGS RESET 15 ITEMS` 逐项核对（第 24 轮全绿）。
 - **UI 3.1 逐屏真机视觉验收**：CI 只保证编译 / Lint / 单测 / 走查断言，不等于视觉验收。
 - 其余待验收项见 `DEV_PLAN.md` §10（唯一权威清单）。
 - **M-2/T5** release 变体真机性能基线；TalkBack 走查。
