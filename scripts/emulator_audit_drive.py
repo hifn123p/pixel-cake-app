@@ -110,26 +110,56 @@ def visible_node(root, attr, value, contains=False, top=0.0, bottom=1.0):
     return out
 
 
-def scroll_panel(up=True, y1=0.76, y2=0.60, ms=420, wait=0.9):
-    """在参数面板内容区上下滚（起点落在 Deck 内，不落在取景/照片上）。"""
-    a, b = (y1, y2) if up else (y2, y1)
-    swipe(int(W * 0.5), int(H * a), int(W * 0.5), int(H * b), ms=ms, wait=wait)
+def scroll_panel(up=True, y1=None, y2=None, ms=550, wait=0.75):
+    """在参数面板内容区滚一屏（y1/y2 是手指起点/终点比例，均落在 Deck 内容区内）。
+
+    第 17 轮后按 v0.9.7 版式校准：Deck 上限 330dp（≈866px）+ 顶部钉住行（作用域/子页签）
+    之后内容视口约 y=1479..2150（0.616..0.896）。上滑看下面用 0.82→0.62，
+    下滑回顶部用 0.66→0.86（起点避开钉住行，否则手势落在不可滚区）。
+    """
+    if y1 is None or y2 is None:
+        y1, y2 = (0.82, 0.62) if up else (0.66, 0.86)
+    swipe(int(W * 0.5), int(H * y1), int(W * 0.5), int(H * y2), ms=ms, wait=wait)
 
 
-def find_in_panel(attr, value, label, contains=False, tries=5, up=True,
-                  y1=0.76, y2=0.60, critical=True, note=""):
-    """滚动面板找目标节点并点它；找不到按 critical 登记。返回是否点中。"""
+def scroll_panel_to_top(tag, max_swipes=10):
+    """反复下滑把参数面板内容滚回顶部（文本指纹连续两次不变即认为到顶）。返回末尾 dump。"""
+    prev = None
+    root, txt = dump(f"{tag}_t0")
+    for i in range(max_swipes):
+        key = re.sub(r"\d+", "", txt or "")
+        if prev is not None and key == prev:
+            break
+        prev = key
+        scroll_panel(up=False)
+        root, txt = dump(f"{tag}_t{i + 1}")
+    return root, txt
+
+
+def tap_panel_text(value, tag, contains=False, tries=6, up=True, wait=1.2, pre_top=False):
+    """在面板滚动区里找**视口内**的文本节点并点它（视口外的不点；必要时逐屏滚着找）。"""
+    if pre_top:
+        scroll_panel_to_top(tag + "_pretop")
     for i in range(tries):
-        root, _ = dump(f"{label}_seek{i}")
-        vis = visible_node(root, attr, value, contains=contains)
+        root, _ = dump(f"{tag}_seek{i}")
+        vis = visible_node(root, "text", value, contains=contains)
         if vis:
-            c, _ = vis[0]
+            c, _n = vis[0]
             run(["shell", "input", "tap", str(c[0]), str(c[1])])
-            results.append(f"TAP {label}: {attr}={value} at {c} (seek={i})")
-            time.sleep(1.2)
-            return check(label, True, critical=critical, detail=note)
+            results.append(f"TAP {tag}: text={value} at {c} (seek={i})")
+            time.sleep(wait)
+            return True
         if i < tries - 1:
-            scroll_panel(up=up, y1=y1, y2=y2)
+            scroll_panel(up=up)
+    results.append(f"TAP {tag}: text={value} not found in viewport after {tries} scrolls")
+    return False
+
+
+def find_in_panel(attr, value, label, contains=False, tries=6, up=True,
+                  critical=True, note=""):
+    """滚动面板找目标节点并点它；找不到按 critical 登记。返回是否点中。"""
+    if tap_panel_text(value, label, contains=contains, tries=tries, up=up):
+        return check(label, True, critical=critical, detail=note)
     return check(label, False, critical=critical, detail=note or f"{attr}={value} not found in viewport")
 
 
@@ -215,6 +245,42 @@ def tap_node(node, name, wait=1.5):
     return True
 
 
+def tap_switch_near(label, name, root=None, wait=1.2, max_dy=200):
+    """点文字标签同一行的独立开关（Compose `Switch`，不是整行 toggleable）。
+
+    AI 精修页「一键精修」行是 Row(Column(Text…), Switch)，Row 本身不可点 ——
+    点「一键精修」文案不会切换开关（2026-12-27 对源码核实）。Compose Switch 在
+    uiautomator 里是空文案、checkable=true、clickable=true 的 View，按「同 y 带内、
+    右半边」定位最近的那个。找到并点中返回 True。
+    """
+    if root is None:
+        root, _ = dump(name + "_seek")
+    labels = [c for c in (bounds_center(n) for n in root.iter("node")
+                          if n.get("text") == label) if c]
+    if not labels:
+        results.append(f"SWITCH {name}: label '{label}' not found")
+        return False
+    # 标签可能出现两次（GroupLabel + 行内 Text）：取与候选开关 y 最近的那一对
+    best = None
+    for n in root.iter("node"):
+        if n.get("checkable") != "true" or n.get("clickable") != "true":
+            continue
+        c = bounds_center(n)
+        if not c or c[0] <= W * 0.55:
+            continue
+        dy = min(abs(c[1] - lc[1]) for lc in labels)
+        if best is None or dy < best[0]:
+            best = (dy, c, n.get("checked"))
+    if best is None or best[0] > max_dy:
+        results.append(f"SWITCH {name}: no checkable near '{label}' (best={best})")
+        return False
+    dy, c, checked_before = best
+    run(["shell", "input", "tap", str(c[0]), str(c[1])])
+    results.append(f"SWITCH TAP {name}: near '{label}' at {c} (dy={dy}, checked={checked_before})")
+    time.sleep(wait)
+    return True
+
+
 def swipe(x1, y1, x2, y2, ms=400, wait=1.0):
     run(["shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), str(ms)])
     time.sleep(wait)
@@ -284,6 +350,51 @@ shot("01_home")
 
 # B. 导入（主路：SAF「文件 ARW」—— 直接文件系统，绕开 MediaStore 惰性扫描；
 #     后备：Photo Picker）。SAF 的 */* 接受 jpg：openInEditor 按 mime/后缀路由解码。
+def back_to_home(tag, tries=4):
+    """从 SAF 抽屉/子目录一路 back 回 App 首页。返回是否已回首页。
+
+    第 17 轮实证：SAF 不正常退出时抽屉可能还开着，单次 back 只关抽屉（焦点仍是
+    DocumentsUI）→ 后续「相册」fallback 全部 NOT FOUND。这里按焦点轮询补 back。
+    """
+    for i in range(tries):
+        if PKG in foreground():
+            root, t = dump(f"{tag}_homechk{i}")
+            if "调色台" in (t or "") or "相册" in (t or ""):
+                return True
+        back()
+        time.sleep(0.8)
+    return PKG in foreground()
+
+
+def open_pictures_via_drawer(tag):
+    """SAF 抽屉导航：Show roots → 设备根（sdk_gphone64_x86_64 / Android SDK built …）→ Pictures。
+
+    返回 Pictures 目录的 dump。第 17 轮实证：抽屉第一层是「Open from: Recent / Downloads /
+    sdk_gphone64_x86_64」，直接找「Pictures」永远找不到，必须先点设备根。
+    """
+    tap("content-desc", "Show roots", f"{tag}_roots", wait=1.5, allow_missing=True)
+    drawer, _ = dump(f"{tag}_roots_drawer")
+    dev = (find_contains(drawer, "text", "sdk_gphone")
+           or find_contains(drawer, "text", "Android SDK built")
+           or find_contains(drawer, "text", "内部存储")
+           or find_contains(drawer, "text", "Internal storage"))
+    if not dev:
+        # 某些镜像根列表直接给 Pictures：退化为直接找 Pictures
+        results.append(f"{tag}: device-root entry not found in roots drawer")
+    else:
+        c_dev = bounds_center(dev[0])
+        if c_dev:
+            run(["shell", "input", "tap", str(c_dev[0]), str(c_dev[1])])
+            results.append(f"{tag}: tapped device root at {c_dev}")
+            time.sleep(2.0)
+    if not tap("text", "Pictures", f"{tag}_pictures", wait=2.0, allow_missing=True):
+        # 根目录列表可能较长：先下滑再找
+        swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.35), ms=500, wait=1.0)
+        tap("text", "Pictures", f"{tag}_pictures2", wait=2.0, allow_missing=True)
+    root, _ = dump(f"{tag}_pics_dir")
+    return root
+
+
 def import_via_saf(tag):
     """打开「文件 ARW」→ Recent 直接点目标文件；不在 Recent 就走根目录导航。"""
     # v0.9.7 首页入口卡是「标签 + 说明」两行 Text：contains=True 在「合并 / 不合并」两种 dump 模型下都命中
@@ -303,12 +414,7 @@ def import_via_saf(tag):
             break
         time.sleep(3.0)
     if not node:
-        # Recent 没有 → 抽屉 → 根目录 → Pictures
-        tap("content-desc", "Show roots", f"{tag}_roots", wait=1.5, allow_missing=True)
-        if not tap("text", "Pictures", f"{tag}_pictures", wait=2.0, allow_missing=True):
-            swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.35), ms=500, wait=1.0)
-            tap("text", "Pictures", f"{tag}_pictures2", wait=2.0, allow_missing=True)
-        node_root, _ = dump(f"{tag}_pics_dir")
+        node_root = open_pictures_via_drawer(tag)
         node = None
         for want in ("portrait_test.jpg", "landscape_test.jpg", "tiny.jpg"):
             node = find_contains(node_root, "text", want)
@@ -316,8 +422,7 @@ def import_via_saf(tag):
                 break
     if not node:
         results.append(f"{tag}: SAF navigation failed (portrait_test.jpg not found)")
-        back()  # 关掉 SAF，回到首页让 fallback 接手
-        time.sleep(1.5)
+        back_to_home(f"{tag}_bail")  # 关掉 SAF（必要时连关抽屉），回到首页让 fallback 接手
         return False
     c = bounds_center(node[0])
     if not c:
@@ -445,26 +550,28 @@ check("DETAIL COMMON 4", ("锐化" in (t or "")) and ("暗角" in (t or ""))
       detail="锐化/降噪/暗角/颗粒 + 高级折叠")
 # 默认落点应是 AI精修（从工具切回 AI精修，验证首页面板内容含新算子）
 tap("text", "AI精修", "10e_rail_ai_default", wait=1.8)
+scroll_panel_to_top("11e_ai_retouch")
 root, t = dump("11e_ai_retouch_deck")
 shot("11f_ai_retouch_deck", delay=0.5)
-check("AI RETOUCH DECK", ("一键精修" in (t or "")) and ("一键强度" in (t or ""))
-      and ("人物属性" in (t or "")) and ("美颜" in (t or "")),
-      detail="AI精修默认落点：一键精修/人物属性/美颜")
-check("AI PERSON ATTRIBUTE", ("自动" in (t or "")) and ("女" in (t or ""))
-      and ("男" in (t or "")) and ("儿童" in (t or "")), detail="人物属性分档 chips")
 # 人物属性点击「男」→ 分档生效（只改选择态，不依赖模型）
 if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
-    root, t = dump("11g_person_after")
-    check("PERSON ATTRIBUTE SWITCH", "男" in (t or ""), detail="手动覆盖优先于启发式")
-# AI 精修页内容长（一键/美颜/眼部/修形/轻妆/追色/白平衡/基准张同步），滚动逐段断言
+    root, t_after = dump("11g_person_after")
+    check("PERSON ATTRIBUTE SWITCH", "男" in (t_after or ""), detail="手动覆盖优先于启发式")
+# AI 精修页内容长（一键/美颜/眼部/修形/轻妆/追色/白平衡/基准张同步），滚动逐屏收集文本再断言。
+# 视口只有 ~700px（Deck 上限 330dp）：顶部 4 个断言项也未必同屏，全部用累积文本判断。
 ai_all = t or ""
-for _try in range(8):
-    scroll_panel(up=True, y1=0.78, y2=0.58, ms=350, wait=0.7)
+for _try in range(10):
+    scroll_panel(up=True)
     root, t = dump(f"11h_ai_scroll{_try}")
     ai_all += t or ""
-    if ("基准张同步" in ai_all) and ("自动白平衡" in ai_all):
+    if all(k in ai_all for k in ("基准张同步", "自动白平衡", "设为基准")):
         break
 shot("11i_ai_bottom", delay=0.3)
+check("AI RETOUCH DECK", ("一键精修" in ai_all) and ("一键强度" in ai_all)
+      and ("人物属性" in ai_all) and ("美颜" in ai_all),
+      detail="AI精修默认落点：一键精修/人物属性/美颜")
+check("AI PERSON ATTRIBUTE", ("自动" in ai_all) and ("女" in ai_all)
+      and ("男" in ai_all) and ("儿童" in ai_all), detail="人物属性分档 chips")
 check("AI BEAUTY OPERATORS", ("磨皮强度" in ai_all) and ("美白提亮" in ai_all)
       and ("自动祛痘" in ai_all), detail="磨皮/美白/自动祛痘")
 check("AI EYE & TEETH", ("黑眼圈/眼袋" in ai_all) and ("眼神光" in ai_all)
@@ -478,31 +585,57 @@ check("AI BASELINE SYNC", ("基准张同步" in ai_all) and ("设为基准" in a
 
 # ———— D. 双通道：照片横拖调参（在调色页，横拖 = 曝光）————
 tap("text", "调色", "20_rail_tone", wait=1.5)
+scroll_panel_to_top("20a_tone_top")
 swipe(int(W * 0.30), int(H * 0.35), int(W * 0.65), int(H * 0.35), ms=600, wait=1.0)
 shot("21_dual_channel_drag", delay=0.3)
-root, t = dump("21b_tone_deck")
-check("TONE COMMON 8", ("曝光" in (t or "")) and ("对比" in (t or ""))
-      and ("色温" in (t or "")) and ("饱和" in (t or "")), detail="调色常用 8 项（曝光/对比/高光/阴影/色温/色调/饱和/清晰）")
-check("TONE ADVANCED COLLAPSED", "高级" in (t or ""), detail="HSL/分级/曲线收进高级层")
-if tap("text", "展开", "21c_tone_advanced", wait=1.2, allow_missing=True):
-    root, t = dump("21d_tone_advanced_open")
-    check("TONE ADVANCED OPEN", ("明暗其余" in (t or "")) and ("混色" in (t or ""))
-          and ("分级" in (t or "")) and ("曲线" in (t or "")), detail="高级折叠层四个分组")
-    tap("text", "收起", "21e_tone_advanced_close", wait=1.0, allow_missing=True)
+# 调色页 8 项平铺 + 底部「高级」折叠：视口只装得下 ~4 行，滚着收齐全部文案
+tone_all = ""
+for _try in range(6):
+    root, t = dump(f"21b_tone_deck{_try}")
+    tone_all += t or ""
+    if all(k in tone_all for k in ("曝光", "对比", "高光", "阴影", "色温", "色调", "饱和", "清晰", "高级")):
+        break
+    scroll_panel(up=True)
+check("TONE COMMON 8", all(k in tone_all for k in
+                           ("曝光", "对比", "高光", "阴影", "色温", "色调", "饱和", "清晰")),
+      detail="调色常用 8 项（曝光/对比/高光/阴影/色温/色调/饱和/清晰）")
+check("TONE ADVANCED COLLAPSED", "高级" in tone_all, detail="HSL/分级/曲线收进高级层")
+if tap_panel_text("展开", "21c_tone_advanced", wait=1.2):
+    adv_all = ""
+    for _try in range(4):
+        root, t = dump(f"21d_tone_advanced_open{_try}")
+        adv_all += t or ""
+        if all(k in adv_all for k in ("明暗其余", "混色", "分级", "曲线")):
+            break
+        scroll_panel(up=True)
+    check("TONE ADVANCED OPEN", all(k in adv_all for k in ("明暗其余", "混色", "分级", "曲线")),
+          detail="高级折叠层四个分组")
+    # 保持展开状态进入 E（PanelSelection 跨分类保留），E 直接找曲线页签
 else:
     check("TONE ADVANCED OPEN", False, detail="「展开」按钮未找到")
 
 # ———— E. 曲线（调色高级层 → 曲线 tab）+ Deck 高度手柄 + 步进钮 ————
 # 曲线不再是一级分类（批次 D 收进「调色 → 高级 → 曲线」）：旧脚本 tap("曲线") 会失效。
 tap("text", "调色", "22a_rail_tone_for_curve", wait=1.5)
-if tap("text", "展开", "22b_tone_advanced_open_curve", wait=1.2, allow_missing=True):
-    if tap("text", "曲线", "22c_tone_advanced_curve_tab", wait=1.5, allow_missing=True):
-        shot("23_curve_deck")
-        root, t = dump("23_curve_content")
-        check("CURVE IN ADVANCED", ("亮度" in (t or "")) and ("中间调" in (t or "")),
-              detail="调色高级层曲线 tab（亮度/红/绿/蓝 + 黑场/中间调/白场）")
+scroll_panel_to_top("22a_tone_top")
+root, tone_state = dump("22b_tone_state")
+if "收起" not in (tone_state or ""):
+    # 若高级层没保持展开（D 步没命中/状态重置）：滚回展开按钮再点
+    tap_panel_text("展开", "22b_tone_advanced_open_curve", wait=1.2)
+curve_ok = tap_panel_text("曲线", "22c_tone_advanced_curve_tab", wait=1.5, tries=8)
+if curve_ok:
+    shot("23_curve_deck")
+    curve_all = ""
+    for _try in range(4):
+        root, t = dump(f"23_curve_content{_try}")
+        curve_all += t or ""
+        if ("亮度" in curve_all) and ("中间调" in curve_all):
+            break
+        scroll_panel(up=True)
+    check("CURVE IN ADVANCED", ("亮度" in curve_all) and ("中间调" in curve_all),
+          detail="调色高级层曲线 tab（亮度/红/绿/蓝 + 黑场/中间调/白场）")
 else:
-    check("CURVE IN ADVANCED", False, detail="「展开」按钮未找到")
+    check("CURVE IN ADVANCED", False, detail="曲线页签未找到")
 # —— Deck 高度手柄 ——
 root0, hDump = dump("23a_handle")
 h0 = find_contains(root0, "content-desc", "调整参数面板高度")
@@ -537,6 +670,7 @@ else:
     check("DECK HEIGHT TOGGLE", False, detail="handle not found")
 # —— 滑块 ± 步进钮 ——
 tap("text", "调色", "23e_rail_tone", wait=1.5)
+scroll_panel_to_top("23d_stepper_top")
 root, st = dump("23d_stepper")
 plus = find_contains(root, "content-desc", "加一格")
 if plus:
@@ -554,31 +688,39 @@ else:
 
 # ———— F. 滤镜页：风格 / 滤镜 / 我的 三个二级 tab + 场景推荐 + 强度环 ————
 tap("text", "滤镜", "24_rail_filter", wait=2.0)
+scroll_panel_to_top("24b_filter_top")
 shot("25_presets")
 root, t = dump("25a_filter_tabs")
 check("FILTER TABS", ("风格" in (t or "")) and ("滤镜" in (t or "")) and ("我的" in (t or "")),
       detail="批次 D：原预设页整体更名，保留三个二级 tab")
 style_all = t or ""
 for _try in range(4):
-    scroll_panel(up=True, y1=0.78, y2=0.60, ms=350, wait=0.7)
+    scroll_panel(up=True)
     root, t = dump(f"25b_style_scroll{_try}")
     style_all += t or ""
 check("SCENE RECOMMEND", "适配画面" in style_all, critical=False,
       detail="批次 G 场景推荐位（启发式，可忽略）")
 check("ADAPTIVE PRESET", "预设强度自适应" in style_all, detail="批次 G 预设强度自适应开关")
-# 滚回顶部再找预设卡片
-for _try in range(4):
-    scroll_panel(up=False, y1=0.60, y2=0.80, ms=350, wait=0.6)
-# 风格 tab：套预设「青橙对比」
+# 风格 tab：套预设「青橙对比」（先回顶部；卡片在「风格预设」行，横向滑出时左滑再找）
 PRESET_NAME = "青橙对比"
 applied = False
-for attempt in range(3):
+scroll_panel_to_top("25a_preset_top")
+for attempt in range(4):
     _root, _ = dump(f"25a_preset_look{attempt}")
     vis = visible_node(_root, "content-desc", PRESET_NAME, contains=False)
     if vis:
         applied = tap_node(vis[0][1], "25a_preset_card", wait=2.0)
         break
-    scroll_panel(up=False, y1=0.62, y2=0.82)
+    if attempt == 0:
+        scroll_panel(up=True)
+    else:
+        labels = find_contains(_root, "text", "风格预设")
+        c = bounds_center(labels[0]) if labels else None
+        if c and 0 < c[1] < H:
+            row_y = min(c[1] + 160, int(H * 0.88))
+            swipe(int(W * 0.85), row_y, int(W * 0.20), row_y, ms=450, wait=1.0)
+        else:
+            scroll_panel(up=True)
 check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'")
 shot("26_preset_applied")
 if applied:
@@ -590,7 +732,7 @@ if applied:
         if vis:
             dial = vis[0][1]
             break
-        scroll_panel(up=True, y1=0.78, y2=0.64)
+        scroll_panel(up=True)
     if dial:
         c = bounds_center(dial)
         run(["shell", "input", "swipe", str(c[0] + 30), str(c[1] + 40), str(c[0] - 10), str(c[1] - 30), "500"])
@@ -603,6 +745,7 @@ if applied:
         check("DIAL DRAG", False, critical=False, detail="not reached in viewport (recorded, not defect)")
 # 滤镜 tab：3D cube LUT chips + 「滤镜强度」滑块
 tap("text", "滤镜", "F2_filter_tab", wait=1.5)
+scroll_panel_to_top("F2_lut_top")
 root, _ = dump("F2_lut_deck")
 shot("24b_lut_filter_deck")
 check("LUT CHIPS", "青橙对比" in (_ or ""), detail="内置 LUT chip 行")
@@ -615,11 +758,12 @@ for attempt in range(4):
     if "滤镜强度" in (t2 or ""):
         found_lut_intensity = True
         break
-    scroll_panel(up=True, y1=0.80, y2=0.62)
+    scroll_panel(up=True)
 check("LUT INTENSITY SLIDER", found_lut_intensity, detail="选 LUT 后强度滑块应可见")
 shot("24d_lut_intensity", delay=0.3)
 # 我的 tab：用户预设库入口
 tap("text", "我的", "F2_my_tab", wait=1.2, allow_missing=True)
+scroll_panel_to_top("F2_my_top")
 root, t = dump("F2_my_presets")
 check("MY PRESETS TAB", ("保存当前" in (t or "")) or ("导入" in (t or "")) or ("预设" in (t or "")))
 tap("content-desc", "撤销", "F2_lut_undo", wait=1.5, contains=True, allow_missing=True)
@@ -633,17 +777,17 @@ back()
 tap("content-desc", "撤销", "33_undo_rotate", wait=2.5, contains=True, allow_missing=True)
 # 批次 D：顶栏 wand 与 AI 精修页「一键精修」合并，旧「自动增强」顶栏入口已不存在
 tap("text", "AI精修", "34a_rail_ai_for_oneclick", wait=1.5)
-# 上一段可能把 AI 页滚到了底部，先滚回顶部再找「一键精修」开关
-for _try in range(6):
-    scroll_panel(up=False, y1=0.58, y2=0.80, ms=350, wait=0.6)
-    root, t = dump(f"34a_oneclick_seek{_try}")
-    if "一键精修" in (t or ""):
-        break
+# 切分类共用同一个滚动状态（rememberScrollState）—— 上一段可能留在中段，先滚回顶部再找「一键精修」开关
+root, t = scroll_panel_to_top("34a_oneclick")
 root, t = dump("34b_oneclick_probe")
 check("ONE CLICK IN AI PAGE", "一键精修" in (t or ""), detail="替代旧顶栏「自动增强」")
-if tap("text", "一键精修", "34_one_click", wait=1.8, allow_missing=True):
+# 行内是独立 Switch（Row 不可点）：点开关节点本身，再验证副标题切到「已按强度应用」
+if tap_switch_near("一键精修", "34_one_click", root=root, wait=1.8):
     root, t = dump("34c_oneclick_after")
-    check("ONE CLICK TOGGLE", "已按强度应用" in (t or ""), detail="一键精修开关生效")
+    on = "已按强度应用" in (t or "")
+    check("ONE CLICK TOGGLE", on, detail="一键精修开关生效（副标题「已按强度应用」）")
+else:
+    check("ONE CLICK TOGGLE", False, detail="未找到一键精修行内 Switch")
 shot("35_auto_enhanced")
 # —— 拾取蒙版 + 琥珀虚线轮廓（作用域行在参数页内）——
 tap("text", "调色", "36a_rail_tone_for_pick", wait=1.5)
@@ -782,8 +926,20 @@ try:
     shot("41c_camera_diag")
     results.append(f"CAMERA DIAG EXPANDED: {'暂无记录' in (t or '')}")
 
-    if not tap("text", "演示模式（不接相机，预览界面）", "K2_demo_mode", wait=4.0,
-               allow_missing=True, attempts=2):
+    # 演示模式入口在连接页最底部（诊断卡下方）：整页 verticalScroll，一屏够不着就滚着找
+    demo_ok = False
+    for _try in range(4):
+        _dr, _ = dump(f"K2_demo_probe{_try}")
+        vis = visible_node(_dr, "text", "演示模式", contains=True)
+        if vis:
+            c = vis[0][0]
+            run(["shell", "input", "tap", str(c[0]), str(c[1])])
+            results.append(f"TAP K2_demo_mode: 演示模式 at {c} (scroll={_try})")
+            time.sleep(4.0)
+            demo_ok = True
+            break
+        swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.40), ms=450, wait=1.2)
+    if not demo_ok:
         results.append("CAMERA DEMO: entry not found -> skip session walkthrough")
     else:
         # 取景循环要跑过第一个 fps 统计窗口（1s）读数才稳定；缩略图逐张让出 USB 节拍后到位
@@ -912,26 +1068,45 @@ except Exception as e:
 # ———— K. 设置页走查 ————
 tap("text", "设置", "62_open_settings", wait=2.0)
 shot("63_settings")
-# 滚动到设置页下半部（相机直连组 / 模型统计行在 LazyColumn 更下方）
-swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
-swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
+# 设置是 LazyColumn（uiautomator 只 dump 可见项）：逐屏下滑累积文案，再用累积文本断言各设置项。
+# PR #3 在「相机直连」组加了 4 行（自动出片 AI/白平衡氛围档/预设强度自适应/写主机优先），
+# 「高级」组加了详细调试日志 —— 一屏装不下，不能只 dump 一次。
+st_all = ""
+for _try in range(8):
+    root, st = dump(f"63_settings_scroll{_try}")
+    st_all += st or ""
+    if ("详细调试日志" in st_all) and all(k in st_all for k in (
+            "相机直连", "自动打开相机页", "白平衡氛围档", "预设强度自适应")):
+        break
+    swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.25), ms=450, wait=0.9)
 shot("63b_settings_scrolled")
-root, st = dump("settings_scrolled")
-check("CAMERA GROUP VISIBLE", "相机直连" in st)
-check("CAMERA AUTO-OPEN COPY", "自动打开相机页" in st)
+check("CAMERA GROUP VISIBLE", "相机直连" in st_all)
+check("CAMERA AUTO-OPEN COPY", "自动打开相机页" in st_all)
 # PR #3 批次 G 新增设置项
-check("SETTINGS WB AMBIENCE", "白平衡氛围档" in (st or ""), detail="白平衡双模式")
-check("SETTINGS PRESET ADAPTIVE", "预设强度自适应" in (st or ""), detail="预设强度自适应")
-check("SETTINGS VERBOSE LOG", "详细调试日志" in (st or ""), detail="v0.9.8 详细调试日志开关")
+check("SETTINGS WB AMBIENCE", "白平衡氛围档" in st_all, detail="白平衡双模式")
+check("SETTINGS PRESET ADAPTIVE", "预设强度自适应" in st_all, detail="预设强度自适应")
+check("SETTINGS VERBOSE LOG", "详细调试日志" in st_all, detail="v0.9.8 详细调试日志开关")
+# 模型中心入口在「高级」组（模型中心行 + 查看按钮）：不在视口就再滚一屏
+for _try in range(3):
+    root, st = dump(f"64_model_probe{_try}")
+    if ("模型中心" in (st or "")) and ("查看" in (st or "")):
+        break
+    swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.25), ms=450, wait=0.9)
 tap("text", "查看", "64_model_center", wait=2.0, allow_missing=True, attempts=4)
 shot("65_model_center")
-# 滚动 Sheet 到统计/SHA 行
-swipe(int(W * 0.5), int(H * 0.70), int(W * 0.5), int(H * 0.30), ms=500, wait=1.0)
+# 模型中心 Sheet 是纵向滚动 Column（三张模型卡：分割/人脸/关键点）：滚着收集三卡文案
+mt_all = ""
+for _try in range(5):
+    root, mt = dump(f"65c_model_stats{_try}")
+    mt_all += mt or ""
+    if ("推理次数" in mt_all) and ("SHA-256" in mt_all) and (
+            ("face_landmarks_detector" in mt_all) or ("478" in mt_all)):
+        break
+    swipe(int(W * 0.5), int(H * 0.70), int(W * 0.5), int(H * 0.30), ms=450, wait=0.9)
 shot("65b_model_center_stats")
-root, mt = dump("65c_model_stats")
-check("MODEL STATS ROW", "推理次数" in (mt or ""))
-check("MODEL SHA ROW", "SHA-256" in (mt or ""))
-check("MODEL LANDMARK CARD", ("face_landmarks_detector" in (mt or "")) or ("478" in (mt or "")),
+check("MODEL STATS ROW", "推理次数" in mt_all)
+check("MODEL SHA ROW", "SHA-256" in mt_all)
+check("MODEL LANDMARK CARD", ("face_landmarks_detector" in mt_all) or ("478" in mt_all),
       detail="PR #3 批次 F：478 点关键点模型卡")
 # 模型中心是一个 ModalBottomSheet：一下返回即关。**不能连按两下** —— 第二下落在工作台
 # 根上，App 直接退到桌面，后面「恢复默认 → 回调色台 → tiny.jpg」整段全部 NOT FOUND
@@ -968,10 +1143,8 @@ if not tap("text", "文件 ARW", "71_saf_open", wait=3.0, contains=True, allow_m
 root, _ = dump("72_saf_tiny")
 t_node = find_contains(root, "text", "tiny.jpg")
 if not t_node:
-    tap("content-desc", "Show roots", "72_roots", wait=1.5, allow_missing=True)
-    tap("text", "Pictures", "72_pictures", wait=2.0, allow_missing=True)
-    root, _ = dump("72_pics_dir")
-    t_node = find_contains(root, "text", "tiny.jpg")
+    node_root = open_pictures_via_drawer("72")
+    t_node = find_contains(node_root, "text", "tiny.jpg")
 if t_node:
     c = bounds_center(t_node[0])
     if c:

@@ -123,9 +123,22 @@ jobs:
             pip install --quiet pillow && echo "pillow ok" || echo "pillow FAIL"
             python3 scripts/emulator_audit_gen_media.py || echo "gen FAIL"
             ls -la media_out || true
-            adb push media_out/portrait_test.jpg /sdcard/Pictures/portrait_test.jpg || true
-            adb push media_out/landscape_test.jpg /sdcard/Pictures/landscape_test.jpg || true
-            adb push media_out/tiny.jpg /sdcard/Pictures/tiny.jpg || true
+            # ⚠️ sys.boot_completed=1 不代表共享存储就绪：MediaProvider / FUSE 可能还没起来，
+            # 此时 adb push 到 /sdcard 报 EPERM（2026-12-27 第 17 轮实证：boot 52s 后三张图
+            # 全推失败，MediaProvider 约 2 分钟后才起）。先探到 /sdcard/Pictures 可写再推，
+            # 推失败重试；最后 ls 验证真的落盘。
+            echo '--- wait for /sdcard writable ---'
+            timeout 240 bash -c 'until adb shell "mkdir -p /sdcard/Pictures && touch /sdcard/Pictures/.probe && rm -f /sdcard/Pictures/.probe" 2>/dev/null; do sleep 3; done' \
+              && echo "sdcard writable" || echo "WARN: /sdcard not writable after 240s"
+            for f in portrait_test.jpg landscape_test.jpg tiny.jpg; do
+              for attempt in 1 2 3 4 5; do
+                adb push "media_out/$f" "/sdcard/Pictures/$f" && break
+                echo "push $f attempt $attempt failed, retry after 5s"
+                sleep 5
+              done
+            done
+            echo '--- /sdcard/Pictures after push ---'
+            adb shell ls -la /sdcard/Pictures || true
             # 扫描进 MediaStore（Photo Picker 的数据源）；scan_file 不支持时退回 scan_volume
             for f in portrait_test.jpg landscape_test.jpg tiny.jpg; do
               adb shell content call --uri content://media/ --method scan_file --arg /sdcard/Pictures/$f || true
@@ -158,7 +171,7 @@ jobs:
           adb shell "run-as com.hifn.pixelcake.debug sh -c 'ls files/debug 2>/dev/null; cat files/debug/*.txt 2>/dev/null'" > audit-art/app-debuglog.txt || true
           tail -30 audit-art/app-debuglog.txt || true
           adb logcat -d -v time > audit-art/logcat-full.txt
-          adb logcat -d -v time -s AndroidRuntime:E DEBUG:C > audit-art/logcat-crash.txt || true
+          adb logcat -d -v time -s AndroidRuntime:E > audit-art/logcat-crash.txt || true
           echo "--- crash lines ---"; cat audit-art/logcat-crash.txt || true
 
       - name: Upload audit artifacts
