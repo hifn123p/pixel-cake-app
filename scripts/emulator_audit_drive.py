@@ -779,7 +779,8 @@ if applied:
     dial = None
     t2 = ""
     prev_dial = None
-    for _try in range(28):
+    same_key = 0
+    for _try in range(30):
         root2, t2 = dump(f"26b_dial{_try}")
         vis = visible_node(root2, "content-desc", "预设强度", contains=True)
         if vis:
@@ -790,17 +791,21 @@ if applied:
             mb = re.match(r"\[\d+,(\d+)\]\[\d+,(\d+)\]", node.get("bounds", ""))
             if mb and int(mb.group(2)) - int(mb.group(1)) >= 230:
                 dial = node
+                results.append(f"DIAL FOUND at step {_try}: {node.get('bounds')}")
                 break
         # 到底判据必须**剥掉全部节点属性**（含 bounds）：同一屏幕内容滚动一点点后，
         # 文案/Bounds 各处 y 坐标整体平移，原始 XML 指纹一直在变，拿它判「到底」会
         # 在第 14 步（环刚好完整露出时）提前退出（第 21 轮实证）。只取 text + content-desc
-        # 的有序序列：到底后再次上滑内容不变，指纹才稳定。
+        # 的有序序列，且**连续两次不变**才判到底（单次停滞可能是 ML 渲染/动画卡顿，
+        # 第 22 轮即在环出现前发生过一次停顿）。
         key = "\n".join(
             (n.get("text") or "") + "|" + (n.get("content-desc") or "")
             for n in root2.iter("node")
             if (n.get("text") or n.get("content-desc"))
         ) if root2 is not None else ""
-        if key and key == prev_dial:
+        same_key = same_key + 1 if (key and key == prev_dial) else 0
+        results.append(f"DIAL seek {_try}: dial={bool(vis)} key={key.count(chr(10)) + 1} same={same_key}")
+        if same_key >= 2:
             break
         prev_dial = key
         scroll_panel(up=True, y1=0.87, y2=0.61, ms=650, wait=0.75)
