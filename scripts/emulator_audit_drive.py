@@ -798,10 +798,12 @@ if applied:
         # 落点选一个与当前值不同的档：默认拖到正下方 50%，当前恰是 50% 则拖到正右方 25%。
         target = 50 if cur_pct != 50 else 25
         c = bounds_center(dial)
+        # 落点只认方向（正下方 = 50%、正右方 = 25%），距离不影响角度；
+        # 夹在滚动视口内（下缘 2143，避开底部钉住 rail），环贴底时也不把落点甩出视口。
         if target == 50:
-            ex, ey = c[0], c[1] + 50
+            ex, ey = c[0], min(c[1] + 50, 2120)
         else:
-            ex, ey = c[0] + 50, c[1]
+            ex, ey = min(c[0] + 50, 1040), c[1]
         run(["shell", "input", "swipe", str(c[0] + 20), str(c[1] - 30), str(ex), str(ey), "600"])
         time.sleep(1.0)
         root3, t3 = dump("26c_dial_after")
