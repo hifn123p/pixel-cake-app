@@ -1,8 +1,8 @@
 name: Emulator Audit (cloud walkthrough)
 
 # 本机零安装纪律的延伸：CI 也是唯一的模拟器。
-# ubuntu runner（带 KVM）无头启动 API 36 模拟器 → 装 APK → 按 UI3.0 全链路走查
-# （首页 → 导入 → 六个 deck → 手势/旋转 → 导出 → 设置）→ 每步 screencap →
+# ubuntu runner（带 KVM）无头启动 API 36 模拟器 → 装 APK → 按 PR #3 五类菜单全链路走查
+# （首页 → 导入 → AI精修/滤镜/调色/细节/工具 → 手势/旋转 → 导出 → 相机 → 设置）→ 每步 screencap →
 # 截图 + uiautomator dump + logcat 全部上传为 artifact，供人工/视觉审查。
 on:
   workflow_dispatch:

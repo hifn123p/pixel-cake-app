@@ -6,7 +6,8 @@
 产出 audit-art/shots/*.png + audit-art/xml/*.xml + audit-art/drive-log.txt。
 每步失败不中断（走查要尽量走完全程），关键断言统一登记进 FAILURES；
 走查结束后在 stdout 打印 PASS/FAIL 汇总，并写标记文件供 workflow 失败闸门使用。
-版本锚点：适配 main @ 6c4a55f（v0.9.8 + PR #3 差距全量修复 D–H，547 单测）。
+版本锚点：适配 v0.9.8 + PR #3 差距全量修复 D–H 之后的五类菜单界面（2026-12-27 第 20 轮全绿；
+第 21 轮起恢复默认弹窗逐项断言 15 项、强度环滚过预设网格后实测拖动）。
 
 定位策略：Compose 控件在 uiautomator dump 里以 text / content-desc 出现
 （ParamSlider 已并 contentDescription=label；图标按钮都有 content-desc）。
@@ -65,7 +66,7 @@ def shot(name, delay=0.8):
 # 脚本历史问题：所有断言只是把 True/False 打进 stdout，workflow 不会因单条 False 变红；
 # 这里给关键断言一个统一登记入口，结束后打印失败汇总并写标记文件供 workflow 闸门使用。
 # 注意：只对「当前代码确实存在」的关键 UI 断言标 critical；环境能力缺失（如低端模拟器 ML
-# 对象识别不可用）或历史降级记录项（强度环滚不进视口）不标 critical。
+# 对象识别不可用）不标 critical。强度环（53 个预设卡片之后）第 21 轮起滚到底实测拖动，转 critical。
 FAILURES = []
 
 
@@ -772,25 +773,48 @@ for attempt in range(4):
 check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'")
 shot("26_preset_applied")
 if applied:
-    # 强度环在预设卡片列表下方：小步上滚逐次 dump
+    # 强度环在「风格预设」整张 3 列网格（53 张卡 ≈ 18 行）之后：旧版只滚 5 次永远到不了。
+    # 第 21 轮起加大步幅（仍 < 视口 749px + 环高，不会跳过）一路滚到底，
+    # 文本指纹不变 = 到底即停；找到环后实测拖动改变读数。
     dial = None
-    for _try in range(5):
+    t2 = ""
+    prev_dial = None
+    for _try in range(28):
         root2, t2 = dump(f"26b_dial{_try}")
         vis = visible_node(root2, "content-desc", "预设强度", contains=True)
         if vis:
             dial = vis[0][1]
             break
-        scroll_panel(up=True)
+        key = re.sub(r"\d+", "", t2 or "")
+        if key and key == prev_dial:
+            break
+        prev_dial = key
+        scroll_panel(up=True, y1=0.87, y2=0.61, ms=650, wait=0.75)
     if dial:
+        dial_before = dial.get("content-desc") or ""
+        m_before = re.search(r"(\d+)%", dial_before)
+        cur_pct = int(m_before.group(1)) if m_before else None
+        # 环的角度映射（StrengthDial 源码）：正上 = 0%、正右 = 25%、正下 = 50%、正左 = 75%。
+        # 落点选一个与当前值不同的档：默认拖到正下方 50%，当前恰是 50% 则拖到正右方 25%。
+        target = 50 if cur_pct != 50 else 25
         c = bounds_center(dial)
-        run(["shell", "input", "swipe", str(c[0] + 30), str(c[1] + 40), str(c[0] - 10), str(c[1] - 30), "500"])
+        if target == 50:
+            ex, ey = c[0], c[1] + 50
+        else:
+            ex, ey = c[0] + 50, c[1]
+        run(["shell", "input", "swipe", str(c[0] + 20), str(c[1] - 30), str(ex), str(ey), "600"])
         time.sleep(1.0)
         root3, t3 = dump("26c_dial_after")
-        check("DIAL DRAG", (t2 or "") != (t3 or ""), critical=False,
-              detail="预设强度环拖动（历史记录项）")
+        vis3 = visible_node(root3, "content-desc", "预设强度", contains=True)
+        dial_after = (vis3[0][1].get("content-desc") or "") if vis3 else ""
+        m_after = re.search(r"(\d+)%", dial_after)
+        after_pct = int(m_after.group(1)) if m_after else None
+        check("DIAL DRAG", bool(dial_after) and dial_after != dial_before
+              and after_pct is not None and abs(after_pct - target) <= 10,
+              detail=f"{dial_before} -> {dial_after or 'not visible'} (target={target}%)")
         shot("26b_strength_dial_dragged", delay=0.3)
     else:
-        check("DIAL DRAG", False, critical=False, detail="not reached in viewport (recorded, not defect)")
+        check("DIAL DRAG", False, detail="预设强度环未滚到（28 步内未进入视口）")
 # 滤镜 tab：3D cube LUT chips + 「滤镜强度」滑块
 # ⚠️ 第 18 轮实证：底部 rail 也有「滤镜」二字，tap("text","滤镜") 取「面积最小」会命中 rail
 # （344,2269）而不是钉在面板顶部的子页签（371,1336）—— 页面根本没切到 LUT tab。
@@ -1200,13 +1224,22 @@ if not tap("text", "恢复", "67_reset_tap", wait=1.5, allow_missing=True):
 shot("68_reset_confirm")
 root, rt = dump("reset_confirm")
 check("SETTINGS RESET DIALOG", "恢复全部默认设置" in (rt or ""),
-      detail="应列出 13 项（含详细调试日志 / 白平衡氛围档 / 预设强度自适应）")
-check("SETTINGS RESET 13 ITEMS", "13 项" in (rt or ""), critical=False,
-      detail="确认弹窗项数文案")
+      detail="应列出 15 项（含详细调试日志 / 白平衡氛围档 / 预设强度自适应）")
+RESET_ITEMS = (
+    "主题模式", "降低透明度", "放大文本", "自动蒙版", "导出格式", "JPEG 质量", "导出长边",
+    "USB 相机接入后自动打开相机页", "默认修图参数", "拍摄完成后自动导出相册", "自动出片 AI 精修",
+    "白平衡氛围档", "预设强度自适应", "连接时写主机优先", "详细调试日志",
+)
+reset_missing = [k for k in RESET_ITEMS if k not in (rt or "")]
+check("SETTINGS RESET 15 ITEMS",
+      ("15 项" in (rt or "")) and ("13 项" not in (rt or "")) and not reset_missing
+      and ("缓存与照片不受影响" in (rt or "")),
+      detail=f"AppSettings.reset() 实际 {len(RESET_ITEMS)} 项须逐条列出；missing={reset_missing}")
 tap("text", "取消", "69_reset_cancel", wait=1.0, allow_missing=True)
 root, rt2 = dump("reset_cancelled")
-check("SETTINGS RESET CANCELLED", "恢复全部默认设置" not in (rt2 or ""),
-      detail=f"on-settings={'相机直连' in (rt2 or '')}")
+check("SETTINGS RESET CANCELLED",
+      ("恢复全部默认设置" not in (rt2 or "")) and ("恢复默认设置" in (rt2 or "")),
+      detail=f"on-settings={'恢复默认设置' in (rt2 or '')}")
 
 # ———— L. 边界：tiny.jpg ————
 tap("text", "调色台", "70_back_darkroom", wait=1.5, contains=True, allow_missing=True)
