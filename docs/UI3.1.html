@@ -957,7 +957,7 @@ footer{ margin-top:96px; padding-top:28px; border-top:1px solid var(--line); col
       <tr><td>H5</td><td>系留失败提示被自己关掉</td><td><code>CameraPanel.kt:261</code> 失败置 <code>tetherOn = false</code>，而 <code>arrivalLog</code> 渲染在 <code>if (tetherOn)</code> 内（<code>:644-736</code>）。</td><td>日志块移出该 if。</td></tr>
       <tr><td>H6</td><td>系留期间面板不锁定，与文案矛盾</td><td><code>CameraSheet.kt:84</code> 称「批量进行中本面板被锁定」，<code>onBusyChange</code> 只跟随 <code>busy</code>（<code>CameraPanel.kt:129</code>），系留循环无 busy 写入。</td><td>系留运行期也上报 busy。</td></tr>
       <tr><td>H7</td><td>批量完成后「已导出」徽章不更新</td><td><code>pulledHandles</code> / <code>exportedHandles</code> 只在系留与单张路径写。</td><td>按 <code>CameraBatch.Summary.items</code> 回写。</td></tr>
-      <tr><td>H8</td><td>恢复默认设置确认文案漏项</td><td><code>SettingsScreen.kt:438</code> 列 6 项，<code>AppSettings.kt:329-340</code> 实重置 10 项。</td><td>文案补全到与实际一致。</td></tr>
+      <tr><td>H8</td><td>恢复默认设置确认文案漏项</td><td><code>SettingsScreen.kt:438</code> 列 6 项，<code>AppSettings.kt:329-340</code> 实重置 10 项。</td><td>文案补全到与实际一致（PR #3 后 <code>reset()</code> 共 15 项，弹窗逐条列出 15 项，走查 <code>SETTINGS RESET 15 ITEMS</code> 对齐）。</td></tr>
     </tbody>
   </table>
 

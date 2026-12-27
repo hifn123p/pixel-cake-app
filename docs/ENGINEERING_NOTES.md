@@ -512,7 +512,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 `v0.1.0` → `v0.9.7` **全部齐全**（37 个 tag，最新 `v0.9.7` @ `ba9e2b4`）。
 **判据一律现查**：`git tag --sort=-v:refname | head` 与 `git describe --tags`。
 
-- ?? **任何用作判据的记忆值，用前先 `git grep` / `git tag` 复核一次**。
+- ⚠️ **任何用作判据的记忆值，用前先 `git grep` / `git tag` 复核一次**。
   （曾两次因为「记着的版本号 / 尺寸」而误判，两次都是记忆过期，不是代码有问题。）
 - 各版本的「这一版改了什么」以 `README.md` 版本历史表为准；本文件只记纪律，不记战报。
 
@@ -563,7 +563,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 针对「真机一直连不上」与「连上之后看不到任何照片」两个问题，相机直连从底部 Sheet
 重做成**全屏取景页**，并在标准 PTP 之上接入 Sony 的远程扩展（取景画面 / 遥控快门）。
 代码已合入 main（`be17bdc` 合并、`3db4407` 补齐走查修复；原分支已删）；
-走查证据在第 15 轮 run `49077247916`（2026-12-13，零失败断言；**早于 v0.9.7 的 UI 改版，之后未重跑**，脚本已适配新版界面、待首次重跑）；走查分支已删，证据以 CI 工件保存。
+走查证据在第 15 轮 run `49077247916`（2026-12-13，零失败断言；当时为 v0.9.6 界面）。脚本已按 v0.9.7 UI 改版 + PR #3 五类菜单适配，2026-12-27 第 20 轮 `52064774226` 全绿（61 PASS / 1 NOTE / 0 FAIL）；走查分支已删，证据以 CI 工件保存。
 ⚠ **真机 USB 链路未验证** —— CI 与模拟器上不存在 USB 相机，下面标「真机」的几条只有实现、没有实证。
 
 ### 31.1 分层
@@ -656,7 +656,8 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 - **真机验证**（机身 USB 设为 PC Remote、手机打开 OTG）：握手停在哪一步、取景帧率、遥控快门回执。
 - `PtpProtocol.hasDataPhase` 已不再参与传输路径，仅为诊断与单测保留。
 - 走查编辑器段原有 7 条恒为 False 的断言 + 3 条 NOT FOUND，逐条核实后**全部是脚本断言旧版界面**，
-  App 行为正常（见 §31.9）。其中「强度环」一条降级为记录（环确实存在，只是滚不进视口）。
+  App 行为正常（见 §31.9）。其中「强度环」一条降级为记录（环确实存在，只是滚不进视口）；
+  2026-12-27 第 21 轮起脚本滚过整张预设网格（53 张卡之后）实测拖动，已转关键断言。
 - 「青橙对比」等 cube LUT 是低幅度分级：在走查用的合成测试图上，各色块偏移只有 0.02~0.045/通道，
   肉眼几乎看不出 —— 截图里「选了滤镜画面没变」属正常，不代表 LUT 未生效。
 
@@ -676,7 +677,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 | 设置页 `MODEL STATS ROW` | 「推理次数」在模型中心 Sheet 里，不在首屏 | ✅ 删除该条，换相机组文案断言 |
 | `31_rotate` | v0.7.4 起「旋转」已迁入**历史面板头部**，顶栏没有它 | ✅ 先开历史再点 |
 | `36/38_pick_*` | 低端模拟器（`tier=low`）加载不了 ML 对象识别模型，参数页明写「对象识别不可用，仅支持整图」，点选按钮**根本不渲染** | ✅ 按能力跳过并注明原因 |
-| `DIAL`（强度环） | 预设**确实套上了**（截图有高亮 + 勾选）；环按 `activePresetId != "none"` 渲染，但它在预设列表下方、内容区仅约 300px，滚动步长与视口裁剪互相打架 | ⚠ **降级为记录**（收益低于成本，等重做预设页布局时一并处理） |
+| `DIAL`（强度环） | 预设**确实套上了**（截图有高亮 + 勾选）；环按 `activePresetId != "none"` 渲染，但它在整张预设网格（53 张卡 ≈ 18 行）之后、内容区仅约 300px，旧脚本 5 次上滑滚不到 | ✅ 第 21 轮起大步幅滚到底（最多 28 步、文本指纹不变即停），按角度映射拖到目标档并核对读数（转关键断言） |
 
 ### 31.10 走查的「假绿」：导入失败时整轮仍报成功
 
@@ -697,7 +698,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 导入 → 编辑 → 导出 → 相机 → 设置的完整走查 **零失败项**（137 行日志中无 `False` / `NOT FOUND`）：
 
 - 相机段 10 条断言全绿；编辑器段的过期断言全部按当前界面改写后转绿；
-- 仅剩两条**记录项**（非失败）：强度环滚不进 300px 视口、模拟器不支持对象识别而跳过点选验证。
+- 仅剩两条**记录项**（非失败）：强度环滚不进 300px 视口（第 21 轮起已滚到底实测，见 §31.9）、模拟器不支持对象识别而跳过点选验证。
 
 > 从第 6 轮首次跑通编辑器段，到第 15 轮零失败，共 10 轮 CI。其中 3 轮因环境滞后或假绿而报废 ——
 > 「假绿」已在本轮加上防护（§31.10）。
@@ -764,7 +765,7 @@ USB 真机链路（握手、取景、快门、基线、批量出片）仍未验�
 | 附带修复 | `MlFaceProvider` 的 `getPixels` 参数序错误：letterbox 偏移曾被传进源图 x/y（offset 是数组偏移），非方形图越界抛异常被吞成「检测不可用」——人脸检测此前在横/竖幅图上实际跑不通。本批两处 Provider 一并改正确写法 |
 | 可靠性（01 P1-2） | `releaseForRetry` 接线：系留拉取/导出失败交还句柄下轮重试（上限 3、坏对象记账不回退），解码/渲染确定性失败不重试；成功 `markDone` 清失败计数。只下载模式拉取失败同样交还 |
 | 互斥（01 P1-4） | 手动批量 / 系留自动出片 / 单张拉取共用 `outputMutex` 串行（等待方排队、界面明示）；临时文件带句柄+唯一后缀，同名不互踩；结果按句柄对齐已导出记账 |
-| 设置 | 新增「自动出片 AI 精修」开关（`cameraAutoRetouch`，默认开、保守），进 `reset()`（v0.9.8 起 13 项，含详细调试日志）；新增键无需迁移 |
+| 设置 | 新增「自动出片 AI 精修」开关（`cameraAutoRetouch`，默认开、保守），进 `reset()`（PR #3 后 15 项，含详细调试日志 / 白平衡氛围档 / 预设强度自适应）；新增键无需迁移 |
 | 状态可见 | 每张状态（已精修/仅调色+原因）进 `ItemResult.status`、批量摘要、系留诊断行与 lastShot |
 
 真机验收 grep（`CAMERA`/`ML` 标签）：
@@ -849,7 +850,7 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 | `CameraBatch` | `batch render params`：每张成片进渲染时的实际参数（状态 / 原因 / 磨皮强度 / 半径 / 是否有蒙版 / 曝光 / 对比 / 温度 / 色调 / 鲜艳 / 饱和 / 追色参考与强度） |
 
 - 开关下发：`MainActivity` 在 `setContent` 里 `LaunchedEffect(settings.verboseLog) { DebugLog.setVerbose(...) }`；
-  `AppSettings.verboseLog` 默认 `true`，进 `reset()`（12 → 13 项，设置页恢复默认弹窗文案同步）。
+  `AppSettings.verboseLog` 默认 `true`，进 `reset()`（12 → 13 项，设置页恢复默认弹窗文案同步；PR #3 批次 G 再加白平衡氛围档 / 预设强度自适应 → 15 项，弹窗与走查断言同步）。
 - 导出：`DebugLog.export` 有轮转后的上一份（`log_<session>.old.txt`）时改用 `ACTION_SEND_MULTIPLE`
   一并分享（`ArrayList<Uri>` 走 API 33+ 的带类型 `putParcelableArrayListExtra` 重载）。
 
@@ -887,8 +888,8 @@ landmarkNote/shaping/bodyShaping/makeup/personAttr/liquifyMult` 等日志 kv；�
 均标注原因，不静默降级。单测 463 → **547**（GroupConsistency / PersonProfile / SceneClassifier /
 BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
 
-⚠️ 未验证边界：模型落点、美颜观感、组级漂移、菜单改版与走查脚本断言（脚本仍按旧 6 类菜单与
-旧设置页文案编写，模拟器走查自 v0.9.7 UI 改版后未重跑）均待真机 / 走查验收。
+⚠️ 未验证边界：模型落点、美颜观感、组级漂移均待真机验收；菜单改版与走查脚本断言已由
+2026-12-27 模拟器走查第 20 轮全绿覆盖（脚本已按 5 类菜单 / 新设置页适配，见 `Github_CI.md` §1.1）。
 
 ### 31.17 下一步工作建议（2026-12-26，PR #3 合并后）
 
@@ -899,7 +900,7 @@ BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
    - PR #3 新增能力的观感与降级：478 点关键点落点、美白/祛痘强度、眼部牙齿/五官修形、组级肤色漂移（`anchor/driftEv/driftTemp`）、瘦身拉腿背景保护、5 类菜单手感；
    - 详细调试日志默认开，新增 `brighten/blemish/landmarks/underEye/eyeSparkle/teeth/landmarkNote/bodyShaping/makeup/personAttr/scene/adaptFactor/wbMode/anchor` 等 kv 可直接核对。
 2. **发版 v0.9.9（或 v1.0.0）**：PR #3 已在 main 但未发版；等真机验收通过、`Github_CI.md` 回填绿轮后再抬 `versionCode`/`versionName`、打 tag 发布。
-3. **模拟器走查脚本适配**：`scripts/emulator_audit_drive.py` 仍按旧 6 类菜单（`明暗/颜色/曲线/细节/预设/人像`）与旧设置页编写，PR #3 后这些断言会全数失效；需先按 5 类菜单（`AI精修/滤镜/调色/细节/工具`）与新增设置项重写，再重跑走查（自 v0.9.7 UI 改版后尚未重跑）。
+3. **模拟器走查脚本适配**：✅ 已完成（2026-12-27）。`scripts/emulator_audit_drive.py` 已按 5 类菜单（`AI精修/滤镜/调色/细节/工具`）与新增设置项重写，第 17–20 轮收敛后第 20 轮全绿；第 21 轮起补「恢复默认弹窗逐项 15 项」与强度环实测拖动断言。
 4. **按真机反馈收口**：相机自动化里的「RAW+JPEG 默认取 RAW」「90° 方向假设」「双格式事件顺序」；自动修图的保守强度数值；
    若真机样本显示轮廓法瘦身失败（腰带错位/背景弯曲），再按归档审计 §7 批次 H 的引入条件评估 BlazePose lite。
 5. **明确不做**：生成式修复/换背景/闭眼修复/完整妆容/排版交付、FTP 兜底通道、NAS 后台引擎（P3）与端侧模型 P6/P7 的其余项（M1/M4~M7）—— 先守住全端侧、离线、免费、16-bit RAW 的差异化。

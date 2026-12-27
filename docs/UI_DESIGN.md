@@ -38,7 +38,7 @@
 > - **转场**：编辑器进出 240ms `Crossfade`，相机页 220ms 淡入 + 轻缩放（见 §3.4 / §5）；
 > - **字阶别名**：M3 未覆盖的样式（`displayMedium` / `headline*` / `titleLarge` / `titleSmall` / `bodyLarge` / `labelLarge`）全部别名回既有五级，不新增字号（`ui/theme/Type.kt`）。
 > - **PR #3 差距全量修复 D–H（2026-12-26 合并 main）**：编辑器一级 6 → 5 类（AI 精修置顶，81 项参数收进「调色/细节」的高级折叠，滤镜=原预设页，工具=裁剪/旋转/画笔/作用域入口）；新增美白提亮 / 自动祛痘 / 478 点关键点 / 场景适配 / 组级一致性 / 瘦身拉腿 / 轻妆算子。详见 `ENGINEERING_NOTES.md` §31.16；设计语言与 token 不变。
->   ⚠️ 走查脚本 `scripts/emulator_audit_drive.py` 仍按旧 6 类菜单与旧设置页编写，重跑前需先适配。
+>   ✅ 走查脚本 `scripts/emulator_audit_drive.py` 已按 5 类菜单与新版设置页适配，2026-12-27 第 20 轮全绿（`Github_CI.md` §1.1）。
 >
 > 目标：建立「iOS 26 Liquid Glass 观感 + Android 原生实现」的界面语言，对标 美图秀秀 / Snapseed / 醒图，
 > 同时守住专业向定位。布局硬约束与踩坑清单见 [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) §2。
