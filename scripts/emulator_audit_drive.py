@@ -437,47 +437,72 @@ for i, rail in enumerate(RAILS):
     ok = tap("text", rail, f"10_rail_{rail}", wait=1.8)
     check(f"RAIL {rail}", ok)
     shot(f"11_deck_{rail}", delay=0.8)
+# 细节页：4 项平铺 + 高级折叠（批次 D）
+tap("text", "细节", "10f_rail_detail_verify", wait=1.5)
+root, t = dump("11d_detail_deck")
+check("DETAIL COMMON 4", ("锐化" in (t or "")) and ("暗角" in (t or ""))
+      and ("颗粒" in (t or "")) and ("高级" in (t or "")),
+      detail="锐化/降噪/暗角/颗粒 + 高级折叠")
 # 默认落点应是 AI精修（从工具切回 AI精修，验证首页面板内容含新算子）
 tap("text", "AI精修", "10e_rail_ai_default", wait=1.8)
 root, t = dump("11e_ai_retouch_deck")
 shot("11f_ai_retouch_deck", delay=0.5)
-check("AI RETOUCH DECK", ("一键精修" in (t or "")) and ("美白提亮" in (t or ""))
-      and ("自动祛痘" in (t or "")) and ("黑眼圈/眼袋" in (t or "")),
-      detail="一键精修/美白提亮/自动祛痘/眼部牙齿")
-check("AI PERSON ATTRIBUTE", ("人物属性" in (t or "")) and ("自动" in (t or ""))
-      and ("儿童" in (t or "")), detail="人物属性分档 chips")
-check("AI BODY & MAKEUP", ("瘦腰" in (t or "")) and ("拉腿" in (t or ""))
-      and ("唇色" in (t or "")) and ("腮红" in (t or "")), detail="瘦身/拉腿/轻妆滑杆")
-check("AI BASELINE SYNC", ("基准张同步" in (t or "")) and ("设为基准" in (t or ""))
-      and ("同步到同组" in (t or "")), detail="组级一致性入口")
+check("AI RETOUCH DECK", ("一键精修" in (t or "")) and ("一键强度" in (t or ""))
+      and ("人物属性" in (t or "")) and ("美颜" in (t or "")),
+      detail="AI精修默认落点：一键精修/人物属性/美颜")
+check("AI PERSON ATTRIBUTE", ("自动" in (t or "")) and ("女" in (t or ""))
+      and ("男" in (t or "")) and ("儿童" in (t or "")), detail="人物属性分档 chips")
 # 人物属性点击「男」→ 分档生效（只改选择态，不依赖模型）
 if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
     root, t = dump("11g_person_after")
     check("PERSON ATTRIBUTE SWITCH", "男" in (t or ""), detail="手动覆盖优先于启发式")
+# AI 精修页内容长（一键/美颜/眼部/修形/轻妆/追色/白平衡/基准张同步），滚动逐段断言
+ai_all = t or ""
+for _try in range(8):
+    scroll_panel(up=True, y1=0.78, y2=0.58, ms=350, wait=0.7)
+    root, t = dump(f"11h_ai_scroll{_try}")
+    ai_all += t or ""
+    if ("基准张同步" in ai_all) and ("自动白平衡" in ai_all):
+        break
+shot("11i_ai_bottom", delay=0.3)
+check("AI BEAUTY OPERATORS", ("磨皮强度" in ai_all) and ("美白提亮" in ai_all)
+      and ("自动祛痘" in ai_all), detail="磨皮/美白/自动祛痘")
+check("AI EYE & TEETH", ("黑眼圈/眼袋" in ai_all) and ("眼神光" in ai_all)
+      and ("牙齿美白" in ai_all), detail="478 点关键点驱动的眼部/牙齿组")
+check("AI BODY & MAKEUP", ("瘦腰" in ai_all) and ("拉腿" in ai_all)
+      and ("唇色" in ai_all) and ("腮红" in ai_all), detail="瘦身/拉腿/轻妆滑杆")
+check("AI TRACE & WB", ("追色" in ai_all) and ("自动白平衡" in ai_all)
+      and ("氛围（保留暖光）" in ai_all), detail="追色肤色保护 + 白平衡双模式")
+check("AI BASELINE SYNC", ("基准张同步" in ai_all) and ("设为基准" in ai_all)
+      and ("同步到同组" in ai_all), detail="组级一致性入口")
 
 # ———— D. 双通道：照片横拖调参（在调色页，横拖 = 曝光）————
 tap("text", "调色", "20_rail_tone", wait=1.5)
 swipe(int(W * 0.30), int(H * 0.35), int(W * 0.65), int(H * 0.35), ms=600, wait=1.0)
 shot("21_dual_channel_drag", delay=0.3)
 root, t = dump("21b_tone_deck")
-check("TONE COMMON 8", ("曝光" in (t or "")) and ("对比度" in (t or ""))
-      and ("色温" in (t or "")) and ("饱和度" in (t or "")), detail="调色常用滑杆")
+check("TONE COMMON 8", ("曝光" in (t or "")) and ("对比" in (t or ""))
+      and ("色温" in (t or "")) and ("饱和" in (t or "")), detail="调色常用 8 项（曝光/对比/高光/阴影/色温/色调/饱和/清晰）")
 check("TONE ADVANCED COLLAPSED", "高级" in (t or ""), detail="HSL/分级/曲线收进高级层")
-if tap("text", "高级", "21c_tone_advanced", wait=1.2, allow_missing=True):
+if tap("text", "展开", "21c_tone_advanced", wait=1.2, allow_missing=True):
     root, t = dump("21d_tone_advanced_open")
-    check("TONE ADVANCED OPEN", ("HSL" in (t or "")) or ("分级" in (t or ""))
-          or ("曲线" in (t or "")), detail="高级折叠层展开")
-    tap("text", "高级", "21e_tone_advanced_close", wait=1.0, allow_missing=True)
+    check("TONE ADVANCED OPEN", ("明暗其余" in (t or "")) and ("混色" in (t or ""))
+          and ("分级" in (t or "")) and ("曲线" in (t or "")), detail="高级折叠层四个分组")
+    tap("text", "收起", "21e_tone_advanced_close", wait=1.0, allow_missing=True)
+else:
+    check("TONE ADVANCED OPEN", False, detail="「展开」按钮未找到")
 
 # ———— E. 曲线（调色高级层 → 曲线 tab）+ Deck 高度手柄 + 步进钮 ————
 # 曲线不再是一级分类（批次 D 收进「调色 → 高级 → 曲线」）：旧脚本 tap("曲线") 会失效。
 tap("text", "调色", "22a_rail_tone_for_curve", wait=1.5)
-if tap("text", "高级", "22b_tone_advanced_open_curve", wait=1.2, allow_missing=True):
+if tap("text", "展开", "22b_tone_advanced_open_curve", wait=1.2, allow_missing=True):
     if tap("text", "曲线", "22c_tone_advanced_curve_tab", wait=1.5, allow_missing=True):
         shot("23_curve_deck")
         root, t = dump("23_curve_content")
-        check("CURVE IN ADVANCED", ("曲线" in (t or "")) and ("中间调" in (t or "")),
-              detail="调色高级层曲线 tab")
+        check("CURVE IN ADVANCED", ("亮度" in (t or "")) and ("中间调" in (t or "")),
+              detail="调色高级层曲线 tab（亮度/红/绿/蓝 + 黑场/中间调/白场）")
+else:
+    check("CURVE IN ADVANCED", False, detail="「展开」按钮未找到")
 # —— Deck 高度手柄 ——
 root0, hDump = dump("23a_handle")
 h0 = find_contains(root0, "content-desc", "调整参数面板高度")
@@ -533,9 +558,17 @@ shot("25_presets")
 root, t = dump("25a_filter_tabs")
 check("FILTER TABS", ("风格" in (t or "")) and ("滤镜" in (t or "")) and ("我的" in (t or "")),
       detail="批次 D：原预设页整体更名，保留三个二级 tab")
-check("SCENE RECOMMEND", "适配画面" in (t or ""), critical=False,
+style_all = t or ""
+for _try in range(4):
+    scroll_panel(up=True, y1=0.78, y2=0.60, ms=350, wait=0.7)
+    root, t = dump(f"25b_style_scroll{_try}")
+    style_all += t or ""
+check("SCENE RECOMMEND", "适配画面" in style_all, critical=False,
       detail="批次 G 场景推荐位（启发式，可忽略）")
-check("ADAPTIVE PRESET", "预设强度自适应" in (t or ""), detail="批次 G 预设强度自适应开关")
+check("ADAPTIVE PRESET", "预设强度自适应" in style_all, detail="批次 G 预设强度自适应开关")
+# 滚回顶部再找预设卡片
+for _try in range(4):
+    scroll_panel(up=False, y1=0.60, y2=0.80, ms=350, wait=0.6)
 # 风格 tab：套预设「青橙对比」
 PRESET_NAME = "青橙对比"
 applied = False
@@ -600,6 +633,12 @@ back()
 tap("content-desc", "撤销", "33_undo_rotate", wait=2.5, contains=True, allow_missing=True)
 # 批次 D：顶栏 wand 与 AI 精修页「一键精修」合并，旧「自动增强」顶栏入口已不存在
 tap("text", "AI精修", "34a_rail_ai_for_oneclick", wait=1.5)
+# 上一段可能把 AI 页滚到了底部，先滚回顶部再找「一键精修」开关
+for _try in range(6):
+    scroll_panel(up=False, y1=0.58, y2=0.80, ms=350, wait=0.6)
+    root, t = dump(f"34a_oneclick_seek{_try}")
+    if "一键精修" in (t or ""):
+        break
 root, t = dump("34b_oneclick_probe")
 check("ONE CLICK IN AI PAGE", "一键精修" in (t or ""), detail="替代旧顶栏「自动增强」")
 if tap("text", "一键精修", "34_one_click", wait=1.8, allow_missing=True):
