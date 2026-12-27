@@ -783,8 +783,14 @@ if applied:
         root2, t2 = dump(f"26b_dial{_try}")
         vis = visible_node(root2, "content-desc", "预设强度", contains=True)
         if vis:
-            dial = vis[0][1]
-            break
+            node = vis[0][1]
+            # uiautomator 把滚动视口外的节点裁到视口边：刚露头时 bounds 只剩一条，
+            # 中心不是环心（角度映射会偏）。要求环完整可见（96dp≈264px 高）才取用，
+            # 否则再滚一步让环整个进入视口。
+            mb = re.match(r"\[\d+,(\d+)\]\[\d+,(\d+)\]", node.get("bounds", ""))
+            if mb and int(mb.group(2)) - int(mb.group(1)) >= 230:
+                dial = node
+                break
         key = re.sub(r"\d+", "", t2 or "")
         if key and key == prev_dial:
             break
