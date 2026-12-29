@@ -1,12 +1,10 @@
 package com.hifn.pixelcake.core.edit.preset
 
 import com.hifn.pixelcake.core.edit.BeautyParams
-import com.hifn.pixelcake.core.edit.BodyPartBeautyParams
 import com.hifn.pixelcake.core.edit.ColorTransferParams
 import com.hifn.pixelcake.core.edit.EditParams
 import com.hifn.pixelcake.core.edit.HslMix
 import com.hifn.pixelcake.core.edit.NeutralGrayParams
-import com.hifn.pixelcake.core.edit.RetouchSwitches
 import com.hifn.pixelcake.core.edit.RetouchState
 
 /**
@@ -175,9 +173,7 @@ object Presets {
                 neutralGray = NeutralGrayParams(strength = 0.3f, radiusNorm = 0.015f),
                 beauty = BeautyParams(
                     slimFace = 0.1f,
-                    eyeEnlarge = 0.2f,
-                    bodyParts = BodyPartBeautyParams(faceSkin = 0.4f, eyeEnlarge = 0.2f),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
+                    eyeEnlarge = 0.2f
                 ),
                 colorTransfer = ColorTransferParams(refId = "jp", intensity = 0.5f)
             )
@@ -190,19 +186,8 @@ object Presets {
                 beauty = BeautyParams(
                     slimFace = 0.15f,
                     eyeEnlarge = 0.4f,
-                    skinSmoothingStrength = 0.6f,
                     underEyeBrighten = 0.3f,
-                    lipColor = 0.2f,
-                    bodyParts = BodyPartBeautyParams(
-                        faceSkin = 0.6f,
-                        eyeEnlarge = 0.4f,
-                        lipPlump = 0.3f,
-                        bodySkin = 0.4f
-                    ),
-                    switches = RetouchSwitches(
-                        enableFaceSkin = true,
-                        enableEyes = true
-                    )
+                    lipColor = 0.2f
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.6f)
             )
@@ -214,9 +199,7 @@ object Presets {
                 neutralGray = NeutralGrayParams(strength = 0.2f, radiusNorm = 0.01f),
                 beauty = BeautyParams(
                     slimFace = 0.05f,
-                    eyeEnlarge = 0.15f,
-                    bodyParts = BodyPartBeautyParams(faceSkin = 0.3f, eyeEnlarge = 0.15f),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
+                    eyeEnlarge = 0.15f
                 ),
                 colorTransfer = ColorTransferParams(refId = "retro", intensity = 0.4f)
             )
@@ -229,15 +212,8 @@ object Presets {
                 beauty = BeautyParams(
                     slimFace = 0.15f,
                     eyeEnlarge = 0.35f,
-                    skinSmoothingStrength = 0.5f,
                     teethWhiten = 0.3f,
-                    underEyeBrighten = 0.2f,
-                    bodyParts = BodyPartBeautyParams(
-                        faceSkin = 0.5f,
-                        eyeEnlarge = 0.35f,
-                        eyeDarkCircle = 0.3f
-                    ),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
+                    underEyeBrighten = 0.2f
                 ),
                 colorTransfer = ColorTransferParams(refId = "jp", intensity = 0.55f)
             )
@@ -250,25 +226,9 @@ object Presets {
                 beauty = BeautyParams(
                     slimFace = 0.1f,
                     eyeEnlarge = 0.45f,
-                    skinSmoothingStrength = 0.55f,
-                    skinDetail = 0.6f,
                     teethWhiten = 0.4f,
-                    browEnhance = 0.3f,
-                    eyelashEnhance = 0.3f,
                     lipColor = 0.35f,
-                    underEyeBrighten = 0.25f,
-                    bodyParts = BodyPartBeautyParams(
-                        faceSkin = 0.55f,
-                        eyeEnlarge = 0.45f,
-                        lipPlump = 0.25f,
-                        lipBrighten = 0.2f,
-                        handBrighten = 0.1f,
-                        handDetail = 0.1f
-                    ),
-                    switches = RetouchSwitches(
-                        enableFaceSkin = true,
-                        enableEyes = true
-                    )
+                    underEyeBrighten = 0.25f
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.5f)
             )
@@ -280,9 +240,7 @@ object Presets {
                 neutralGray = NeutralGrayParams(strength = 0.15f, radiusNorm = 0.01f),
                 beauty = BeautyParams(
                     slimFace = 0.05f,
-                    eyeEnlarge = 0.1f,
-                    bodyParts = BodyPartBeautyParams(faceSkin = 0.2f, eyeEnlarge = 0.1f),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
+                    eyeEnlarge = 0.1f
                 )
             )
         ),
@@ -293,10 +251,7 @@ object Presets {
                 neutralGray = NeutralGrayParams(strength = 0.3f, radiusNorm = 0.015f),
                 beauty = BeautyParams(
                     slimFace = 0.1f,
-                    eyeEnlarge = 0.25f,
-                    skinSmoothingStrength = 0.4f,
-                    bodyParts = BodyPartBeautyParams(faceSkin = 0.4f, eyeEnlarge = 0.25f, bodySkin = 0.3f),
-                    switches = RetouchSwitches(enableFaceSkin = true, enableEyes = true)
+                    eyeEnlarge = 0.25f
                 ),
                 colorTransfer = ColorTransferParams(refId = "retro", intensity = 0.5f)
             )
@@ -309,23 +264,7 @@ object Presets {
                 beauty = BeautyParams(
                     slimFace = 0.15f,
                     eyeEnlarge = 0.25f,
-                    skinSmoothingStrength = 0.55f,
-                    neckRefine = 0.3f,
-                    shoulderRefine = 0.3f,
-                    waistSlender = 0.25f,
-                    bodyParts = BodyPartBeautyParams(
-                        faceSkin = 0.5f,
-                        eyeEnlarge = 0.25f,
-                        bodySkin = 0.5f,
-                        legSkin = 0.45f,
-                        legLength = 0.3f,
-                        handBrighten = 0.25f,
-                        handDetail = 0.2f
-                    ),
-                    switches = RetouchSwitches(
-                        enableFaceSkin = true,
-                        enableEyes = true
-                    )
+                    waistSlender = 0.25f
                 ),
                 colorTransfer = ColorTransferParams(refId = "portra", intensity = 0.5f)
             )
@@ -439,9 +378,7 @@ object Presets {
                 neutralGray = NeutralGrayParams(strength = 0.3f, radiusNorm = 0.015f),
                 beauty = BeautyParams(
                     slimFace = 0.1f,
-                    eyeEnlarge = 0.2f,
-                    bodyParts = BodyPartBeautyParams(faceSkin = 0.4f),
-                    switches = RetouchSwitches(enableFaceSkin = true)
+                    eyeEnlarge = 0.2f
                 )
             )
         ),

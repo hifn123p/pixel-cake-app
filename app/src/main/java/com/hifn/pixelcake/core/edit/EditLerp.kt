@@ -14,8 +14,12 @@ import kotlin.math.roundToInt
  *
  * ## RetouchState 的范围
  *
- * 只回退**已接线**的强度字段（磨皮 / 瘦脸 / 大眼 / 追色强度 / 批次 F 关键点项）——
- * 死字段（hairRefine 等）不参与（§9 纪律 6：不接线的不假装生效）。
+ * 回退**全部已接线**的强度字段（磨皮 / 瘦脸 / 大眼 / 追色强度 / 批次 E 美白祛痘 /
+ * 批次 F 关键点项 / 批次 H 身体修形与轻妆）。
+ *
+ * 批次 I（2026-12-29）起 `BeautyParams` 已无死字段 —— 原先那些「零读取」的占位
+ * （`hairRefine` / `bodyParts` / `switches` 等）已连同死类一并删除（见 `RetouchState.kt`
+ * 的类 KDoc），因此这里不再需要「哪些参与、哪些不参与」的判断：类里剩下的每个强度字段都已接线。
  */
 
 /** 需要向中性回退的 [EditParams] 强度字段逐个列出；形状字段（半径/细节/羽化等）不动。 */
@@ -78,7 +82,6 @@ fun RetouchState.lerped(amount: Float): RetouchState {
             slimFace = f(beauty.slimFace),
             slimJaw = f(beauty.slimJaw),
             eyeEnlarge = f(beauty.eyeEnlarge),
-            bodyParts = beauty.bodyParts.copy(eyeEnlarge = f(beauty.bodyParts.eyeEnlarge)),
             // 批次 F：关键点项同为已接线强度字段，强度环一并回退
             underEyeBrighten = f(beauty.underEyeBrighten),
             eyeSparkle = f(beauty.eyeSparkle),

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +38,7 @@ import com.hifn.pixelcake.ui.theme.Spacing
  * - **圆角统一走 [Radius.chip]**：Material 默认给的 8dp 不在本项目的圆角阶梯上，
  *   混进来就破了「只用四档圆角」的纪律。
  *
- * ## [singleRow]：钉死单行、横向滚动（2026-10-30 新增）
+ * ## 为什么面板里的 chip 行是「单行 + 横向滚动」（2026-10-30 的决定，批次 I 清理实现）
  *
  * 换行在**面板里**是有代价的：这些 chip 行钉在滚动之外（见 `ParamPanel`），
  * 行数一多就**直接吃掉参数内容的高度**。真机实测：作用域行 9 项排成 3 排占约 190dp、
@@ -53,6 +48,11 @@ import com.hifn.pixelcake.ui.theme.Spacing
  * 所以面板里的 chip 行改为**单行 + 横向滚动**：高度恒定一行，任何项数都不再侵占内容区。
  * 代价是要横滑才能看到末尾几项；对「9 个作用域」「5 个细节分组」这类低频决策，
  * 横滑比「每次调参都要先缩小预览」便宜得多。半露的那个 chip 本身就是可滑的视觉提示。
+ *
+ * ⚠️ **实现方式已改**：这条决定最初落成一个 `singleRow` 形参 + 一个独立分支（2026-10-30），
+ * 但那个分支**从来没有被任何调用点使用**（面板里的行全部走 `inline = true`，由调用方
+ * 把多组 chip 塞进同一条 `horizontalScroll`）。批次 I（2026-12-29）删掉了这个死分支与形参 ——
+ * 「面板里的行是单行横滑」这条约束**仍然成立**，只是由调用方的 `inline` + 外层滚动承担。
  *
  * ## [compact]：收紧内边距（2026-10-30 新增）
  *
@@ -76,8 +76,9 @@ import com.hifn.pixelcake.ui.theme.Spacing
  *   用整行的 [enabled] 会把「整图」也一起灰掉，那就等于告诉用户「这个功能坏了」。
  *   **禁用态是必须的**：若让用户点进一个不会生效的作用域，他调半天的滑块一个像素都不会变，
  *   而界面上没有任何东西解释为什么。
- * @param singleRow 钉死单行并横向滚动（面板用）。默认 false = 按宽度换行。
  * @param compact   收紧 label 的左右内边距（面板用）。默认 false。
+ * @param inline    「内联」形态：不自带滚动/换行，由调用方放进同一条 `horizontalScroll`
+ *   （deck-top 合并行专用；面板里的 chip 行一律走这条，见上面「为什么面板里的 chip 行是单行」）。
  */
 /**
  * 全 App chip 选中态的**唯一**配色来源（规范 `.g.on`：琥珀 14% 底 + 琥珀字）。
@@ -102,12 +103,11 @@ fun <T> GlassChipRow(
     enabled: Boolean = true,
     itemEnabled: ((T) -> Boolean)? = null,
     swatch: ((T) -> Color)? = null,
-    singleRow: Boolean = false,
     compact: Boolean = false,
     inline: Boolean = false
 ) {
-    // ⚠️ chip 的生成逻辑必须只有一份：`singleRow` 只换容器，不换内容。
-    // 两处各写一遍 forEach 迟早会漂移（一边记得传 `itemEnabled`、另一边忘了）。
+    // ⚠️ chip 的生成逻辑必须只有一份：两种形态（inline / FlowRow）只换容器，不换内容。
+    // 容器各写一遍 forEach 迟早会漂移（一边记得传 `itemEnabled`、另一边忘了）。
     //
     // ⚠️ 选中态配色必须显式给（审计 A-P1-1，v0.7.2）：不传 `colors` 时 M3 用
     // `secondaryContainer`（基线紫灰）—— 全 App 的「选中 chip」因此与整套
@@ -156,41 +156,6 @@ fun <T> GlassChipRow(
         // 「内联」形态（v0.7.3 deck-top 合并行专用）：不自带滚动/换行，
         // 由调用方把多个 inline chip 组放进**同一条** horizontalScroll 里。
         Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            chipRow()
-        }
-    } else if (singleRow) {
-        // 审计债「横滑 chips 无截断提示」：行尾叠一层渐隐遮罩 —— 被截断的选项淡出，
-        // 比只靠「半露的 chip」更明确地表达「右边还有」。仅当真的溢出时才画
-        //（`canScrollForward`），未溢出的短行（3~5 项的二级行）完全不受影响。
-        // ⚠️ 表面色必须在**组合期**捕获成局部量 —— `drawWithContent` 不是组合上下文，
-        // 在里面读 `MaterialTheme.colorScheme`（@Composable getter）编译不过。
-        val fadeBase = MaterialTheme.colorScheme.surface
-        val hScroll = rememberScrollState()
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .drawWithContent {
-                    drawContent()
-                    if (hScroll.canScrollForward) {
-                        val fadeW = 28.dp.toPx()
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                0f to Color.Transparent,
-                                // 用主题表面色（而非写死画布色）：编辑器里是 Deck 深色，
-                                // 未来若在浅色容器复用单行模式也能正确融合。
-                                1f to fadeBase.copy(alpha = 0.92f),
-                                startX = size.width - fadeW,
-                                endX = size.width
-                            ),
-                            topLeft = Offset(size.width - fadeW, 0f),
-                            size = Size(fadeW, size.height)
-                        )
-                    }
-                }
-                .horizontalScroll(hScroll),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             verticalAlignment = Alignment.CenterVertically
         ) {

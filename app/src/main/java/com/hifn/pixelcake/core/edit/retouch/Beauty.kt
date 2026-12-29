@@ -76,9 +76,11 @@ object Beauty {
         faceAnchors: List<FaceAnchorPx> = emptyList()
     ) {
         if (!params.hasWiredLiquify) return
-        // ⚠️ 大眼用合并后的量（`wiredEyeEnlarge`）：历史上这里读的是外层 `eyeEnlarge`，
-        // 于是「眼部」页里那条同名滑块（`bodyParts.eyeEnlarge`）拖了完全不生效。
-        val eyeAmt = params.wiredEyeEnlarge
+        // 批次 I：历史上这里读的是合并量 `wiredEyeEnlarge`（外层 `eyeEnlarge` 与
+        // `bodyParts.eyeEnlarge` 取较大值）—— 那个「同名不同字段」的双入口已随死参数
+        // 清理一并删除（`BodyPartBeautyParams` / `RetouchSwitches` 零读取），现在只剩
+        // 外层 `eyeEnlarge` 一个来源。
+        val eyeAmt = params.eyeEnlarge
         // 液化必须有权重作用域：mask 为 null 时全局形变会糊整图，直接跳过。
         val m = mask ?: return
         val c = centroid ?: centroid(m, w, fullHeight) ?: return

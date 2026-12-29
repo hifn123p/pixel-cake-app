@@ -70,20 +70,8 @@ object AppIcons {
         IconPath("M3,5.2V9.4h4.2"),
         IconPath("M12,7.6V12l3.2,2.1"),
     ))
-    val User = IconDef(listOf(
-        IconPath("M8.4,8a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0Z"),
-        IconPath("M4.5,20c1.6,-3.6 4.2,-5.2 7.5,-5.2s5.9,1.6 7.5,5.2"),
-    ))
-    val Sun = IconDef(listOf(
-        IconPath("M12,4a8,8 0 0,1 0,16Z", fill = true),
-        IconPath("M4,12a8,8 0 1,0 16,0a8,8 0 1,0 -16,0Z"),
-    ))
     val Drop = IconDef(listOf(
         IconPath("M12,3.5s6,6.6 6,10.6a6,6 0 1,1 -12,0C6,10.1 12,3.5 12,3.5Z"),
-    ))
-    val Curve = IconDef(listOf(
-        IconPath("M7.5,3.5h9a4,4 0 0,1 4,4v9a4,4 0 0,1 -4,4h-9a4,4 0 0,1 -4,-4v-9a4,4 0 0,1 4,-4Z"),
-        IconPath("M6.5,17.5c5.5,0 6.5,-11 11,-11"),
     ))
     val Spark = IconDef(listOf(
         IconPath("M12,3l1.9,5.1L19,10l-5.1,1.9L12,17l-1.9,-5.1L5,10l5.1,-1.9Z"),
@@ -264,18 +252,22 @@ fun EditorRail(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         // 批次 D：AI 精修置顶（默认落点）；裁剪不再占 Rail 动作项，收进「工具」页。
+        //
+        // 批次 I：标签改为读 `EditorCategory.label` —— 此前标签在这里**又硬编码了一遍**，
+        // 而 `EditorCategory.label` 从未被读过：两处各写一份，改一处忘另一处就静默不一致。
+        // 图标仍留在这里（它是渲染形态，不是枚举的语义）。
         val items = remember {
             listOf(
-                Triple(EditorCategory.AiRetouch, AppIcons.Wand, "AI精修"),
-                Triple(EditorCategory.Filter, AppIcons.Grid, "滤镜"),
-                Triple(EditorCategory.Tone, AppIcons.Drop, "调色"),
-                Triple(EditorCategory.Detail, AppIcons.Spark, "细节"),
-                Triple(EditorCategory.Tools, AppIcons.Sliders, "工具"),
+                EditorCategory.AiRetouch to AppIcons.Wand,
+                EditorCategory.Filter to AppIcons.Grid,
+                EditorCategory.Tone to AppIcons.Drop,
+                EditorCategory.Detail to AppIcons.Spark,
+                EditorCategory.Tools to AppIcons.Sliders,
             )
         }
-        for ((cat, def, label) in items) {
+        for ((cat, def) in items) {
             RailItem(
-                label = label,
+                label = cat.label,
                 def = def,
                 selected = cat == selected,
                 onClick = { onSelect(cat) },

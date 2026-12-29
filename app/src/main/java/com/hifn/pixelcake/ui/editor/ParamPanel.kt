@@ -53,6 +53,7 @@ import com.hifn.pixelcake.core.edit.ToneCurve
 import com.hifn.pixelcake.core.edit.preset.CustomPreset
 import com.hifn.pixelcake.core.edit.preset.CustomPresets
 import com.hifn.pixelcake.core.edit.preset.Preset
+import com.hifn.pixelcake.core.edit.preset.PresetCategory
 import com.hifn.pixelcake.core.edit.retouch.ColorTransfer
 import com.hifn.pixelcake.ui.components.CurveEditor
 import com.hifn.pixelcake.ui.components.GlassChipRow
@@ -170,16 +171,66 @@ enum class DetailTab(val label: String) {
 }
 
 /**
- * 「滤镜」分类的二级分组（批次 D：原「预设」页整体更名，内容不变）。
+ * 「滤镜」分类的二级分组（批次 D 更名；批次 I 改名消除三重名）。
  *
- * 「风格」是按当前照片渲染真缩略图的**参数栈**预设（44 套）；「滤镜」是内置 LUT。
+ * 「风格」是按当前照片渲染真缩略图的**参数栈**预设；「滤镜」是内置 LUT。
  * 两者合进同一分类的理由：用户想「一键换个风格」时只看一个地方，不用在
  * 「预设」与旧「颜色→LUT」之间来回找 —— LUT 本质上就是一套固化调色的预设。
+ *
+ * ## 批次 I 改名（2026-12-29）
+ *
+ * 原标签是 `风格` / `滤镜` / `我的` —— 与**一级分类名「滤镜」**、以及 LUT 页里的
+ * **组名「滤镜」**（`LutGroup`）撞名，同屏出现三个「滤镜」。现改为自带限定词的
+ * `风格预设` / `LUT 滤镜` / `我的预设`，三个层级各说各的。
+ *
+ * ⚠️ 改名会打断走查脚本的文案断言（`scripts/emulator_audit_drive.py` 的
+ * `FILTER TABS` / `F2_filter_tab` / `F2_my_tab`），已同步更新 —— 断言绑的是文案，
+ * 界面一改就静默失效（`ENGINEERING_NOTES.md` §31.9 的教训）。
  */
 enum class PresetTab(val label: String) {
-    Style("风格"),
-    Filter("滤镜"),
-    My("我的")
+    Style("风格预设"),
+    Filter("LUT 滤镜"),
+    My("我的预设")
+}
+
+/**
+ * 「AI精修」分类的二级分组（批次 I，2026-12-29）。
+ *
+ * ## 为什么拆二级
+ *
+ * 批次 D 把一级压到 5 类之后，AI精修 变成**唯一没有二级**的那一页：
+ * 9 个组标题 + 21 条滑杆全平铺，走查脚本实测要滚 **30 次**才到底
+ * （`scripts/emulator_audit_drive.py` 的 `AI_LATE_KEYS` 段）。
+ * 这违反了本文件写下、且被 [ParamPanel] 类 KDoc 引用的那条原则：
+ * **「任意时刻屏幕上只有 2~7 个滑块，且位置固定」** —— Deck 上限 330dp 只装得下约 5 条滑杆，
+ * 同屏永远只能看到 21 条里的 5 条，用户只能靠滚动找控件。
+ *
+ * 拆页后每页 1~9 条滑杆（只有「面部」超 7 条：眼齿 3 + 修形 6 语义上不能拆，
+ * 靠 Deck 滚动兜底 —— 与 `UI_DESIGN.md` §10「Deck 内容滚动」同源）。
+ *
+ * ## 分组依据：**单张 vs 跨照片**
+ *
+ * - 肤质 / 面部 / 身材 / 妆容 = **这张照片**的参数；
+ * - 追色与一致性 = **跨照片、跨组**的能力（追色与白平衡档影响联机出片、基准张影响同组对齐、
+ *   人物属性决定自动流水线的强度档）。
+ *
+ * 把后者单列一页，是因为它与「一键变好看」不是同一件事：用户想给这张脸磨皮时，
+ * 不该在一堆「组级同步」按钮里找滑杆。
+ *
+ * 「一键精修」**不在任何二级页里** —— 它是整套自动建议的总闸，跨页常驻在顶部。
+ *
+ * ## 为什么现在没有「背景」
+ *
+ * 背景算子（虚化 / 换纯色底 / 背景清理）属 `DEV_PLAN.md` 批次 M，**当前一个都不存在**。
+ * 先放一个只有说明文字的空页，等于给用户一个点进去什么都没有的入口 ——
+ * 与「宁可不给，不给假的」相悖（`docs/UI_DESIGN.md` §9.4）。批次 M 落地时再补。
+ */
+enum class AiTab(val label: String) {
+    Skin("肤质"),
+    Face("面部"),
+    Body("身材"),
+    Makeup("妆容"),
+    Trace("追色与一致性")
 }
 
 /**
@@ -196,6 +247,8 @@ enum class PresetTab(val label: String) {
  * `(PanelSelection) -> Unit`，面板里任何一处改动都走 `copy`，不会出现「某一格忘了传 setter」。
  */
 data class PanelSelection(
+    /** AI精修 的二级分组（批次 I；默认落点 = 肤质）。 */
+    val aiTab: AiTab = AiTab.Skin,
     val toneAdvancedTab: ToneAdvancedTab = ToneAdvancedTab.Extra,
     val curveTab: CurveTab = CurveTab.Luma,
     val detailTab: DetailTab = DetailTab.Sharpen,
@@ -243,9 +296,20 @@ fun ParamSubBar(
     inline: Boolean = false
 ) {
     val bar = if (inline) modifier else modifier.padding(horizontal = Spacing.cardInner, vertical = Spacing.m)
-    // 批次 D：只有「滤镜」保留二级 chips（风格/滤镜/我的）；AI 精修/调色/细节/工具
-    // 都是单页平铺 + 页内高级折叠，不再有二级分组行（deck-top 只剩作用域行）。
+    // 批次 D：只有「滤镜」保留二级 chips。批次 I（2026-12-29）给「AI精修」补上二级
+    // （见 [AiTab] 的 KDoc：21 条滑杆平铺一页，违反本文件自定的 2~7 滑块原则）。
+    // 调色 / 细节 / 工具仍是单页平铺 + 页内高级折叠，deck-top 只剩作用域行。
     when (category) {
+        EditorCategory.AiRetouch -> GlassChipRow(
+            items = AiTab.entries,
+            selected = selection.aiTab,
+            label = { it.label },
+            onSelect = { onSelectionChange(selection.copy(aiTab = it)) },
+            modifier = bar,
+            inline = true,
+            compact = true
+        )
+
         EditorCategory.Filter -> GlassChipRow(
             items = PresetTab.entries,
             selected = selection.presetTab,
@@ -298,6 +362,8 @@ fun ParamPanel(
     retouchTool: String,
     brushRadius: Float,
     inpaintRadius: Float,
+    /** 「祛痘擦回」排除区半径（批次 I：此前与 [inpaintRadius] 共用一个状态）。 */
+    eraseRadius: Float = 0.02f,
     inpaintCount: Int,
     autoMaskEnabled: Boolean,
     presets: List<Preset>,
@@ -330,6 +396,7 @@ fun ParamPanel(
     onToolChange: (String) -> Unit,
     onBrushRadiusChange: (Float) -> Unit,
     onInpaintRadiusChange: (Float) -> Unit,
+    onEraseRadiusChange: (Float) -> Unit = {},
     onClearMask: () -> Unit,
     onClearInpaint: () -> Unit,
     onAutoMaskChange: (Boolean) -> Unit,
@@ -454,8 +521,8 @@ fun ParamPanel(
                 )
 
                 EditorCategory.Tools -> ToolsParams(
-                    retouchTool, brushRadius, inpaintRadius, inpaintCount,
-                    onToolChange, onBrushRadiusChange, onInpaintRadiusChange,
+                    retouchTool, brushRadius, inpaintRadius, eraseRadius, inpaintCount,
+                    onToolChange, onBrushRadiusChange, onInpaintRadiusChange, onEraseRadiusChange,
                     onClearMask, onClearInpaint, onOpenCrop, onRotate, onDraggingChange,
                     blemishExclusionCount, onClearBlemishExclusions
                 )
@@ -600,12 +667,21 @@ private fun WholeImageStageNotice(scope: ObjectScope) {
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 「AI精修」页（批次 D 默认落点）：一键精修 + 人物属性 + 美颜 + 修形 + 追色，一页平铺。
+ * 「AI精修」页（批次 D 默认落点；批次 I 拆二级）。
  *
- * 旧「人像」三页签（磨皮/美型/工具）拆开：磨皮/美型进本页，画笔工具去「工具」页 ——
- * 用户打开编辑器的第一需求是「一键变好看」，不该先选二级 chip 才看得到开关。
- * 一键精修与原顶栏 wand 合并：开关打开按强度在「基线 → 自动建议」间插值应用
- * （应用逻辑在 `EditorScreen`，本页只报状态变更），关闭恢复基线三项。
+ * ## 批次 I（2026-12-29）：一页平铺 → 五个二级页
+ *
+ * 批次 D 把它压成单页之后，这里成了全 App **唯一没有二级**的分类：9 个组标题 + 21 条滑杆
+ * 平铺，走查脚本实测要滚 30 次才到底 —— 违反本文件自定的「任意时刻屏幕上只有 2~7 个滑块」。
+ * 现在按 [AiTab] 拆页：二级 chip 行由 [ParamSubBar] 钉在滚动之外，每页只渲染自己那几组。
+ *
+ * **「一键精修」不进任何二级页** —— 它是整套自动建议的总闸，跨页常驻在顶部
+ * （一键精修与原顶栏 wand 合并：开关打开按强度在「基线 → 自动建议」间插值应用，
+ * 应用逻辑在 `EditorScreen`，本页只报状态变更，关闭恢复基线三项）。
+ *
+ * **控件与绑定字段一个没改**（纯 UI 重组，零引擎风险）：只是把原来的顺序切成
+ * `肤质`（美颜）/ `面部`（眼部与牙齿 + 修形六项）/ `身材` / `妆容` /
+ * `追色与一致性`（人物属性 + 追色 + 白平衡 + 基准张）五页。
  */
 @Composable
 private fun AiRetouchParams(
@@ -677,244 +753,274 @@ private fun AiRetouchParams(
         onDraggingChange = onDraggingChange
     )
 
-    GroupLabel("人物属性")
-    GlassChipRow(
-        items = PersonAttribute.entries,
-        selected = retouch.personAttribute,
-        label = { it.label },
-        onSelect = {
-            onRetouchChange(retouch.copy(personAttribute = it))
-            onRetouchCommit()
+
+    // —— 二级页：每页只渲染自己那几组（控件与绑定一字未改）——
+    when (selection.aiTab) {
+        AiTab.Skin -> {
+            GroupLabel("美颜")
+            // 自动蒙版开关决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "自动蒙版（AI 皮肤识别）",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (autoMaskEnabled) {
+                            "磨皮/美型只作用于识别到的皮肤区，画笔涂抹可补正"
+                        } else {
+                            "已关闭：作用于整幅或画笔涂抹区"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Spacing.xs)
+                    )
+                }
+                Switch(
+                    checked = autoMaskEnabled,
+                    onCheckedChange = onAutoMaskChange,
+                    colors = amberSwitchColors()
+                )
         }
-    )
-    Hint("自动 = 按画面判定（判不准用中性档）；手动选择优先。分档决定一键/自动的默认强度，手动滑杆不受影响。")
-
-    GroupLabel("美颜")
-    // 自动蒙版开关决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "自动蒙版（AI 皮肤识别）",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (autoMaskEnabled) {
-                    "磨皮/美型只作用于识别到的皮肤区，画笔涂抹可补正"
-                } else {
-                    "已关闭：作用于整幅或画笔涂抹区"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
-            )
-        }
-        Switch(
-            checked = autoMaskEnabled,
-            onCheckedChange = onAutoMaskChange,
-            colors = amberSwitchColors()
-        )
-    }
-    ParamSlider(
-        label = "磨皮强度", value = retouch.neutralGray.strength,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = {
-            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(strength = it)))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    // U2 同口径：强度 0 = 磨皮整段跳过，阈值 / 半径是修饰量，禁用 + 说明。
-    val smoothingOn = retouch.neutralGray.strength > 0f
-    ParamSlider(
-        label = "磨皮阈值", value = retouch.neutralGray.threshold.toFloat(),
-        valueRange = 0f..64f, step = 1f, format = { "%.0f".format(it) },
-        enabled = smoothingOn,
-        onValueChange = {
-            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(threshold = it.toInt())))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "磨皮半径", value = retouch.neutralGray.radiusNorm,
-        valueRange = 0.002f..0.05f, step = 0.002f, format = { "%.3f".format(it) },
-        enabled = smoothingOn,
-        onValueChange = {
-            onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(radiusNorm = it)))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    if (!smoothingOn) Hint("磨皮强度 0% = 整段跳过：阈值 / 半径暂不参与。阈值是「多平才算皮肤」的判定线：低 = 只磨很平的区域（保细节），高 = 更激进的整片磨平。")
-    ParamSlider(
-        label = "美白提亮", value = retouch.skinBrighten,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(skinBrighten = it)) },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "自动祛痘", value = retouch.autoBlemish,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(autoBlemish = it)) },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    Hint("美白只作用于皮肤区并保护高光；自动祛痘检测暗红瑕疵并填充，误修的痣/雀斑可在「工具」页用「祛痘擦回」点选排除。")
-
-    GroupLabel("眼部与牙齿")
-    ParamSlider(
-        label = "黑眼圈/眼袋", value = retouch.beauty.underEyeBrighten,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = {
-            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(underEyeBrighten = it)))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "眼神光", value = retouch.beauty.eyeSparkle,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = {
-            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeSparkle = it)))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "牙齿美白", value = retouch.beauty.teethWhiten,
-        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = {
-            onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(teethWhiten = it)))
-        },
-        onValueChangeFinished = onRetouchCommit,
-        onDraggingChange = onDraggingChange
-    )
-    Hint("眼部/牙齿按人脸关键点逐脸定位（多人各修各的）；未检出关键点时不生效，状态行会标注。牙齿只提亮唇内低饱和像素，不漂唇色。")
-
-    GroupLabel("修形")
-    ParamSlider(
-        label = "瘦脸", value = retouch.beauty.slimFace, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimFace = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "收下颌", value = retouch.beauty.slimJaw, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimJaw = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "大眼", value = retouch.beauty.eyeEnlarge, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeEnlarge = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "瘦鼻", value = retouch.beauty.noseSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(noseSlim = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "瘦颧骨", value = retouch.beauty.cheekboneEnhance, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekboneEnhance = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "下颌线", value = retouch.beauty.jawlineSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(jawlineSlim = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    Hint("瘦脸/收下颌/大眼作用于自动蒙版/画笔圈定的皮肤区（有关键点时逐脸锚定）；瘦鼻/瘦颧骨/下颌线按关键点逐脸形变，未检出关键点时不生效。画笔在「工具」页。")
-    ParamSlider(
-        label = "瘦腰", value = retouch.beauty.waistSlender, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(waistSlender = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "瘦臂", value = retouch.beauty.armSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(armSlim = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "拉腿", value = retouch.beauty.legStretch, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(legStretch = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    Hint(
-        "瘦腰/瘦臂按人物蒙版轮廓内收（瘦臂为上身轮廓近似，无姿态模型不分臂与躯干）；" +
-            "拉腿拉伸下半身，腿部背景纹理/直线复杂时自动降级不生效。" +
-            "人物蒙版不可用时三项不生效，状态行会标注。自动出片恒关身体修形。"
-    )
-
-    GroupLabel("轻妆")
-    ParamSlider(
-        label = "唇色", value = retouch.beauty.lipColor, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(lipColor = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    ParamSlider(
-        label = "腮红", value = retouch.beauty.cheekBlush, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
-        onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekBlush = it))) },
-        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
-    )
-    Hint("唇色/腮红按关键点定位唇区/颧区，保守叠加；未检出关键点时不生效。自动出片与一键精修默认不带轻妆（无人盯着易显脏），手动滑杆可用。")
-
-    GroupLabel("追色")
-    GlassChipRow(
-        items = COLOR_TRANSFER_OPTIONS,
-        selected = COLOR_TRANSFER_OPTIONS.firstOrNull { it.first == retouch.colorTransfer.refId },
-        label = { it.second },
-        onSelect = { (id, _) ->
-            onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(refId = id)))
-            onRetouchCommit()
-        }
-    )
-    if (retouch.colorTransfer.refId != "none") {
         ParamSlider(
-            label = "追色强度", value = retouch.colorTransfer.intensity,
+            label = "磨皮强度", value = retouch.neutralGray.strength,
             valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
             onValueChange = {
-                onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(intensity = it)))
+                onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(strength = it)))
             },
-            onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+            onValueChangeFinished = onRetouchCommit,
+            onDraggingChange = onDraggingChange
         )
-    }
-    Hint("追色时皮肤区自动降权（有自动蒙版时），背景对齐不把脸带偏。")
+        // U2 同口径：强度 0 = 磨皮整段跳过，阈值 / 半径是修饰量，禁用 + 说明。
+        val smoothingOn = retouch.neutralGray.strength > 0f
+        ParamSlider(
+            label = "磨皮阈值", value = retouch.neutralGray.threshold.toFloat(),
+            valueRange = 0f..64f, step = 1f, format = { "%.0f".format(it) },
+            enabled = smoothingOn,
+            onValueChange = {
+                onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(threshold = it.toInt())))
+            },
+            onValueChangeFinished = onRetouchCommit,
+            onDraggingChange = onDraggingChange
+        )
+        ParamSlider(
+            label = "磨皮半径", value = retouch.neutralGray.radiusNorm,
+            valueRange = 0.002f..0.05f, step = 0.002f, format = { "%.3f".format(it) },
+            enabled = smoothingOn,
+            onValueChange = {
+                onRetouchChange(retouch.copy(neutralGray = retouch.neutralGray.copy(radiusNorm = it)))
+            },
+            onValueChangeFinished = onRetouchCommit,
+            onDraggingChange = onDraggingChange
+        )
+        if (!smoothingOn) Hint("磨皮强度 0% = 整段跳过：阈值 / 半径暂不参与。阈值是「多平才算皮肤」的判定线：低 = 只磨很平的区域（保细节），高 = 更激进的整片磨平。")
+        ParamSlider(
+            label = "美白提亮", value = retouch.skinBrighten,
+            valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+            onValueChange = { onRetouchChange(retouch.copy(skinBrighten = it)) },
+            onValueChangeFinished = onRetouchCommit,
+            onDraggingChange = onDraggingChange
+        )
+        ParamSlider(
+            label = "自动祛痘", value = retouch.autoBlemish,
+            valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+            onValueChange = { onRetouchChange(retouch.copy(autoBlemish = it)) },
+            onValueChangeFinished = onRetouchCommit,
+            onDraggingChange = onDraggingChange
+        )
+        Hint("美白只作用于皮肤区并保护高光；自动祛痘检测暗红瑕疵并填充，误修的痣/雀斑可在「工具」页用「祛痘擦回」点选排除。")
 
-    GroupLabel("自动白平衡")
-    GlassChipRow(
-        items = listOf(false, true),
-        selected = wbAmbience,
-        label = { if (it) "氛围（保留暖光）" else "标准（中性）" },
-        onSelect = onWbAmbienceChange
-    )
-    Hint("氛围档保留室内暖光：自动流水线与一键精修的色温修正只小幅去暖。设置页同一开关。")
+        }
 
-    GroupLabel("基准张同步")
-    if (baselineLabel.isNotEmpty()) Hint(baselineLabel)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s)
-    ) {
-        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSetBaseline) {
-            Text("设为基准")
+        AiTab.Face -> {
+                GroupLabel("眼部与牙齿")
+                ParamSlider(
+                    label = "黑眼圈/眼袋", value = retouch.beauty.underEyeBrighten,
+                    valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = {
+                        onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(underEyeBrighten = it)))
+                    },
+                    onValueChangeFinished = onRetouchCommit,
+                    onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "眼神光", value = retouch.beauty.eyeSparkle,
+                    valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = {
+                        onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeSparkle = it)))
+                    },
+                    onValueChangeFinished = onRetouchCommit,
+                    onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "牙齿美白", value = retouch.beauty.teethWhiten,
+                    valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = {
+                        onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(teethWhiten = it)))
+                    },
+                    onValueChangeFinished = onRetouchCommit,
+                    onDraggingChange = onDraggingChange
+                )
+                Hint("眼部/牙齿按人脸关键点逐脸定位（多人各修各的）；未检出关键点时不生效，状态行会标注。牙齿只提亮唇内低饱和像素，不漂唇色。")
+
+
+
+                GroupLabel("修形")
+                ParamSlider(
+                    label = "瘦脸", value = retouch.beauty.slimFace, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimFace = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "收下颌", value = retouch.beauty.slimJaw, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(slimJaw = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "大眼", value = retouch.beauty.eyeEnlarge, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(eyeEnlarge = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "瘦鼻", value = retouch.beauty.noseSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(noseSlim = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "瘦颧骨", value = retouch.beauty.cheekboneEnhance, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekboneEnhance = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "下颌线", value = retouch.beauty.jawlineSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(jawlineSlim = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                Hint("瘦脸/收下颌/大眼作用于自动蒙版/画笔圈定的皮肤区（有关键点时逐脸锚定）；瘦鼻/瘦颧骨/下颌线按关键点逐脸形变，未检出关键点时不生效。画笔在「工具」页。")
+            }
+
+            AiTab.Body -> {
+                ParamSlider(
+                    label = "瘦腰", value = retouch.beauty.waistSlender, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(waistSlender = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "瘦臂", value = retouch.beauty.armSlim, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(armSlim = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "拉腿", value = retouch.beauty.legStretch, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(legStretch = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                Hint(
+                    "瘦腰/瘦臂按人物蒙版轮廓内收（瘦臂为上身轮廓近似，无姿态模型不分臂与躯干）；" +
+                        "拉腿拉伸下半身，腿部背景纹理/直线复杂时自动降级不生效。" +
+                        "人物蒙版不可用时三项不生效，状态行会标注。自动出片恒关身体修形。"
+                )
+
         }
-        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSyncBaseline) {
-            Text("同步到同组")
+
+        AiTab.Makeup -> {
+                GroupLabel("轻妆")
+                ParamSlider(
+                    label = "唇色", value = retouch.beauty.lipColor, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(lipColor = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                ParamSlider(
+                    label = "腮红", value = retouch.beauty.cheekBlush, valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    onValueChange = { onRetouchChange(retouch.copy(beauty = retouch.beauty.copy(cheekBlush = it))) },
+                    onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                )
+                Hint("唇色/腮红按关键点定位唇区/颧区，保守叠加；未检出关键点时不生效。自动出片与一键精修默认不带轻妆（无人盯着易显脏），手动滑杆可用。")
+
         }
-        TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onClearBaseline) {
-            Text("清除基准")
+
+        AiTab.Trace -> {
+                GroupLabel("人物属性")
+                GlassChipRow(
+                    items = PersonAttribute.entries,
+                    selected = retouch.personAttribute,
+                    label = { it.label },
+                    onSelect = {
+                        onRetouchChange(retouch.copy(personAttribute = it))
+                        onRetouchCommit()
+                    }
+                )
+                Hint("自动 = 按画面判定（判不准用中性档）；手动选择优先。分档决定一键/自动的默认强度，手动滑杆不受影响。")
+
+
+
+                GroupLabel("追色")
+                GlassChipRow(
+                    items = COLOR_TRANSFER_OPTIONS,
+                    selected = COLOR_TRANSFER_OPTIONS.firstOrNull { it.first == retouch.colorTransfer.refId },
+                    label = { it.second },
+                    onSelect = { (id, _) ->
+                        onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(refId = id)))
+                        onRetouchCommit()
+                    }
+                )
+                if (retouch.colorTransfer.refId != "none") {
+                    ParamSlider(
+                        label = "追色强度", value = retouch.colorTransfer.intensity,
+                        valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
+                        onValueChange = {
+                            onRetouchChange(retouch.copy(colorTransfer = retouch.colorTransfer.copy(intensity = it)))
+                        },
+                        onValueChangeFinished = onRetouchCommit, onDraggingChange = onDraggingChange
+                    )
         }
+        Hint("追色时皮肤区自动降权（有自动蒙版时），背景对齐不把脸带偏。")
+
+
+
+        GroupLabel("自动白平衡")
+        GlassChipRow(
+            items = listOf(false, true),
+            selected = wbAmbience,
+            label = { if (it) "氛围（保留暖光）" else "标准（中性）" },
+            onSelect = onWbAmbienceChange
+        )
+        Hint("氛围档保留室内暖光：自动流水线与一键精修的色温修正只小幅去暖。设置页同一开关。")
+
+
+
+        GroupLabel("基准张同步")
+        if (baselineLabel.isNotEmpty()) Hint(baselineLabel)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s)
+        ) {
+            TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSetBaseline) {
+                Text("设为基准")
+            }
+            TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onSyncBaseline) {
+                Text("同步到同组")
+            }
+            TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onClearBaseline) {
+                Text("清除基准")
+            }
+        }
+        Hint(
+            "「设为基准」存当前调法+肤色统计；相机联机组开同步后后续出片以它为基底并对齐肤色。" +
+                "「同步到同组」在编辑器内把基准参数应用到当前照片（同组 = 本次会话；" +
+                "手动批量多选同步暂无现成入口，不在此假装）。"
+        )
+        }
+
+        // AiTab.Background 故意不写分支：背景算子（虚化/换纯色底/背景清理）属
+        // `DEV_PLAN.md` 批次 M，当前一个都不存在。给一个只有说明的空页，等于给一个
+        // 点进去什么都没有的入口 —— 与「宁可不给，不给假的」相悖。批次 M 落地时再补。
     }
-    Hint(
-        "「设为基准」存当前调法+肤色统计；相机联机组开同步后后续出片以它为基底并对齐肤色。" +
-            "「同步到同组」在编辑器内把基准参数应用到当前照片（同组 = 本次会话；" +
-            "手动批量多选同步暂无现成入口，不在此假装）。"
-    )
 }
 
 /** 面板内 Switch 的统一配色（琥珀软底选中语言，与 chip 的 primary 14% 底同口径）。 */
@@ -943,10 +1049,12 @@ private fun ToolsParams(
     tool: String,
     brushRadius: Float,
     inpaintRadius: Float,
+    eraseRadius: Float,
     inpaintCount: Int,
     onToolChange: (String) -> Unit,
     onBrushRadiusChange: (Float) -> Unit,
     onInpaintRadiusChange: (Float) -> Unit,
+    onEraseRadiusChange: (Float) -> Unit,
     onClearMask: () -> Unit,
     onClearInpaint: () -> Unit,
     onOpenCrop: () -> Unit,
@@ -1019,9 +1127,9 @@ private fun ToolsParams(
         }
         TOOL_BLEMISH_ERASE -> {
             ParamSlider(
-                label = "擦回半径", value = inpaintRadius,
+                label = "擦回半径", value = eraseRadius,
                 valueRange = 0.002f..0.04f, step = 0.002f, format = { "%.3f".format(it) },
-                onValueChange = onInpaintRadiusChange,
+                onValueChange = onEraseRadiusChange,
                 onValueChangeFinished = {},
                 onDraggingChange = onDraggingChange
             )
@@ -1611,7 +1719,11 @@ private fun DetailParams(
                     onCommit()
                 }
             )
-            EditSlider("强度", params.sharpenAmount, 0f, 1f, 0.05f, { p, v -> p.copy(sharpenAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
+            // 批次 I：本页**不再**重复「强度」滑杆 —— 它与本页顶部的平铺「锐化」是同一个
+            // `params.sharpenAmount`，两处各放一只可拖滑杆会让人改了一处、另一处跟着动却看不出
+            // 对应关系（见 `UI_DESIGN.md` §4.5.4「同一个值不允许在两个地方各出现一次可拖滑杆」）。
+            // 平铺项就在同一页顶部，不构成「找不到」的距离。
+            Hint("「强度」在本页顶部的平铺「锐化」上；这里只放它的三个修饰量。")
             // U2：强度 0% 时整个锐化段被跳过（DetailPass 的设计），下面三个修饰量改了也不生效
             // —— 禁用 + 一句说明，不给「能操作但无效果」的滑块留位置。
             EditSlider("半径", params.sharpenRadius, 0.5f, 3f, 0.1f, { p, v -> p.copy(sharpenRadius = v) }, params, onParamChange, onCommit, onDraggingChange, enabled = params.sharpenAmount > 0f)
@@ -1636,6 +1748,10 @@ private fun DetailParams(
                     onCommit()
                 }
             )
+            // 批次 I：平铺「降噪」与本页四项是**同一组参数**（平铺那只同时写亮度+色度两路）——
+            // 这一处**保留**（平铺 = 快捷入口，这里 = 分开精调），但必须明说，否则用户会以为
+            // 两处是两个独立效果。
+            Hint("本页四项与顶部的平铺「降噪」是同一组参数：平铺那只同时调亮度 + 色度两路，这里分开精调。")
             EditSlider("亮度", params.nrLuminance, 0f, 1f, 0.05f, { p, v -> p.copy(nrLuminance = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
             EditSlider("亮度细节", params.nrLuminanceDetail, 0f, 1f, 0.05f, { p, v -> p.copy(nrLuminanceDetail = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U, enabled = params.nrLuminance > 0f)
             EditSlider("色度", params.nrColor, 0f, 1f, 0.05f, { p, v -> p.copy(nrColor = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
@@ -1653,9 +1769,12 @@ private fun DetailParams(
                     onCommit()
                 }
             )
-            EditSlider("清晰度", params.clarity, -1f, 1f, 0.05f, { p, v -> p.copy(clarity = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+            // 批次 I：「清晰度」与「调色」页平铺的「清晰」是同一个 `params.clarity`
+            // —— 跨分类各放一只可拖滑杆，用户改一处另一处跟着动却看不出对应关系。
+            // 保留「调色」那一处（常用 8 项之一），这里只留真正只属于「质感」的「纹理」。
+            Hint("「清晰度」在「调色」页的平铺「清晰」上（同一个参数）。")
             EditSlider("纹理", params.texture, -1f, 1f, 0.05f, { p, v -> p.copy(texture = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
-            Hint("清晰度动的是大范围明暗过渡（让主体更立体），纹理动的是细密的重复结构。两者都避开了边缘 ⇒ 不会像锐化过度那样出白边；负值可以做出柔焦感。")
+            Hint("纹理动的是细密的重复结构；清晰度动的是大范围明暗过渡（让主体更立体）。两者都避开了边缘 ⇒ 不会像锐化过度那样出白边；负值可以做出柔焦感。")
         }
 
         // —— 以下两组来自原「效果」分类（§4.0.10 并入），参数与重置语义原样未动 ——
@@ -1676,7 +1795,8 @@ private fun DetailParams(
                     onCommit()
                 }
             )
-            EditSlider("强度", params.vignetteAmount, -1f, 1f, 0.05f, { p, v -> p.copy(vignetteAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT)
+            // 批次 I：「强度」与本页顶部的平铺「暗角」是同一个 `params.vignetteAmount`，不再重复。
+            Hint("「强度」在本页顶部的平铺「暗角」上；这里只放它的三个修饰量。")
             EditSlider("起点", params.vignetteMidpoint, 0f, 1f, 0.05f, { p, v -> p.copy(vignetteMidpoint = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U, enabled = params.vignetteAmount != 0f)
             EditSlider("过渡", params.vignetteFeather, 0f, 1f, 0.05f, { p, v -> p.copy(vignetteFeather = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U, enabled = params.vignetteAmount != 0f)
             EditSlider("圆度", params.vignetteRoundness, -1f, 1f, 0.05f, { p, v -> p.copy(vignetteRoundness = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT, enabled = params.vignetteAmount != 0f)
@@ -1697,7 +1817,8 @@ private fun DetailParams(
                     onCommit()
                 }
             )
-            EditSlider("强度", params.grainAmount, 0f, 1f, 0.05f, { p, v -> p.copy(grainAmount = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U)
+            // 批次 I：「强度」与本页顶部的平铺「颗粒」是同一个 `params.grainAmount`，不再重复。
+            Hint("「强度」在本页顶部的平铺「颗粒」上；这里只放它的两个修饰量。")
             EditSlider("尺寸", params.grainSize, 0f, 1f, 0.05f, { p, v -> p.copy(grainSize = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U, enabled = params.grainAmount > 0f)
             EditSlider("对比", params.grainRoughness, 0f, 1f, 0.05f, { p, v -> p.copy(grainRoughness = v) }, params, onParamChange, onCommit, onDraggingChange, format = PERCENT_U, enabled = params.grainAmount > 0f)
             if (params.grainAmount == 0f) Hint("强度 0% = 颗粒整段跳过：尺寸 / 对比暂不参与。")
@@ -1790,14 +1911,36 @@ private fun PresetParams(
                     colors = amberSwitchColors()
                 )
             }
-            GroupLabel("风格预设")
-            PresetThumbRow(
-                items = presets,
-                selected = presets.firstOrNull { it.id == activePresetId },
-                label = { it.name },
-                thumb = { presetThumbs[it.id] },
-                onSelect = onPreset
-            )
+            // 批次 I：54 套预设不再平铺成一片，而是按 [PresetCategory] 分 6 组。
+            // `PresetCategory` 早已存在（`Presets.kt:40-52`）却从未被 UI 使用 ——
+            // 平铺时 54 张卡片没有任何地标，用户找「黑白」只能逐张扫。
+            //
+            // ⚠️ **诚实的取舍：分组让这一页变高了**。原 54 张 / 3 列 = 18 行；
+            // 现在 19 行网格 + 6 个组标题 ≈ 25 行（Deck 上限 330dp 约装 3 行 ⇒ 8+ 屏）。
+            // 换来的是 6 个**地标** —— 找到某一类不再靠扫 54 张卡片。
+            // 若真机反馈「滚动变累」，正确的下一步是把组标题改成**分类筛选 chip**
+            // （同屏只显示选中那一类的 ≤12 张），而不是回退到平铺。
+            //
+            // ⚠️ 自定义预设（`PresetCategory.Custom`）**不再出现在本页**：它们在
+            // 「我的预设」页有专属入口（[MyPresetsSection]，含导入 / 删除 / 导出管理），
+            // 此前两页同时显示同一批自定义预设是**重复**。若发现用户依赖旧行为，
+            // 把 `grouped` 改回包含 Custom 即可（下方过滤条件一行）。
+            val grouped = PresetCategory.entries
+                .filter { it != PresetCategory.Custom }
+                .mapNotNull { cat ->
+                    val items = presets.filter { it.category == cat }
+                    if (items.isEmpty()) null else cat to items
+                }
+            grouped.forEach { (cat, items) ->
+                GroupLabel(cat.label)
+                PresetThumbRow(
+                    items = items,
+                    selected = items.firstOrNull { it.id == activePresetId },
+                    label = { it.name },
+                    thumb = { presetThumbs[it.id] },
+                    onSelect = onPreset
+                )
+            }
             // 强度环（UI 3.0 §F）：只在套了预设时显示。改量 = 参数栈从基座等比回退。
             // v0.7.2 把此前的普通滑块换成规范的 96dp 圆环（审计 A-P3-7：lerp 引擎
             // 早已落地，UI 侧一直没跟上；步长 5% / 松手提交 / HUD 上报口径不变）。

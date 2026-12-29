@@ -59,6 +59,11 @@ data class SessionRecord(
     val inpaintStrokes: List<Pair<Float, Float>> = emptyList(),
     /** 祛瑕半径（占短边比例）。 */
     val inpaintRadius: Float = 0.01f,
+    // 批次 I：「祛痘擦回」的排除区半径此前与「祛瑕」共用 inpaintRadius ——
+    // 两个**不同工具**共用一个状态，调一个会静默改掉另一个。拆成独立字段。
+    // 带默认值 ⇒ 旧存档（无此键）解码后回落到与祛瑕同值，不会炸。
+    /** 祛痘擦回（排除区）半径（占短边比例）。 */
+    val eraseRadius: Float = 0.01f,
     /** 当前生效的预设 id（UI 高亮用；`"none"` = 未选中）。 */
     val activePresetId: String = "none"
 )

@@ -298,6 +298,8 @@ fun EditorScreen(
     retouchTool: String,
     brushRadius: Float,
     inpaintRadius: Float,
+    // 批次 I：「祛痘擦回」半径独立于「祛瑕」半径（此前两者共用 inpaintRadius）。
+    eraseRadius: Float = 0.02f,
     inpaintCount: Int,
     autoMaskEnabled: Boolean,
     autoMaskNote: String,
@@ -540,6 +542,10 @@ fun EditorScreen(
     // 不会污染新簿 —— 这是把 provide 放在 Crossfade lambda 内部的原因。）
     val adjustRegistries = remember { mutableMapOf<Pair<EditorCategory, String>, ParamAdjustRegistry>() }
     fun groupKeyOf(cat: EditorCategory): String = when (cat) {
+        // 批次 I：AI精修 拆了二级（AiTab），但**这一页没有任何 tonal 滑杆** ——
+        // 21 条全是 RetouchState 的 ParamSlider，而 ParamAdjust 只登记 EditParams
+        // （见 `ParamAdjust.kt` 的「边界（v1）」）。所以登记簿恒为空，不需要按二级分簿；
+        // 真的登记了 tonal 滑杆的那天，把这里改成 `selection.aiTab.name`（与「切组即换簿」同口径）。
         EditorCategory.AiRetouch -> "ai"
         EditorCategory.Filter -> selection.presetTab.name
         // 高级折叠展开/切组即换登记簿，旧组规格不泄漏（与切二级分组同一口径）
@@ -1072,7 +1078,7 @@ fun EditorScreen(
                                 onRetouchChange(
                                     retouch.copy(
                                         blemishExclusions = retouch.blemishExclusions +
-                                            NormalizedStroke(nx, ny, inpaintRadius)
+                                            NormalizedStroke(nx, ny, eraseRadius)
                                     )
                                 )
                                 onRetouchCommit()
@@ -1510,6 +1516,7 @@ fun EditorScreen(
                                     retouchTool = retouchTool,
                                     brushRadius = brushRadius,
                                     inpaintRadius = inpaintRadius,
+                                    eraseRadius = eraseRadius,
                                     inpaintCount = inpaintCount,
                                     autoMaskEnabled = autoMaskEnabled,
                                     presets = presets,
@@ -1615,7 +1622,6 @@ fun EditorScreen(
                         .graphicsLayer { alpha = chromeAlpha }
                 ) {
                     EditorTopBar(
-                        showOriginal = showOriginal,
                         canUndo = canUndo,
                         canRedo = canRedo,
                         onOpenHistory = { showHistory = true },
@@ -1631,7 +1637,6 @@ fun EditorScreen(
                             splitCompare = !splitCompare
                             if (splitCompare) showOriginal = false
                         },
-                        onRotate = onRotate,
                         onExport = { showExport = true }
                     )
                 }
@@ -1769,7 +1774,15 @@ fun EditorScreen(
                 // 作用域/分组 chips 钉在滚动之外；内容区滚动兜底。
                 // ⚠️ 这里是参数的一部分（决定「改谁 / 改什么」），**不**随 chrome 淡出。
                 if (deckCollapsed) {
-                    // —— 收起态 44dp 单行：展开钮 + 分组 chips（可原地换组，不必展开）——
+                    // —— 收起态 44dp 单行：展开钮 + 作用域行 + 二级 chips（可原地换组，不必展开）——
+                    //
+                    // ⚠️ 批次 I 修复：此前收起态**只**渲染 `ParamSubBar`，而它对
+                    // 调色 / 细节 / 工具三类返回 `Unit` ⇒ **作用域 chip 在收起态完全消失**。
+                    // `ParamPanel.ParamScopeBar` 的 KDoc 把「作用域必须永久留在视野里」
+                    // 写成**安全约束**（「用户会在不知道当前作用于谁的情况下拖滑杆」），
+                    // 而预览放大 >1.5×（`:882`）与进入裁剪模式（`:860`）都会触发收起态
+                    // —— 即「放大看细节时调色，作用域已经看不见了」。
+                    // 现在收起态与展开态渲染同一套钉住行，作用域永远在。
                     ChromeSkin(lightChrome) {
                         Row(
                             modifier = Modifier
@@ -1807,6 +1820,22 @@ fun EditorScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (category.scopeMode.showsScopeBar) {
+                                    ParamScopeBar(
+                                        current = scope,
+                                        available = objectScopesAvailable,
+                                        emptyScopes = emptyScopes,
+                                        adjusted = { sc -> layers.isAdjusted(sc) },
+                                        onSelect = selectScope
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp)
+                                            .width(1.dp)
+                                            .height(16.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant)
+                                    )
+                                }
                                 ParamSubBar(
                                     category = category,
                                     selection = selection,
@@ -2336,7 +2365,9 @@ private val ChromeColorTween = tween<Color>(durationMillis = 280)
  */
 @Composable
 private fun EditorTopBar(
-    showOriginal: Boolean,
+    // 批次 I：原有两个形参 `showOriginal` / `onRotate` **传了但函数体内从未使用**
+    // （`onRotate` 的真实入口在历史面板头部，`showOriginal` 已由「按住看原图」承担）——
+    // 留着只会让人以为顶栏还挂着这两个动作。已删除，调用点同步。
     canUndo: Boolean,
     canRedo: Boolean,
     onOpenHistory: () -> Unit,
@@ -2347,7 +2378,6 @@ private fun EditorTopBar(
     onRedo: () -> Unit,
     splitCompare: Boolean,
     onToggleSplit: () -> Unit,
-    onRotate: () -> Unit = {},
     onExport: () -> Unit
 ) {
     ChromeSkin(lightChrome) {

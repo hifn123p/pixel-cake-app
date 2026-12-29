@@ -391,6 +391,9 @@ private fun AppRoot(settings: AppSettings) {
     var brushRadius by remember { mutableStateOf(0.04f) }
     var brushStrokes by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var inpaintRadius by remember { mutableStateOf(0.01f) }
+    // 批次 I：「祛痘擦回」的排除区半径此前与「祛瑕」共用 inpaintRadius ——
+    // 两个不同工具共用一个状态，调一个会静默改掉另一个（UI_DESIGN §4.5.4）。
+    var eraseRadius by remember { mutableStateOf(0.02f) }
     var inpaintStrokes by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     // 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——
     // 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，
@@ -472,7 +475,7 @@ private fun AppRoot(settings: AppSettings) {
                 // 漏掉的后果不是「不重渲」，而是「拖对象层的滑块画面完全不动」——
                 // 滑块自己会动、数值也在变，只有照片不变。那比崩溃更难排查。
                 params, retouch, layers, brushStrokes, inpaintStrokes, settings.autoMask,
-                brushRadius, inpaintRadius, rotationQuarterTurns
+                brushRadius, inpaintRadius, eraseRadius, rotationQuarterTurns
             )
         }
             .conflate()
@@ -835,6 +838,7 @@ private fun AppRoot(settings: AppSettings) {
                 retouchTool = "none"
                 inpaintStrokes = emptyList()
                 inpaintRadius = 0.01f
+                eraseRadius = 0.02f
                 // brushRadius 与 inpaintRadius 同口径复位（编辑器内再导图时同样适用）
                 brushRadius = 0.04f
                 activePresetId = "none"
@@ -966,6 +970,7 @@ private fun AppRoot(settings: AppSettings) {
                         retouchTool = "none"
                         inpaintStrokes = emptyList()
                         inpaintRadius = 0.01f
+                        eraseRadius = 0.02f
                         // brushRadius 与 inpaintRadius 同口径复位：描迹已清、半径却沿用
                         // 上一张调过的值，是新会话里「一上来画笔粗细就不对」的来源。
                         brushRadius = 0.04f
@@ -1250,6 +1255,7 @@ private fun AppRoot(settings: AppSettings) {
             brushRadius = record.brushRadius
             inpaintStrokes = record.inpaintStrokes
             inpaintRadius = record.inpaintRadius
+            eraseRadius = record.eraseRadius
             activePresetId = record.activePresetId
             brushCapNotified = false
             inpaintCapNotified = false
@@ -1306,7 +1312,7 @@ private fun AppRoot(settings: AppSettings) {
             // 存档里也就没有蒙版 —— 恢复后画面与存档前不一致（见 `SessionRecord` 的 KDoc）。
             listOf(
                 srcUri, rotationQuarterTurns, nav.current, params, retouch, layers, historyRev,
-                brushStrokes, brushRadius, inpaintStrokes, inpaintRadius, activePresetId
+                brushStrokes, brushRadius, inpaintStrokes, inpaintRadius, eraseRadius, activePresetId
             )
         }
             // v0.7.3（审计 P2-2）：debounce（静默 1.2s 才写）而非 sample（每 1.2s 必写一次）
@@ -1324,6 +1330,7 @@ private fun AppRoot(settings: AppSettings) {
                 val bRadius = brushRadius
                 val iStrokes = inpaintStrokes
                 val iRadius = inpaintRadius
+                val eRadius = eraseRadius
                 val presetId = activePresetId
                 val (timeline, position) = history.exportTimeline()
                 val docs = timeline.map {
@@ -1345,6 +1352,7 @@ private fun AppRoot(settings: AppSettings) {
                             brushRadius = bRadius,
                             inpaintStrokes = iStrokes,
                             inpaintRadius = iRadius,
+                            eraseRadius = eRadius,
                             activePresetId = presetId
                         )
                     )
@@ -1396,6 +1404,7 @@ private fun AppRoot(settings: AppSettings) {
                     retouchTool = retouchTool,
                     brushRadius = brushRadius,
                     inpaintRadius = inpaintRadius,
+                    eraseRadius = eraseRadius,
                     inpaintCount = inpaintStrokes.size,
                     autoMaskEnabled = settings.autoMask,
                     wbAmbience = settings.wbAmbience,
@@ -1574,6 +1583,7 @@ private fun AppRoot(settings: AppSettings) {
                         }
                     },
                     onInpaintRadiusChange = { inpaintRadius = it; clearExportSuccess() },
+                    onEraseRadiusChange = { eraseRadius = it; clearExportSuccess() },
                     onClearMask = { brushStrokes = emptyList(); brushCapNotified = false; clearExportSuccess() },
                     onClearInpaint = { inpaintStrokes = emptyList(); inpaintCapNotified = false; clearExportSuccess() },
                     onAutoMaskChange = { settings.autoMask = it },

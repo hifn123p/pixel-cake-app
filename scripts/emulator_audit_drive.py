@@ -559,53 +559,82 @@ for _try in range(3):
     scroll_panel(up=True)
 check("DETAIL COMMON 4", all(k in detail_all for k in ("锐化", "降噪", "暗角", "颗粒", "高级")),
       detail="锐化/降噪/暗角/颗粒 + 高级折叠")
-# 默认落点应是 AI精修（从工具切回 AI精修，验证首页面板内容含新算子）
+# 默认落点应是 AI精修（从工具切回 AI精修）
 tap("text", "AI精修", "10e_rail_ai_default", wait=1.8)
 scroll_panel_to_top("11e_ai_retouch")
 root, t = dump("11e_ai_retouch_deck")
 shot("11f_ai_retouch_deck", delay=0.5)
+
+# 批次 I（2026-12-29）：AI精修 拆成 5 个二级页（肤质/面部/身材/妆容/追色与一致性），
+# 「一键精修」跨页常驻在顶部。旧断言靠**滚 30 次累积全文**判断 —— 拆页后每页只有 1~9 条滑杆，
+# 滚动再无必要，改成**逐个二级 chip 断言**：既更快，也让「某页的某个滑杆丢了」能定位到页。
+# ⚠️ 二级 chip 行钉在滚动之外（与「滤镜」的二级 tab 同一机制），所以 `tap_panel_text`
+#    不滚动也能找到；若它滚了，说明 chip 行没钉住 —— 那本身就是回归。
+AI_TABS = ("肤质", "面部", "身材", "妆容", "追色与一致性")
+root_ai, t_ai = dump("11e_ai_tabs")
+check("AI SUBTABS", all(k in (t_ai or "") for k in AI_TABS),
+      detail="批次 I：AI精修 二级 chip 行恰 5 项且钉在滚动之外")
+# 「一键精修」跨页常驻：切到最后一个二级页后它仍须在
+tap_panel_text("追色与一致性", "11e_ai_tab_trace", wait=1.2, tries=3)
+root, t = dump("11e_ai_trace_deck")
+check("ONE CLICK PINNED", ("一键精修" in (t or "")) and ("一键强度" in (t or "")),
+      detail="一键精修跨二级页常驻在顶部")
+
+
+def ai_tab_text(tab, tag, tries=6):
+    """切到某个 AI精修 二级页并返回该页累积文本（页内内容超一屏时滚着收）。"""
+    scroll_panel_to_top(tag + "_top")
+    if not tap_panel_text(tab, tag + "_tap", wait=1.2, tries=3):
+        return ""
+    acc = ""
+    prev = None
+    for _try in range(tries):
+        root_, t_ = dump(f"{tag}_deck{_try}")
+        acc += t_ or ""
+        key = re.sub(r"\d+", "", t_ or "")
+        if key and key == prev:
+            break
+        prev = key
+        scroll_panel(up=True)
+    return acc
+
+
+skin_all = ai_tab_text("肤质", "11s_skin")
+check("AI TAB SKIN", ("磨皮强度" in skin_all) and ("美白提亮" in skin_all)
+      and ("自动祛痘" in skin_all) and ("自动蒙版" in skin_all),
+      detail="肤质页：自动蒙版开关 + 磨皮/美白/祛痘")
+shot("11s_skin_deck", delay=0.4)
+
+face_all = ai_tab_text("面部", "11f_face")
+check("AI TAB FACE", ("黑眼圈/眼袋" in face_all) and ("眼神光" in face_all)
+      and ("牙齿美白" in face_all) and ("瘦脸" in face_all) and ("瘦鼻" in face_all)
+      and ("下颌线" in face_all),
+      detail="面部页：眼齿 3 项 + 修形 6 项（9 条，Deck 滚动兜底）")
+shot("11f_face_deck", delay=0.4)
+
+body_all = ai_tab_text("身材", "11b_body")
+check("AI TAB BODY", ("瘦腰" in body_all) and ("瘦臂" in body_all) and ("拉腿" in body_all),
+      detail="身材页：瘦腰/瘦臂/拉腿")
+shot("11b_body_deck", delay=0.4)
+
+makeup_all = ai_tab_text("妆容", "11m_makeup")
+check("AI TAB MAKEUP", ("唇色" in makeup_all) and ("腮红" in makeup_all),
+      detail="妆容页：唇色/腮红")
+shot("11m_makeup_deck", delay=0.4)
+
+trace_all = ai_tab_text("追色与一致性", "11t_trace")
+check("AI TAB TRACE", ("人物属性" in trace_all) and ("追色" in trace_all)
+      and ("自动白平衡" in trace_all) and ("基准张同步" in trace_all),
+      detail="追色与一致性页：人物属性 + 追色 + 白平衡 + 基准张")
+check("AI PERSON ATTRIBUTE", ("自动" in trace_all) and ("女" in trace_all)
+      and ("男" in trace_all) and ("儿童" in trace_all), detail="人物属性分档 chips")
+check("AI TRACE & WB", ("氛围（保留暖光）" in trace_all), detail="追色肤色保护 + 白平衡双模式")
+check("AI BASELINE SYNC", ("设为基准" in trace_all) and ("同步到同组" in trace_all),
+      detail="组级一致性入口")
 # 人物属性点击「男」→ 分档生效（只改选择态，不依赖模型）
 if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
     root, t_after = dump("11g_person_after")
     check("PERSON ATTRIBUTE SWITCH", "男" in (t_after or ""), detail="手动覆盖优先于启发式")
-# AI 精修页内容长（一键/美颜/眼部/修形/轻妆/追色/白平衡/基准张同步），滚动逐屏收集文本再断言。
-# 视口只有 ~700px（Deck 上限 330dp）：顶部 4 个断言项也未必同屏，全部用累积文本判断。
-ai_all = t or ""
-# 第 18 轮实证：AI 页内容极长，旧参数（默认行程 480px、10 次）只滚到「唇色」。
-# 默认行程实测每屏位移 ~400px（与视口 ~870px 有充足重叠，不会漏项），把上限提到 30 次，
-# 出现末尾全部关键组或连续两屏文本指纹一致（到底）即停。
-AI_LATE_KEYS = ("瘦腰", "拉腿", "唇色", "腮红", "追色", "自动白平衡",
-                "氛围（保留暖光）", "基准张同步", "设为基准", "同步到同组")
-prev_ai = None
-for _try in range(30):
-    scroll_panel(up=True)
-    root, t = dump(f"11h_ai_scroll{_try}")
-    ai_all += t or ""
-    if all(k in ai_all for k in AI_LATE_KEYS):
-        results.append(f"AI scroll: all late sections collected after {_try + 1} swipes")
-        break
-    key = re.sub(r"\d+", "", t or "")
-    if key and key == prev_ai:
-        results.append(f"AI scroll: bottom reached after {_try + 1} swipes; missing="
-                       f"{[k for k in AI_LATE_KEYS if k not in ai_all]}")
-        break
-    prev_ai = key
-shot("11i_ai_bottom", delay=0.3)
-check("AI RETOUCH DECK", ("一键精修" in ai_all) and ("一键强度" in ai_all)
-      and ("人物属性" in ai_all) and ("美颜" in ai_all),
-      detail="AI精修默认落点：一键精修/人物属性/美颜")
-check("AI PERSON ATTRIBUTE", ("自动" in ai_all) and ("女" in ai_all)
-      and ("男" in ai_all) and ("儿童" in ai_all), detail="人物属性分档 chips")
-check("AI BEAUTY OPERATORS", ("磨皮强度" in ai_all) and ("美白提亮" in ai_all)
-      and ("自动祛痘" in ai_all), detail="磨皮/美白/自动祛痘")
-check("AI EYE & TEETH", ("黑眼圈/眼袋" in ai_all) and ("眼神光" in ai_all)
-      and ("牙齿美白" in ai_all), detail="478 点关键点驱动的眼部/牙齿组")
-check("AI BODY & MAKEUP", ("瘦腰" in ai_all) and ("拉腿" in ai_all)
-      and ("唇色" in ai_all) and ("腮红" in ai_all), detail="瘦身/拉腿/轻妆滑杆")
-check("AI TRACE & WB", ("追色" in ai_all) and ("自动白平衡" in ai_all)
-      and ("氛围（保留暖光）" in ai_all), detail="追色肤色保护 + 白平衡双模式")
-check("AI BASELINE SYNC", ("基准张同步" in ai_all) and ("设为基准" in ai_all)
-      and ("同步到同组" in ai_all), detail="组级一致性入口")
 
 # ———— D. 双通道：照片横拖调参（在调色页，横拖 = 曝光）————
 tap("text", "调色", "20_rail_tone", wait=1.5)
@@ -740,41 +769,56 @@ tap("text", "滤镜", "24_rail_filter", wait=2.0)
 scroll_panel_to_top("24b_filter_top")
 shot("25_presets")
 root, t = dump("25a_filter_tabs")
-check("FILTER TABS", ("风格" in (t or "")) and ("滤镜" in (t or "")) and ("我的" in (t or "")),
-      detail="批次 D：原预设页整体更名，保留三个二级 tab")
+# 批次 I（2026-12-29）：二级 tab 改名消除三重名（原「风格/滤镜/我的」与一级分类名
+# 「滤镜」、LUT 组名「滤镜」撞名）⇒ 现为「风格预设 / LUT 滤镜 / 我的预设」。
+check("FILTER TABS", ("风格预设" in (t or "")) and ("LUT 滤镜" in (t or "")) and ("我的预设" in (t or "")),
+      detail="批次 I：二级 tab 改名消除三重名")
 style_all = t or ""
-for _try in range(4):
+# 批次 I：分组后本页比原来高（原 18 行 → 19 行网格 + 6 个组标题 ≈ 25 行），
+# 4 次滚动收不齐 6 个组标题 —— 改为滚到底（连续两屏文本指纹一致即停）。
+prev_style = None
+for _try in range(30):
     scroll_panel(up=True)
     root, t = dump(f"25b_style_scroll{_try}")
     style_all += t or ""
+    key = re.sub(r"\d+", "", t or "")
+    if key and key == prev_style:
+        break
+    prev_style = key
 check("SCENE RECOMMEND", "适配画面" in style_all, critical=False,
       detail="批次 G 场景推荐位（启发式，可忽略）")
+# 批次 I：54 套预设按 PresetCategory 分 6 组（此前平铺 18 行，PresetCategory 从未被 UI 使用）。
+# ⚠️ 断言**不含「风格」**：它是一级 tab「风格预设」的子串，命中它无法证明组标题存在。
+# 其余 5 类标签（人像/风景/食物/黑白/电影）不会与任何 tab 名撞子串。
+check("PRESET GROUPS", all(k in style_all for k in ("人像", "风景", "食物", "黑白", "电影")),
+      detail="批次 I：预设按 PresetCategory 分组（5 个无歧义组标题）")
 check("ADAPTIVE PRESET", "预设强度自适应" in style_all, detail="批次 G 预设强度自适应开关")
-# 风格 tab：套预设「青橙对比」（先回顶部；卡片在「风格预设」行，横向滑出时左滑再找）
+# 风格预设 tab：套预设「青橙对比」。
+# ⚠️ 批次 I 分组后它从**第 1 行**挪到了**最后**（电影类在 PresetCategory 末位）——
+#    旧逻辑的 4 次定位（含一次横滑）必然找不到；改为**竖向滚到底**逐屏找。
+#    「适配画面」推荐位也可能是它（夜景场景会推 cine_cool_city，不会推青橙对比），
+#    但推荐位不保证存在，所以仍按分组后的位置找。
 PRESET_NAME = "青橙对比"
 applied = False
 scroll_panel_to_top("25a_preset_top")
-for attempt in range(4):
+prev_apply = None
+for attempt in range(30):
     _root, _ = dump(f"25a_preset_look{attempt}")
     vis = visible_node(_root, "content-desc", PRESET_NAME, contains=False)
     if vis:
         applied = tap_node(vis[0][1], "25a_preset_card", wait=2.0)
         break
-    if attempt == 0:
-        scroll_panel(up=True)
-    else:
-        labels = find_contains(_root, "text", "风格预设")
-        c = bounds_center(labels[0]) if labels else None
-        if c and 0 < c[1] < H:
-            row_y = min(c[1] + 160, int(H * 0.88))
-            swipe(int(W * 0.85), row_y, int(W * 0.20), row_y, ms=450, wait=1.0)
-        else:
-            scroll_panel(up=True)
-check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'")
+    key = re.sub(r"\d+", "", all_text(_root) or "")
+    if key and key == prev_apply:
+        results.append(f"PRESET seek: bottom reached after {attempt + 1} swipes")
+        break
+    prev_apply = key
+    scroll_panel(up=True)
+check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'（批次 I：电影类在分组末位）")
 shot("26_preset_applied")
 if applied:
-    # 强度环在「风格预设」整张 3 列网格（53 张卡 ≈ 18 行）之后：旧版只滚 5 次永远到不了。
-    # 第 21 轮起加大步幅（仍 < 视口 749px + 环高，不会跳过）一路滚到底，
+    # 强度环在 6 组预设网格之后（批次 I：19 行网格 + 6 个组标题 ≈ 25 行；旧版平铺是 18 行）。
+    # 旧版只滚 5 次永远到不了。第 21 轮起加大步幅（仍 < 视口 749px + 环高，不会跳过）一路滚到底，
     # 文本指纹不变 = 到底即停；找到环后实测拖动改变读数。
     dial = None
     t2 = ""
@@ -840,7 +884,8 @@ if applied:
 # ⚠️ 第 18 轮实证：底部 rail 也有「滤镜」二字，tap("text","滤镜") 取「面积最小」会命中 rail
 # （344,2269）而不是钉在面板顶部的子页签（371,1336）—— 页面根本没切到 LUT tab。
 # visible_node 按 y 升序返回，子页签 y≈1336 永远排在 rail y≈2269 之前。
-sub_ok = tap_panel_text("滤镜", "F2_filter_tab", wait=1.5, tries=3)
+# 批次 I：二级 tab 改名后不再是「滤镜」（避免与一级分类名撞名）
+sub_ok = tap_panel_text("LUT 滤镜", "F2_filter_tab", wait=1.5, tries=3)
 results.append(f"FILTER SUBTAB tap={sub_ok}")
 scroll_panel_to_top("F2_lut_top")
 shot("24b_lut_filter_deck")
@@ -866,7 +911,7 @@ check("LUT INTENSITY SLIDER", lut_intensity or ("滤镜强度" in lut_all and lu
       detail="选 LUT 后强度滑块应可见")
 shot("24d_lut_intensity", delay=0.3)
 # 我的 tab：用户预设库入口
-tap_panel_text("我的", "F2_my_tab", wait=1.2, tries=3)
+tap_panel_text("我的预设", "F2_my_tab", wait=1.2, tries=3)
 scroll_panel_to_top("F2_my_top")
 root, t = dump("F2_my_presets")
 check("MY PRESETS TAB", ("保存当前" in (t or "")) or ("导入" in (t or "")) or ("预设" in (t or "")))
