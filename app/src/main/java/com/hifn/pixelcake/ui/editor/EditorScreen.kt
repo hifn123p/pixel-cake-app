@@ -363,6 +363,11 @@ fun EditorScreen(
     onBrushRadiusChange: (Float) -> Unit,
     onInpaintStroke: (Float, Float) -> Unit,
     onInpaintRadiusChange: (Float) -> Unit,
+    // 批次 I：「祛痘擦回」半径的回调（此前与 onInpaintRadiusChange 共用一个状态）。
+    // ⚠️ 这一行是 CI run 52557700467 唯一一条编译错的根因：MainActivity 传了它、
+    // 本函数却没声明 ⇒ `Unresolved reference 'it'`。本地静态闸门查不出这种
+    // 「调用点传了、被调方没声明」的名字解析错（它只能证明语法树闭合）。
+    onEraseRadiusChange: (Float) -> Unit = {},
     onClearMask: () -> Unit,
     onClearInpaint: () -> Unit,
     onAutoMaskChange: (Boolean) -> Unit,
@@ -1543,6 +1548,7 @@ fun EditorScreen(
                                     onToolChange = onToolChange,
                                     onBrushRadiusChange = onBrushRadiusChange,
                                     onInpaintRadiusChange = onInpaintRadiusChange,
+                                    onEraseRadiusChange = onEraseRadiusChange,
                                     onClearMask = onClearMask,
                                     onClearInpaint = onClearInpaint,
                                     onAutoMaskChange = onAutoMaskChange,
