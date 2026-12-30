@@ -114,24 +114,102 @@ class AutoRetouchPolicyTest {
 
     @Test
     fun degradationMatrixIsExplicit() {
+        // reason = 原码（日志保留），userReason = 用户话术（状态行展示）
         val cases = listOf(
-            inputs(autoEnabled = false) to "自动精修已关闭",
-            inputs(proxyAspectOk = false) to "代理图方向与原图不一致",
-            inputs(faceCount = null) to "人脸检测不可用",
-            inputs(faceCount = 0) to "未检测到人脸",
-            inputs(topScore = 0.65f) to "人脸置信低",
-            inputs(maskAvailable = false) to "皮肤蒙版不可用",
-            inputs(coverage = 0.001f) to "皮肤覆盖过低",
-            inputs(coverage = 0.9f) to "皮肤覆盖异常"
+            Triple(
+                inputs(autoEnabled = false),
+                "自动精修已关闭", "设置里关了自动精修，只套预设调色"
+            ),
+            Triple(
+                inputs(proxyAspectOk = false),
+                "代理图方向与原图不一致", "照片方向没对上，为防修错位置只调色"
+            ),
+            Triple(
+                inputs(faceCount = null),
+                "人脸检测不可用", "人脸识别暂时不可用，只套预设调色"
+            ),
+            Triple(
+                inputs(faceCount = 0),
+                "未检测到人脸", "没识别到人脸，只套预设调色"
+            ),
+            Triple(
+                inputs(topScore = 0.65f),
+                "人脸置信低", "人脸不够清晰，没把握精修，只套预设调色"
+            ),
+            Triple(
+                inputs(maskAvailable = false),
+                "皮肤蒙版不可用", "皮肤识别暂时不可用，只套预设调色"
+            ),
+            Triple(
+                inputs(coverage = 0.001f),
+                "皮肤覆盖过低", "未可靠识别到皮肤，只套预设调色"
+            ),
+            Triple(
+                inputs(coverage = 0.9f),
+                "皮肤覆盖异常", "皮肤识别结果不可靠，只套预设调色"
+            )
         )
-        for ((input, reason) in cases) {
+        for ((input, reason, userReason) in cases) {
             val plan = AutoRetouchPolicy.plan(input)
             assertEquals(reason, AutoRetouchPolicy.Status.TONING_ONLY, plan.status)
             assertEquals(reason, plan.reason)
+            assertEquals(reason, userReason, plan.userReason)
+            // 状态行用用户话术，不把原码术语甩给用户
+            assertEquals("仅调色（$userReason）", plan.statusText)
             assertEquals(0f, plan.smoothing, 0f)
             // 仅调色仍执行预设追色（不依赖蒙版），但强度封顶
             assertTrue(plan.colorTransfer.intensity <= AutoRetouchPolicy.MAX_COLOR_TRANSFER)
         }
+    }
+
+    @Test
+    fun statusTextAppendsLandmarkNoteOnlyWhenRefined() {
+        // 已精修 + 关键点不可用：标注追加进状态行（降级不静默）
+        val refinedNoLandmark = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = false, landmarkCount = 0)
+        )
+        assertEquals(AutoRetouchPolicy.Status.REFINED, refinedNoLandmark.status)
+        assertEquals(
+            "已精修（单人精修；关键点不可用：眼部/牙齿跳过）",
+            refinedNoLandmark.statusText
+        )
+        // 已精修 + 关键点正常：不追加
+        val refinedOk = AutoRetouchPolicy.plan(
+            inputs().copy(landmarkAvailable = true, landmarkCount = 1)
+        )
+        assertEquals("已精修（单人精修）", refinedOk.statusText)
+        // 多人已精修：用户话术 + 关键点标注都在
+        val multi = AutoRetouchPolicy.plan(
+            inputs(faceCount = 3).copy(landmarkAvailable = true, landmarkCount = 0)
+        )
+        assertEquals(
+            "已精修（多人合影：磨皮轻一点；未检出关键点：眼部/牙齿跳过）",
+            multi.statusText
+        )
+    }
+
+    @Test
+    fun statusTextNeverAppendsLandmarkNoteWhenToningOnly() {
+        // 陷阱钉死：toningOnly 的 plan 仍带 landmarkNote 默认值
+        // （关键点事实未传 ⇒「关键点不可用：眼部/牙齿跳过」），
+        // 状态行绝不能把仅调色的原因误报成关键点问题。
+        val toning = AutoRetouchPolicy.plan(inputs(coverage = 0.001f))
+        assertEquals(AutoRetouchPolicy.Status.TONING_ONLY, toning.status)
+        assertTrue(toning.landmarkNote.contains("关键点不可用"))
+        assertEquals("仅调色（未可靠识别到皮肤，只套预设调色）", toning.statusText)
+        assertFalse(toning.statusText.contains("眼部/牙齿跳过"))
+        // 手工构造的仅调色 Plan 带 landmarkNote 同样不追加（门控在 statusText 内）
+        val manual = AutoRetouchPolicy.Plan(
+            status = AutoRetouchPolicy.Status.TONING_ONLY,
+            smoothing = 0f,
+            radiusNorm = 0.01f,
+            colorTransfer = ColorTransferParams(),
+            multiFace = false,
+            reason = "代理图不可用",
+            landmarkNote = "关键点不可用：眼部/牙齿跳过",
+            userReason = "预览图不可用，只套预设调色"
+        )
+        assertEquals("仅调色（预览图不可用，只套预设调色）", manual.statusText)
     }
 
     @Test

@@ -45,11 +45,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifn.pixelcake.camera.CameraPhoto
@@ -579,8 +582,11 @@ private fun ThumbItem(
     onOpen: (File) -> Unit
 ) {
     val handle = photo.handle
-    LaunchedEffect(gateway, handle) { controller.ensureThumb(gateway, handle) }
+    // 重试代次进 key：点占位「重试」后 effect 重跑、重新拉这张缩略图
+    val retryEpoch = controller.thumbRetryEpoch[handle] ?: 0
+    LaunchedEffect(gateway, handle, retryEpoch) { controller.ensureThumb(gateway, handle) }
     val bitmap = controller.thumbs[handle]
+    val thumbFailed = bitmap == null && handle in controller.thumbFailed
     val selected = handle in controller.selectedHandles
     val starred = handle in controller.starredHandles
     val exported = handle in controller.exportedHandles
@@ -606,7 +612,10 @@ private fun ThumbItem(
             ) {
                 controller.toggleSelect(handle)
             }
-            .semantics { contentDescription = "照片 " + photo.filename },
+            .semantics {
+                contentDescription = "照片 " + photo.filename +
+                    if (thumbFailed) "，缩略图加载失败" else ""
+            },
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
@@ -616,6 +625,45 @@ private fun ThumbItem(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (thumbFailed) {
+            // 失败占位：文件名 + 点按重试，不无限转圈。整格点按仍是选择，
+            // 重试是内层可点区（与星标/精修角标同一嵌套口径，内层优先）。
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.s)
+            ) {
+                Text(
+                    text = photo.filename,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    // 108dp 格宽装不下更长的句子；文件名在上一行，这里只给动作
+                    text = "失败 · 点按重试",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(Radius.pill)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            enabled = !controller.batchRunning
+                        ) {
+                            controller.retryThumb(handle)
+                        }
+                        .semantics {
+                            contentDescription = "重试加载缩略图 " + photo.filename
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
         } else {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         }
@@ -791,9 +839,15 @@ private fun BaselineRow(controller: CameraController) {
     )
 }
 
-/** 「拍完自动出片」开关行：整行可拨，读屏合并成一条。开关配色走琥珀软底语言。 */
+/**
+ * 「拍完自动出片」开关行：整行可拨，读屏合并成一条。开关配色走琥珀软底语言。
+ * 副标题是动态真实口径（[autoExportSubtitleText]）：当前预设名 / AI精修开否 /
+ * 导出到相册还是仅下载缓存，并注明开关只管本次连接——设置里关了自动导出时
+ * 不再假装「导出到相册」。
+ */
 @Composable
 private fun AutoExportRow(controller: CameraController) {
+    val preset = controller.currentPreset()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -815,11 +869,14 @@ private fun AutoExportRow(controller: CameraController) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                if (controller.tetherOn) {
-                    "机身或遥控快门拍到的照片，自动套上面的预设导出到相册"
-                } else {
-                    "关闭后只拍不导出，可以在下面的相册里手动选择出片"
-                },
+                autoExportSubtitleText(
+                    tetherOn = controller.tetherOn,
+                    presetName = preset.name,
+                    // id="none" 时分析层按场景自动选预设族，不说套「原图」
+                    presetIsAutoScene = preset.id == "none",
+                    autoRetouch = controller.autoRetouchEnabled,
+                    autoExport = controller.tetherAutoExportEnabled
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -842,6 +899,7 @@ private fun AutoExportRow(controller: CameraController) {
 /**
  * 吸底操作条：[导入精修]（选中恰好 1 张时可用）+ [批量出片 N 张]。
  * 批量进行中换成「进度 + 取消」—— 取消只在**文件边界**生效，按钮文案如实说明。
+ * 批量收场后按钮上方常驻一行结果（成功移出选中、失败保留选中），下一次操作消失。
  *
  * 现在是布局里的正常一员（不再浮在滚动内容之上）：控制区自己滚，
  * 操作条恒在底边，按钮底下不会透出滚动文字，也不用给滚动区留垫高。
@@ -880,6 +938,23 @@ private fun ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = Spacing.s)
+                )
+            }
+            // 批量结果常驻一行（成功已移出选中、失败保留选中）：不走 2.8s
+            // 淡出的 NoticeToast，留着对照选中状态，下一次操作由 controller 清掉。
+            controller.batchResultText?.let { result ->
+                Text(
+                    text = result,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (controller.batchResultWarn) {
+                        WsWarn
+                    } else {
+                        WsOk
+                    },
+                    modifier = Modifier
+                        .padding(bottom = Spacing.s)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
         }
