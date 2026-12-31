@@ -2,7 +2,7 @@
 title: 像素蛋糕 App — 开发计划（唯一有效文档 v3.1）
 status: active
 created: 2026-09-05
-updated: 2026-12-26
+updated: 2026-12-31
 project: D:\AI_Project
 replaces: [PLAN.md, FEASIBILITY_REPORT.md, P1_MVP_DESIGN.md, PLAN_REVIEW.md]
 description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划：项目介绍、功能矩阵、核心原理、技术路线、代码架构（当前真实模块树）、设备要求、交付调试与风险、文档索引。历史设计（阶段稿 / UI2.0 备选稿 / 外部审计快照）已移至本地 docs/archive/（不入库），原件可 git show 取回。
@@ -28,11 +28,11 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度
 
-> **已发布**：`v0.9.8`（`versionCode 36`）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> **已发布**：`v0.10.0`（`versionCode 37`，发版准备提交；待推送打 tag，CI 回填见 `Github_CI.md`；上一已发布 `v0.9.8`/36）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
-> **v0.9.8 内容**：自动修图口径订正（曝光线性光 / 置信取最高分 / 方向核对两道闸）+ 相机自动化补强（TetherProcessor v2 / 全卡轮询 / RAW+JPEG 配对 / EXIF 回写 / 事务日志节流 / 挑片芯片）+ 详细调试日志开关 + 悬浮遥控快门恢复。
-> **main 现状（v0.9.8 之后，未发版）**：已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）：编辑器 5 类菜单、美白/祛痘/478 点关键点、场景适配与组级一致性、瘦身拉腿与轻妆；详见 `ENGINEERING_NOTES.md` §31.16。
+> **v0.10.0 内容**：差距全量修复 D–H（PR #3，v0.9.8 未含：编辑器 5 类菜单、美白/祛痘/478 点关键点、场景适配与组级一致性、瘦身拉腿与轻妆）+ 批次 I 菜单重梳（AI 精修二级页 / 滤镜去三重名 / 预设分组）+ PR #4 独有项移植（PR #5：一键含六项保守修形 / 降级标注 / 相机出片 / 主题 token / 强度环 / 风格页）；模拟器走查 62 PASS（2026-12-27 第 24 轮，PR #3 界面时点），576 单测，**未真机验证**。详见 `ENGINEERING_NOTES.md` §31.16。
+> **main 现状（v0.10.0 发版准备）**：main = PR #5 合并（`0bc3185`）+ 本发版提交；批次 I 已实施随本版发布，批次 J~O 未启动（§11）。
 > **真机 USB 链路尚未验证** —— 见 `ENGINEERING_NOTES.md` §31。
 >
 > | 阶段 | 状态 | 说明 |
@@ -43,7 +43,7 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 > | UI 3.0 / 3.1 | 已完成 | 设计参考 `UI3.1.html`（v0.9.7 UI 优化之后以代码为准）；真机逐屏视觉验收仍在进行 |
 > | P3 NAS 后台引擎 | 未启动 | Docker 化 Rust 引擎 + 任务队列 |
 > | 端侧模型 P6/P7 | 规划中 | 见 `ONDEVICE_MODEL_PLAN.md` |
-> | **批次 I~O（2026-12-29 定）** | **未启动** | 菜单重梳 / 联机预览 / 中性灰重建 / 身材重做 / 背景 / Snapseed 三项 / 堆栈重编辑，见 §11 |
+> | **批次 I~O（2026-12-29 定）** | **I 已实施（随 v0.10.0），J~O 未启动** | 菜单重梳（I，已落地）/ 联机预览 / 中性灰重建 / 身材重做 / 背景 / Snapseed 三项 / 堆栈重编辑，见 §11 |
 
 > 逐版本「改了什么」看 `README.md` 版本历史表；逐批工程台账已归档（`ENGINEERING_NOTES.md` §7 顶部）。
 
@@ -406,7 +406,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 
 ## 10. 当前版本与待验收
 
-- **已发布版本**：`v0.9.8`（`versionCode = 36`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **已发布版本**：`v0.10.0`（`versionCode = 37`，发版准备提交，待推送打 tag；上一已发布 `v0.9.8`/36）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。真机相机链路仍待验证。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/
@@ -429,7 +429,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
   **v0.9.8 新增（至今未闭环）**：自动修图口径（§31.14）与相机自动化补强（记账活过循环重启 / 全卡轮询 /
   RAW+JPEG 配对 / 方向核对 / EXIF 回写 / 挑片芯片）的真机验收，按 `ENGINEERING_NOTES.md` §31.14 的 grep 清单；
   设置页「详细调试日志」默认开，真机回传日志时保留。
-- **未启动**：P3（NAS Docker 化 Rust 引擎）；端侧模型 P6/P7（`ONDEVICE_MODEL_PLAN.md`）；**批次 I~O（§11）**。
+- **未启动**：P3（NAS Docker 化 Rust 引擎）；端侧模型 P6/P7（`ONDEVICE_MODEL_PLAN.md`）；**批次 J~O（§11，批次 I 已随 v0.10.0 实施）**。
 
 ---
 

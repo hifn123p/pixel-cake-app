@@ -11,10 +11,10 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布版本 | **`v0.9.8`**（`versionCode 36`，tag @ `35b89b4`，Release 页已挂 `pixelcake-v0.9.8-release.apk`） |
+| 已发布版本 | **`v0.10.0`**（`versionCode 37`，发版准备提交，**待推送 / 打 tag / CI 回填**；上一已发布 `v0.9.8`，`versionCode 36`，tag @ `35b89b4`，Release 页已挂 `pixelcake-v0.9.8-release.apk`） |
 | 发版 run | v0.9.6：main `47626866890`、tag `47627586520`、docs `47629127235` —— 三轮全绿，零红轮；v0.9.7：main `51904993041`（`ba9e2b4`）全绿，tag `51909090911` 五个 job 全绿（含 Publish GitHub Release） |
-| 单测 | 383 个 `@Test`（v0.9.6 时点）→ 463（v0.9.8）→ **547**（PR #3 合并后：新增 84 个，覆盖 GroupConsistency / PersonProfile / SceneClassifier / BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等） |
-| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档）；v0.9.8 之后已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）并整合文档（`4c69be3`）；2026-12-27 模拟器走查适配 PR #3 五类菜单 / AI 精修 / 组级一致性 / 三模型 / 设置（`54e9499` ~ `4d2d4ad`），第 24 轮 `52090516782` **走查全绿**（62 PASS / 0 FAIL / 0 NOTE，含强度环实测拖动与恢复默认 15 项逐条断言）
+| 单测 | 383 个 `@Test`（v0.9.6 时点）→ 463（v0.9.8）→ 547（PR #3 合并后：新增 84 个，覆盖 GroupConsistency / PersonProfile / SceneClassifier / BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）→ **576**（v0.10.0：批次 I + PR #5 移植后） |
+| main 现状 | v0.9.7 发版提交 `ba9e2b4`：相机全屏取景 + P0止血 + 自动AI修图MVP + 全量UI优化，**CI 全绿**；其后 main 上另有收口清理、悬浮遥控快门恢复与走查脚本 / 工作流适配（`c6c22b6` ~ `43fc7ae`），`43fc7ae` 轮 `51910527729` **全绿**；再后是批次C 自动修图口径 + 相机自动化补强（`fb527a9` ~ `c65133e`），`c65133e` 轮 `51921748809` **全绿**；v0.9.8：批次D 详细调试日志 + 仓库清理 / 归档（`audit-art/` 移出索引、`UI3.0.html` 归档）；v0.9.8 之后已合并 PR #3 差距全量修复 D–H（merge `5157da2`，547 单测）并整合文档（`4c69be3`）；2026-12-27 模拟器走查适配 PR #3 五类菜单 / AI 精修 / 组级一致性 / 三模型 / 设置（`54e9499` ~ `4d2d4ad`），第 24 轮 `52090516782` **走查全绿**（62 PASS / 0 FAIL / 0 NOTE，含强度环实测拖动与恢复默认 15 项逐条断言）；其后批次 I 菜单重梳（`58a1b36`，AI 精修二级页 / 滤镜去三重名 / 预设分组；CI run `52557700467` lint 编译错由 `bd777ef` 补 `onEraseRadiusChange` 形参修复）+ PR #5 移植 PR #4 独有项（`ca3d99e`，merge `0bc3185`：一键含六项保守修形 / 降级标注 / 相机出片 / 主题 token / 强度环 / 风格页，576 单测）；**v0.10.0 发版准备提交待推送，CI 待回填**，未真机验证
 
 **发版判据**：`build` / `lint` / `release` 三 job 全绿才算过；tag 上额外要求 `Publish GitHub Release` 成功。
 
@@ -45,6 +45,7 @@
 | 模拟器走查（第 21 轮，2026-12-27） | `52077015844`（`ba0d4af`） | **构建失败（infra）**：Maven Central 对 `kotlin-stdlib:2.0.21` 等返回 429 Too Many Requests；同 commit Android CI `52076845214` 全绿。重触发 `52082024737` 进走查，**仅 DIAL DRAG 失败**：环已在 `26b_dial13.xml` 完整露出，但旧到底判据用含 `bounds` 的原始 XML 指纹，滚动时 y 坐标平移导致第 14 步提前退出。修复 `65089c1`（语义文本指纹到底判据）与 `bcec6ce`（连续两次不变才停 + seek 日志） |
 | 模拟器走查（第 22–23 轮，2026-12-27） | `52084551467`（`65089c1`）/ `52087941316`（`bcec6ce`） | 均**仅 DIAL DRAG 失败**：第 23 轮 seek 日志实证 `DIAL FOUND at step 13: [414,1807][666,2059]` 却报「未滚到」，根因是 ElementTree 无子元素节点 `bool(elem)=False` 使 `if dial:` 走进 else 分支。修复 `47271f3`：改 `if dial is not None:`。期间 `SETTINGS RESET 15 ITEMS` 稳定全绿 |
 | 模拟器走查（第 24 轮，2026-12-27） | `52090516782`（`47271f3`） | **全绿**：`=== SUMMARY: 0 critical assertion(s) failed ===`，**62 PASS** / 0 FAIL / 0 NOTE（清零历史记录项）；`DIAL DRAG` 实测 100% → 50%，`SETTINGS RESET 15 ITEMS` 逐项核对 15 项无缺漏；54 张截图 + 183 份 XML，`logcat-crash.txt` 0 字节。同 commit Android CI `52090507168` 全绿 |
+| v0.10.0 发版准备提交（versionCode 37：差距 D–H + 批次 I + PR #5 移植，576 单测，未真机验证） | **待推送** | **待 CI 回填**：推送 main 后回填 run 号与 Build / Lint / Check signing / Signed Release 结论；打 `v0.10.0` tag 后再回填 Publish GitHub Release 与 APK 字节数 |
 
 ---
 
