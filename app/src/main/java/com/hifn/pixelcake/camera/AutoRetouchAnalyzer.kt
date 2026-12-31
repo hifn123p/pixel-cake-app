@@ -101,8 +101,12 @@ object AutoRetouchAnalyzer {
         val driftEv: Float = 0f,
         val driftTemp: Float = 0f
     ) {
-        /** 诊断行用的一句话状态，如「已精修（多人：磨皮降档、液化禁用）」。 */
-        val statusText: String get() = "${plan.status.label}（${plan.reason}）"
+        /**
+         * 诊断行用的一句话状态，如「已精修（多人合影：磨皮轻一点；关键点不可用：眼部/牙齿跳过）」。
+         * 拼装收敛在 [AutoRetouchPolicy.Plan.statusText]（含 landmarkNote 只在
+         * 已精修时追加的门控），这里不另拼一份免得两处口径漂移。
+         */
+        val statusText: String get() = plan.statusText
     }
 
     /**
@@ -157,7 +161,9 @@ object AutoRetouchAnalyzer {
                     "faces" to (faceCount?.toString() ?: "unavailable"),
                     "topScore" to fmt(topScore),
                     "coveragePct" to fmt(coverage * 100f),
+                    // reason 保留原码（可检索），reasonText 是状态行给用户看的话术
                     "status" to plan.status.label, "reason" to plan.reason,
+                    "reasonText" to plan.userReason.ifEmpty { "-" },
                     "smoothing" to fmt(plan.smoothing), "liquify" to "off",
                     "brighten" to fmt(plan.brighten), "blemish" to fmt(plan.blemish),
                     // 批次 F：关键点去留与眼部/牙齿实际强度（降级必须可见）
@@ -210,7 +216,12 @@ object AutoRetouchAnalyzer {
             )
         }
 
-        fun toningOnly(reason: String): Outcome = done(
+        // 分析层自己的降级（代理图取不到等）：reason 原码进日志，
+        // userReason 用户话术进状态行，与 Policy 的降级矩阵同口径。
+        // 注意内层 plan 的 landmarkNote 是默认值陷阱（关键点事实未传 ⇒
+        // 「关键点不可用…」），状态行靠 Plan.statusText 的 REFINED 门控
+        // 不把它误报出来，日志 landmarkNote 字段照常记录。
+        fun toningOnly(reason: String, userReason: String): Outcome = done(
             plan = AutoRetouchPolicy.plan(
                 AutoRetouchPolicy.Inputs(
                     autoEnabled = autoEnabled,
@@ -221,10 +232,12 @@ object AutoRetouchAnalyzer {
                     proxyAspectOk = true,
                     presetRetouch = preset.retouch
                 )
-            ).copy(reason = reason)
+            ).copy(reason = reason, userReason = userReason)
         )
 
-        if (!autoEnabled) return toningOnly("自动精修已关闭")
+        if (!autoEnabled) {
+            return toningOnly("自动精修已关闭", "设置里关了自动精修，只套预设调色")
+        }
 
         var proxy: Bitmap? = null
         var ownProxy = false
@@ -247,7 +260,7 @@ object AutoRetouchAnalyzer {
             } else {
                 val preview = ArwPreviewDecoder.decodePreview(
                     context, Uri.fromFile(file), PROXY_LONG_EDGE
-                ) ?: return toningOnly("RAW 内嵌预览不可用")
+                ) ?: return toningOnly("RAW 内嵌预览不可用", "读不到 RAW 预览图，只套预设调色")
                 val orientation = readOrientation(file)
                 val oriented = Decoder.applyExifOrientation(preview, orientation)
                 if (oriented !== preview) preview.recycle()
@@ -262,7 +275,7 @@ object AutoRetouchAnalyzer {
                     )
                 )
             }
-            val bmp = proxy ?: return toningOnly("代理图不可用")
+            val bmp = proxy ?: return toningOnly("代理图不可用", "预览图不可用，只套预设调色")
             val proxySize = "${bmp.width}x${bmp.height}"
 
             // 宽高比核对：代理与渲染目标的画幅对不上 ⇒ 蒙版坐标不可信。允许 90° 的差异 ——
@@ -504,7 +517,10 @@ object AutoRetouchAnalyzer {
                     "err" to (t.message ?: t.javaClass.simpleName)
                 )
             )
-            return toningOnly("分析失败：${t.javaClass.simpleName}")
+            return toningOnly(
+                "分析失败：${t.javaClass.simpleName}",
+                "分析没跑完，只套预设调色"
+            )
         } finally {
             if (ownProxy) proxy?.recycle()
         }

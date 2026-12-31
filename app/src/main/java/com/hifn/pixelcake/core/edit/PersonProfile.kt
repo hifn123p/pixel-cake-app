@@ -40,9 +40,9 @@ object PersonProfile {
         // 男：保留纹理，美白更克制（避免「把爸爸修成女儿」）
         PersonAttribute.Male -> Multipliers(0.7f, 0.6f, 0.8f, 0.7f, 0.7f)
         // 儿童：皮肤本就干净，几乎不磨，只去明显瑕疵
-        PersonAttribute.Child -> Multipliers(0.35f, 0.3f, 0.4f, 0.3f, 0.3f)
+        PersonAttribute.Child -> Multipliers(0.35f, 0.3f, 0.4f, 0f, 0.3f)
         // 长辈：保留皱纹，只提气色（美白接近中性，磨皮/祛痘降档）
-        PersonAttribute.Elder -> Multipliers(0.6f, 0.9f, 0.6f, 0.5f, 0.8f)
+        PersonAttribute.Elder -> Multipliers(0.6f, 0.9f, 0.6f, 0.35f, 0.8f)
     }
 
     /**
@@ -104,9 +104,10 @@ object PersonProfile {
 
     /**
      * 一键精修的人像建议：在基线之上按强度 × 分档倍率给出磨皮/美白/祛痘建议值，
-     * 只升不降（用户已手动调得更强时不往回拉）。修形不进一键（锚点无人盯着，
-     * 与自动流水线液化恒关同一口径）；批次 F 眼部/牙齿进一键（关键点锚定、
-     * 区域保守，无关键点时不执行且界面有标注）。
+     * 只升不降（用户已手动调得更强时不往回拉）。修形进手动一键（用户当面盯着，
+     * 保守默认 × 分档液化倍率：儿童关、长辈低、男低于女；自动流水线液化仍恒关，
+     * 两者口径不同）。批次 F 眼部/牙齿与五官修形需关键点，无关键点时不执行
+     * 且界面有标注；瘦脸/收下颌/大眼走蒙版+脸框锚点，无脸时降级不生效。
      */
     fun oneClickRetouch(
         base: RetouchState,
@@ -117,23 +118,29 @@ object PersonProfile {
         val m = multipliersFor(attribute)
         return base.copy(
             neutralGray = base.neutralGray.copy(
-                strength = maxOf(base.neutralGray.strength, 0.35f * k * m.smoothing)
-                    .coerceAtMost(0.6f)
+                strength = maxOf(base.neutralGray.strength, minOf(0.35f * k * m.smoothing, 0.6f))
             ),
-            skinBrighten = maxOf(base.skinBrighten, 0.30f * k * m.brighten)
-                .coerceAtMost(0.5f),
-            autoBlemish = maxOf(base.autoBlemish, 0.35f * k * m.blemish)
-                .coerceAtMost(0.6f),
+            skinBrighten = maxOf(base.skinBrighten, minOf(0.30f * k * m.brighten, 0.5f)),
+            autoBlemish = maxOf(base.autoBlemish, minOf(0.35f * k * m.blemish, 0.6f)),
             beauty = base.beauty.copy(
                 underEyeBrighten = maxOf(
-                    base.beauty.underEyeBrighten, 0.35f * k * m.eyeTeeth
-                ).coerceAtMost(0.6f),
+                    base.beauty.underEyeBrighten, minOf(0.35f * k * m.eyeTeeth, 0.6f)
+                ),
                 eyeSparkle = maxOf(
-                    base.beauty.eyeSparkle, 0.25f * k * m.eyeTeeth
-                ).coerceAtMost(0.5f),
+                    base.beauty.eyeSparkle, minOf(0.25f * k * m.eyeTeeth, 0.5f)
+                ),
                 teethWhiten = maxOf(
-                    base.beauty.teethWhiten, 0.25f * k * m.eyeTeeth
-                ).coerceAtMost(0.5f)
+                    base.beauty.teethWhiten, minOf(0.25f * k * m.eyeTeeth, 0.5f)
+                ),
+                // 修形（手动一键专属，自动流水线不走这里）：保守基数 × 强度 × 分档
+                slimFace = maxOf(base.beauty.slimFace, minOf(0.20f * k * m.liquify, 0.30f)),
+                slimJaw = maxOf(base.beauty.slimJaw, minOf(0.15f * k * m.liquify, 0.25f)),
+                eyeEnlarge = maxOf(base.beauty.eyeEnlarge, minOf(0.15f * k * m.liquify, 0.25f)),
+                noseSlim = maxOf(base.beauty.noseSlim, minOf(0.10f * k * m.liquify, 0.20f)),
+                cheekboneEnhance = maxOf(
+                    base.beauty.cheekboneEnhance, minOf(0.10f * k * m.liquify, 0.20f)
+                ),
+                jawlineSlim = maxOf(base.beauty.jawlineSlim, minOf(0.15f * k * m.liquify, 0.25f))
             )
         )
     }

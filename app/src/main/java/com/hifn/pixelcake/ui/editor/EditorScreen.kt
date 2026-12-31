@@ -656,6 +656,9 @@ fun EditorScreen(
             lastHistogramSource.set(original)
         }
         val bmp = rendered ?: return@produceState
+        // 拖动期直方图让路：新帧到来会取消本次 produceState，200ms 内不进渲染锁，
+        // 避免每帧与下一帧渲染串行排队；停手后更新（同图迟一帧可接受，见上）。
+        delay(200)
         // P1-2 A2：三件事一起修 ——
         // ① 与渲染/回收**共用同一把 `renderMutex`**：`getPixels` 是位图像素读，
         //    必须与「onBack 里 recycle rendered」互斥（与预设缩略图协程同一条纪律）；
@@ -703,7 +706,7 @@ fun EditorScreen(
     // 应用后直方图已变，强度拖动时重算建议会漂移。换图复位开关与基线。
     var oneClickBaseline by remember(original) { mutableStateOf<EditParams?>(null) }
     var oneClickSuggestion by remember(original) { mutableStateOf<EditParams?>(null) }
-    // 批次 E/F：一键同时给人像建议（磨皮/美白/祛痘/眼部/牙齿 × 属性倍率），基线同理捕获/恢复
+    // 批次 E/F：一键同时给人像建议（磨皮/美白/祛痘/眼部/牙齿/保守修形 × 属性倍率），基线同理捕获/恢复
     var oneClickRetouchBaseline by remember(original) { mutableStateOf<RetouchState?>(null) }
     LaunchedEffect(original) {
         if (selection.oneClickEnabled) {
@@ -750,11 +753,17 @@ fun EditorScreen(
                             ),
                             skinBrighten = suggested.skinBrighten,
                             autoBlemish = suggested.autoBlemish,
-                            // 批次 F：眼部/牙齿建议同批写入（修形不进一键）
+                            // 批次 F：眼部/牙齿建议同批写入；修形进手动一键（保守分档，自动出片仍恒关）
                             beauty = retouch.beauty.copy(
                                 underEyeBrighten = suggested.beauty.underEyeBrighten,
                                 eyeSparkle = suggested.beauty.eyeSparkle,
-                                teethWhiten = suggested.beauty.teethWhiten
+                                teethWhiten = suggested.beauty.teethWhiten,
+                                slimFace = suggested.beauty.slimFace,
+                                slimJaw = suggested.beauty.slimJaw,
+                                eyeEnlarge = suggested.beauty.eyeEnlarge,
+                                noseSlim = suggested.beauty.noseSlim,
+                                cheekboneEnhance = suggested.beauty.cheekboneEnhance,
+                                jawlineSlim = suggested.beauty.jawlineSlim
                             )
                         )
                     )
@@ -788,7 +797,13 @@ fun EditorScreen(
                             beauty = retouch.beauty.copy(
                                 underEyeBrighten = rBase.beauty.underEyeBrighten,
                                 eyeSparkle = rBase.beauty.eyeSparkle,
-                                teethWhiten = rBase.beauty.teethWhiten
+                                teethWhiten = rBase.beauty.teethWhiten,
+                                slimFace = rBase.beauty.slimFace,
+                                slimJaw = rBase.beauty.slimJaw,
+                                eyeEnlarge = rBase.beauty.eyeEnlarge,
+                                noseSlim = rBase.beauty.noseSlim,
+                                cheekboneEnhance = rBase.beauty.cheekboneEnhance,
+                                jawlineSlim = rBase.beauty.jawlineSlim
                             )
                         )
                     )

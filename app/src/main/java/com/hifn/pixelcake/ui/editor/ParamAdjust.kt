@@ -56,6 +56,20 @@ class ParamAdjustRegistry {
         if (activeLabel == null) activeLabel = spec.label
     }
 
+    /**
+     * 把 [label] 设为当前激活参数（照片横拖改调它），成功返回 `true`。
+     *
+     * 供后续接线用：滑块被触摸/拖动时调用，使「照片上横拖」跟随用户**最后碰过**的
+     * 那只滑块，而不是永远停在组内首个登记者。未登记的 label（切组后旧滑块的迟到
+     * 回调、拼写不一致）一律无操作并返回 `false` —— 激活项绝不能指向不存在的规格，
+     * 否则横拖会静默失效且无从排查。重复激活当前项是幂等的 `true`。
+     */
+    fun activate(label: String): Boolean {
+        if (label !in specs) return false
+        activeLabel = label
+        return true
+    }
+
     /** 横拖每次位移后同步最新值 —— 下一帧的增量基于它累积，不会丢步。 */
     fun updateValue(label: String, value: Float) {
         specs[label]?.let { specs = specs + (label to it.copy(value = value)) }

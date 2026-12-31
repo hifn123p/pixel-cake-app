@@ -2082,10 +2082,10 @@ private fun AppRoot(settings: AppSettings) {
                             status = when {
                                 exportCancelled.get() -> EditorStatus(StatusKind.Info, "已取消导出")
                                 exportedUri != null ->
-                                    EditorStatus(StatusKind.Success, "已导出（$label）：$exportedUri")
+                                    EditorStatus(StatusKind.Success, "已保存到相册（$label）")
                                 else -> EditorStatus(
                                     StatusKind.Error,
-                                    "导出失败（$label）" + (failure?.let { "：$it" } ?: "")
+                                    "导出失败（$label），可重试；仍失败可降一档长边或换 JPEG"
                                 )
                             }
                             DebugLog.i(

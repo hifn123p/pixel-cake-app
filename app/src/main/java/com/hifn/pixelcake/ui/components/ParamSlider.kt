@@ -88,7 +88,9 @@ private val WeakTicks = floatArrayOf(0.25f, 0.75f)
  * ## 拖动状态上报（[onDraggingChange]）
  *
  * 拖动中回调 `true`，松手回调 `false`。上层据此隐藏非参数 UI；撤销栈只在
- * `onValueChangeFinished` 入栈一次（F08）。**快照等值时不 push**：拖动起止值没变
+ * `onValueChangeFinished` 入栈一次（F08）。**量化等值时不回调 `onValueChange`**
+ * （同格内逐帧回调只是让上层反复写参数/重算预览），但 dragging 与 HUD 照常逐帧上报。
+ * **快照等值时不 push**：拖动起止值没变
  * （点了一下轨道又拖回原位、或松手时吸附回同一个值）不再推一个空步 —— 历史噪音。
  * 步进钮的瞬时调整按「一次一格」立即走完成语义。
  */
@@ -110,6 +112,9 @@ fun ParamSlider(
     // ⚠️ 读活值而不是直接读 `value` 形参：Slider 的回调是被手势协程调用的，
     // 闭包捕获的形参可能是上一帧的值。
     val valueNow = rememberUpdatedState(value)
+    // 本次拖动已回调过的量化值（等值守卫用，见 Slider.onValueChange）。
+    // 只在手势回调里读写、不参与组合，写它不会触发重组。
+    var lastEmitted by remember { mutableStateOf<Float?>(null) }
     val reportHud = LocalHudReporter.current
     val haptic = LocalHapticFeedback.current
     DisposableEffect(Unit) {
@@ -242,15 +247,25 @@ fun ParamSlider(
                     if (!dragging) {
                         dragging = true
                         onDraggingChange(true)
+                        lastEmitted = null
                     }
                     val out = quantize(raw)
-                    onValueChange(out)
+                    // **等值守卫**：量化值没变就不回调 —— 同格内逐帧回调会让上层
+                    // 反复写参数/清预设高亮/触发预览重算，全是无效功。判据要同时看
+                    // 活值与本次拖动已回调值：父级还没重组回填时 valueNow 是旧值，
+                    // 只看它会把同一个 out 连发多次。dragging 与 HUD 不受守卫影响，
+                    // 照常上报（HUD 读数与拖动态必须逐帧跟手）。
+                    if (out != valueNow.value && out != lastEmitted) {
+                        lastEmitted = out
+                        onValueChange(out)
+                    }
                     reportHud(Pair(label, format(out)))
                 },
                 valueRange = valueRange,
                 onValueChangeFinished = {
                     dragging = false
                     onDraggingChange(false)
+                    lastEmitted = null
                     reportHud(null)
                     // **无条件提交**。空步由 `EditHistory.push` 的快照等值去重吞掉，不需要在这一层挡。
                     // （曾试过「松手值没变就不提交」，但 `onValueChange` 里已经发生的状态变化

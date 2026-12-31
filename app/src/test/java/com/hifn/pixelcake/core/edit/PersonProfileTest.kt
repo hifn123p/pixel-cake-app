@@ -29,7 +29,8 @@ class PersonProfileTest {
             assertTrue(m.smoothing in 0.3f..1.1f)
             assertTrue(m.brighten in 0.3f..1.1f)
             assertTrue(m.blemish in 0.3f..1.1f)
-            assertTrue(m.liquify in 0.3f..1.1f)
+            // 儿童液化倍率 0 = 一键不修形（唯一例外），其余档收窄区间内
+            assertTrue(m.liquify == 0f || m.liquify in 0.3f..1.1f)
         }
     }
 
@@ -113,5 +114,40 @@ class PersonProfileTest {
         val zero = PersonProfile.oneClickRetouch(base, 0f, PersonAttribute.Female)
         assertEquals(base.skinBrighten, zero.skinBrighten, 1e-6f)
         assertEquals(base.autoBlemish, zero.autoBlemish, 1e-6f)
+    }
+
+    @Test
+    fun oneClickIncludesConservativeShapingByAttribute() {
+        val base = RetouchState()
+        val female = PersonProfile.oneClickRetouch(base, 1f, PersonAttribute.Female)
+        val male = PersonProfile.oneClickRetouch(base, 1f, PersonAttribute.Male)
+        val elder = PersonProfile.oneClickRetouch(base, 1f, PersonAttribute.Elder)
+        val child = PersonProfile.oneClickRetouch(base, 1f, PersonAttribute.Child)
+        // 女档全量保守修形六项都有值且不超封顶
+        assertEquals(0.20f, female.beauty.slimFace, 1e-6f)
+        assertEquals(0.15f, female.beauty.slimJaw, 1e-6f)
+        assertEquals(0.15f, female.beauty.eyeEnlarge, 1e-6f)
+        assertEquals(0.10f, female.beauty.noseSlim, 1e-6f)
+        assertEquals(0.10f, female.beauty.cheekboneEnhance, 1e-6f)
+        assertEquals(0.15f, female.beauty.jawlineSlim, 1e-6f)
+        // 男低于女、长辈更低、儿童不修形
+        assertTrue(male.beauty.slimFace < female.beauty.slimFace)
+        assertTrue(elder.beauty.slimFace < male.beauty.slimFace)
+        assertEquals(0f, child.beauty.slimFace, 1e-6f)
+        assertEquals(0f, child.beauty.eyeEnlarge, 1e-6f)
+        assertEquals(0f, child.beauty.jawlineSlim, 1e-6f)
+    }
+
+    @Test
+    fun oneClickShapingScalesWithStrengthAndKeepsBaseline() {
+        val base = RetouchState(beauty = BeautyParams(slimFace = 0.4f))
+        val half = PersonProfile.oneClickRetouch(base, 0.5f, PersonAttribute.Female)
+        // 强度缩放：半强度瘦脸建议 0.10，但基线 0.4 只升不降保持
+        assertEquals(0.4f, half.beauty.slimFace, 1e-6f)
+        assertEquals(0.075f, half.beauty.slimJaw, 1e-6f)
+        // 强度 0 = 基线原样（关闭恢复基线同口径）
+        val zero = PersonProfile.oneClickRetouch(base, 0f, PersonAttribute.Female)
+        assertEquals(base.beauty.slimFace, zero.beauty.slimFace, 1e-6f)
+        assertEquals(0f, zero.beauty.slimJaw, 1e-6f)
     }
 }
