@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +62,7 @@ import com.hifn.pixelcake.core.edit.preset.PresetCategory
 import com.hifn.pixelcake.core.edit.retouch.ColorTransfer
 import com.hifn.pixelcake.ui.components.CurveEditor
 import com.hifn.pixelcake.ui.components.GlassChipRow
+import com.hifn.pixelcake.ui.components.ParamSwitchRow
 import com.hifn.pixelcake.ui.components.ParamSlider
 import com.hifn.pixelcake.ui.components.PresetThumbRow
 import com.hifn.pixelcake.ui.components.StrengthDial
@@ -403,6 +406,11 @@ fun ParamPanel(
     onEraseRadiusChange: (Float) -> Unit = {},
     onClearMask: () -> Unit,
     onClearInpaint: () -> Unit,
+    onToolUndo: () -> Unit = {},
+    onToolRedo: () -> Unit = {},
+    toolCanUndo: Boolean = false,
+    toolCanRedo: Boolean = false,
+    oneClickTierLabel: String = "",
     onAutoMaskChange: (Boolean) -> Unit,
     onPreset: (Preset) -> Unit,
     onLayerChange: (ObjectLayer) -> Unit,
@@ -492,6 +500,7 @@ fun ParamPanel(
                     onRetouchChange, onRetouchCommit, onAutoMaskChange, onDraggingChange,
                     wbAmbience = wbAmbience,
                     onWbAmbienceChange = onWbAmbienceChange,
+                    oneClickTierLabel = oneClickTierLabel,
                     baselineLabel = baselineLabel,
                     onSetBaseline = onSetBaseline,
                     onSyncBaseline = onSyncBaseline,
@@ -528,7 +537,11 @@ fun ParamPanel(
                     retouchTool, brushRadius, inpaintRadius, eraseRadius, inpaintCount,
                     onToolChange, onBrushRadiusChange, onInpaintRadiusChange, onEraseRadiusChange,
                     onClearMask, onClearInpaint, onOpenCrop, onRotate, onDraggingChange,
-                    blemishExclusionCount, onClearBlemishExclusions
+                    blemishExclusionCount, onClearBlemishExclusions,
+                    onToolUndo = onToolUndo,
+                    onToolRedo = onToolRedo,
+                    toolCanUndo = toolCanUndo,
+                    toolCanRedo = toolCanRedo
                 )
             }
         }
@@ -699,6 +712,7 @@ private fun AiRetouchParams(
     onRetouchCommit: () -> Unit,
     onAutoMaskChange: (Boolean) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
+    oneClickTierLabel: String = "",
     wbAmbience: Boolean = false,
     onWbAmbienceChange: (Boolean) -> Unit = {},
     baselineLabel: String = "",
@@ -720,41 +734,47 @@ private fun AiRetouchParams(
             GroupBaseline.holder.describe()
         }
 
-    GroupLabel("一键精修")
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "一键精修",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (!oneClickAvailable) {
-                    "直方图就绪后可用"
-                } else if (selection.oneClickEnabled) {
-                    "已按强度应用曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（瘦脸/收下颌/大眼/五官，按人物分档；无脸/无关键点时修形不生效），关闭恢复打开前的值"
-                } else {
-                    "曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（按人物分档，儿童不修形）；打开后按下方强度应用"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
+    // R1 双通道横拖：把人像核心滑杆也登记进当前二级页的登记簿（切二级页即换簿）。
+    val rrtNow by rememberUpdatedState(retouch)
+    val rrtWrite by rememberUpdatedState(onRetouchChange)
+    val adjustHere = LocalParamAdjust.current
+    SideEffect {
+        if (adjustHere == null) return@SideEffect
+        val items = listOf(
+            Triple("磨皮强度", rrtNow.neutralGray.strength) { r: RetouchState, v: Float ->
+                r.copy(neutralGray = r.neutralGray.copy(strength = v))
+            },
+            Triple("美白提亮", rrtNow.skinBrighten) { r: RetouchState, v: Float -> r.copy(skinBrighten = v) },
+            Triple("自动祛痘", rrtNow.autoBlemish) { r: RetouchState, v: Float -> r.copy(autoBlemish = v) }
+        )
+        items.forEach { (label, value, write) ->
+            adjustHere.register(
+                ParamAdjustSpec(
+                    label = label, range = 0f..1f, step = 0.05f, format = PERCENT_U,
+                    value = value, applyRetouch = write
+                )
             )
         }
-        Switch(
-            checked = selection.oneClickEnabled,
-            enabled = oneClickAvailable,
-            onCheckedChange = {
-                onSelectionChange(selection.copy(oneClickEnabled = it))
-                onOneClickChange(it, selection.oneClickStrength, true)
-            },
-            colors = amberSwitchColors()
-        )
     }
+
+    GroupLabel("一键精修")
+    ParamSwitchRow(
+        title = "一键精修",
+        subtitle = if (!oneClickAvailable) {
+            "直方图就绪后可用"
+        } else if (selection.oneClickEnabled) {
+            "已按强度应用曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（当前档位：${oneClickTierLabel.ifBlank { "自动判定" }}；无脸/无关键点时修形不生效），关闭恢复打开前的值"
+        } else {
+            "曝光/对比/色温+磨皮/美白/祛痘/眼部/牙齿+保守修形（当前档位：${oneClickTierLabel.ifBlank { "Auto 自动判定" }}，儿童不修形）；打开后按下方强度应用"
+        },
+        checked = selection.oneClickEnabled,
+        enabled = oneClickAvailable,
+        onCheckedChange = {
+            onSelectionChange(selection.copy(oneClickEnabled = it))
+            onOneClickChange(it, selection.oneClickStrength, true)
+        },
+        colors = amberSwitchColors()
+    )
     ParamSlider(
         label = "一键强度", value = selection.oneClickStrength,
         valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
@@ -778,34 +798,17 @@ private fun AiRetouchParams(
         AiTab.Skin -> {
             GroupLabel("美颜")
             // 自动蒙版开关决定「下面这些滑块作用在哪」，是前置语义而不是某个参数
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "自动蒙版（AI 皮肤识别）",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (autoMaskEnabled) {
-                            "磨皮/美型只作用于识别到的皮肤区，画笔涂抹可补正"
-                        } else {
-                            "已关闭：作用于整幅或画笔涂抹区"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Spacing.xs)
-                    )
-                }
-                Switch(
-                    checked = autoMaskEnabled,
-                    onCheckedChange = onAutoMaskChange,
-                    colors = amberSwitchColors()
-                )
-        }
+            ParamSwitchRow(
+                title = "自动蒙版（AI 皮肤识别）",
+                subtitle = if (autoMaskEnabled) {
+                    "磨皮/美型只作用于识别到的皮肤区，画笔涂抹可补正"
+                } else {
+                    "已关闭：仅作用于画笔涂抹区（未涂抹时不执行磨皮/美白/祛痘）"
+                },
+                checked = autoMaskEnabled,
+                onCheckedChange = onAutoMaskChange,
+                colors = amberSwitchColors()
+            )
         ParamSlider(
             label = "磨皮强度", value = retouch.neutralGray.strength,
             valueRange = 0f..1f, step = 0.05f, format = PERCENT_U,
@@ -852,11 +855,29 @@ private fun AiRetouchParams(
             onValueChangeFinished = onRetouchCommit,
             onDraggingChange = onDraggingChange
         )
-        Hint("美白只作用于皮肤区并保护高光；自动祛痘检测暗红瑕疵并填充，误修的痣/雀斑可在「工具」页用「祛痘擦回」点选排除。")
+        Hint("美白只作用于皮肤区并保护高光；自动祛痘检测暗红瑕疵并填充，误修的痣/雀斑可在「工具」页用「祛痘擦回」涂抹排除。")
 
         }
 
         AiTab.Face -> {
+            val faceRNow by rememberUpdatedState(retouch)
+            val faceW by rememberUpdatedState(onRetouchChange)
+            SideEffect {
+                adjustHere?.let { reg ->
+                    reg.register(
+                        ParamAdjustSpec(
+                            label = "瘦脸", range = 0f..1f, step = 0.05f, format = PERCENT_U,
+                            value = faceRNow.beauty.slimFace
+                        ) { r, v -> r.copy(beauty = r.beauty.copy(slimFace = v)) }
+                    )
+                    reg.register(
+                        ParamAdjustSpec(
+                            label = "大眼", range = 0f..1f, step = 0.05f, format = PERCENT_U,
+                            value = faceRNow.beauty.eyeEnlarge
+                        ) { r, v -> r.copy(beauty = r.beauty.copy(eyeEnlarge = v)) }
+                    )
+                }
+            }
                 GroupLabel("眼部与牙齿")
                 ParamSlider(
                     label = "黑眼圈/眼袋", value = retouch.beauty.underEyeBrighten,
@@ -1116,7 +1137,11 @@ private fun ToolsParams(
     onRotate: () -> Unit,
     onDraggingChange: (Boolean) -> Unit,
     blemishExclusionCount: Int = 0,
-    onClearBlemishExclusions: () -> Unit = {}
+    onClearBlemishExclusions: () -> Unit = {},
+    onToolUndo: () -> Unit = {},
+    onToolRedo: () -> Unit = {},
+    toolCanUndo: Boolean = false,
+    toolCanRedo: Boolean = false
 ) {
     GroupLabel("几何")
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -1129,6 +1154,22 @@ private fun ToolsParams(
     }
 
     GroupLabel("画布工具")
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s)
+    ) {
+        TextButton(
+            onClick = onToolUndo,
+            enabled = toolCanUndo,
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+        ) { Text("撤销上一笔") }
+        TextButton(
+            onClick = onToolRedo,
+            enabled = toolCanRedo,
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+        ) { Text("重做一笔") }
+    }
+    Hint("笔迹与清除支持工具内撤销（不占用顶部主撤销栈）；祛痘擦回本身随主撤销栈回退，也可用这里的独立撤销。")
     GlassChipRow(
         items = listOf(TOOL_NONE, TOOL_SKIN, TOOL_BLEMISH, TOOL_BLEMISH_ERASE),
         selected = tool,
@@ -1188,7 +1229,7 @@ private fun ToolsParams(
                 onValueChangeFinished = {},
                 onDraggingChange = onDraggingChange
             )
-            Hint("在照片上点选被自动祛痘误修的位置（痣/雀斑等），该处不再检测填充。已排除 $blemishExclusionCount 处。")
+            Hint("在照片上点一下或按住拖动涂抹，把被自动祛痘误修的位置（痣/雀斑等）排除，该处不再填充。已排除 $blemishExclusionCount 处。")
             if (blemishExclusionCount > 0) {
                 ClearButton("清除全部排除区", onClearBlemishExclusions)
             }

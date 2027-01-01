@@ -142,9 +142,10 @@ object RetouchLayer {
         mask: RetouchMask?,
         faceAnchor: FaceAnchor? = null,
         landmarks: List<FaceLandmarks> = emptyList(),
-        personMask: RetouchMask? = null
+        personMask: RetouchMask? = null,
+        notesOut: MutableList<String>? = null
     ) {
-        apply(BitmapStore(bitmap), state, mask, faceAnchor, landmarks, personMask)
+        apply(BitmapStore(bitmap), state, mask, faceAnchor, landmarks, personMask, notesOut)
     }
 
     /**
@@ -160,7 +161,8 @@ object RetouchLayer {
         mask: RetouchMask?,
         faceAnchor: FaceAnchor? = null,
         landmarks: List<FaceLandmarks> = emptyList(),
-        personMask: RetouchMask? = null
+        personMask: RetouchMask? = null,
+        notesOut: MutableList<String>? = null
     ) {
         val w = store.w
         val h = store.h
@@ -202,7 +204,10 @@ object RetouchLayer {
         if (makeupOn) lightMakeupPhase(store, w, h, state.beauty, landmarks)
         if (beautyOn) beautyPhase(store, w, h, state.beauty, m!!, faceAnchor, landmarks)
         if (shapingOn) landmarkShapingPhase(store, w, h, state.beauty, landmarks)
-        if (bodyOn) bodyShapingPhase(store, w, h, state.beauty, personMask!!)
+        if (bodyOn) {
+            val note = bodyShapingPhase(store, w, h, state.beauty, personMask!!)
+            if (note.isNotEmpty()) notesOut?.add(note)
+        }
         if (inpaintOn) inpaintPhase(store, w, h, state.inpaint)
         if (ctOn) {
             // 批次 G 追色肤色保护：有真实皮肤蒙版时皮肤区降权；FullMask 不是
@@ -516,9 +521,9 @@ object RetouchLayer {
     private fun bodyShapingPhase(
         store: PixelStore, w: Int, h: Int, params: BeautyParams,
         personMask: RetouchMask
-    ) {
+    ): String {
         val mask = personMask.resampleTo(w, h)
-        val contour = BodyShaping.analyze(mask, w, h) ?: return
+        val contour = BodyShaping.analyze(mask, w, h) ?: return "人物轮廓不可用：身体修形跳过"
         // 条带覆盖 bbox + 拉腿延伸区；源行都在条带内（拉腿源 y 向髋线压缩）
         val extend = if (params.legStretch > 0f) {
             (contour.height * (1f - BodyShaping.HIP_V) *
@@ -531,8 +536,9 @@ object RetouchLayer {
         val rows = hi - lo + 1
         val buf = IntArray(rows * w)
         store.getPixels(buf, 0, w, 0, lo, w, rows)
-        BodyShaping.apply(buf, w, rows, params, mask, contour, rowOffset = lo)
+        val note = BodyShaping.apply(buf, w, rows, params, mask, contour, rowOffset = lo)
         store.setPixels(buf, 0, w, 0, lo, w, rows)
+        return note
     }
 
     // ---------------- 3. 祛瑕：逐描迹小块 ----------------

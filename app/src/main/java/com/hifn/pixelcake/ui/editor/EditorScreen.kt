@@ -117,7 +117,10 @@ import com.hifn.pixelcake.core.edit.Histogram
 import com.hifn.pixelcake.core.edit.lerped
 import com.hifn.pixelcake.core.edit.NormalizedStroke
 import com.hifn.pixelcake.core.edit.ObjectLayer
+import com.hifn.pixelcake.core.edit.PersonAttribute
 import com.hifn.pixelcake.core.edit.PersonProfile
+import com.hifn.pixelcake.core.ml.MlFaceProvider
+import kotlinx.coroutines.launch
 import com.hifn.pixelcake.core.edit.ObjectScope
 import com.hifn.pixelcake.core.edit.RetouchState
 import com.hifn.pixelcake.core.edit.hasScope
@@ -363,6 +366,12 @@ fun EditorScreen(
     onBrushRadiusChange: (Float) -> Unit,
     onInpaintStroke: (Float, Float) -> Unit,
     onInpaintRadiusChange: (Float) -> Unit,
+    onToolGestureStart: () -> Unit = {},
+    onToolGestureEnd: () -> Unit = {},
+    onToolUndo: () -> Unit = {},
+    onToolRedo: () -> Unit = {},
+    toolCanUndo: Boolean = false,
+    toolCanRedo: Boolean = false,
     // 批次 I：「祛痘擦回」半径的回调（此前与 onInpaintRadiusChange 共用一个状态）。
     // ⚠️ 这一行是 CI run 52557700467 唯一一条编译错的根因：MainActivity 传了它、
     // 本函数却没声明 ⇒ `Unresolved reference 'it'`。本地静态闸门查不出这种
@@ -551,7 +560,7 @@ fun EditorScreen(
         // 21 条全是 RetouchState 的 ParamSlider，而 ParamAdjust 只登记 EditParams
         // （见 `ParamAdjust.kt` 的「边界（v1）」）。所以登记簿恒为空，不需要按二级分簿；
         // 真的登记了 tonal 滑杆的那天，把这里改成 `selection.aiTab.name`（与「切组即换簿」同口径）。
-        EditorCategory.AiRetouch -> "ai"
+        EditorCategory.AiRetouch -> "ai-" + selection.aiTab.name
         EditorCategory.Filter -> selection.presetTab.name
         // 高级折叠展开/切组即换登记簿，旧组规格不泄漏（与切二级分组同一口径）
         EditorCategory.Tone ->
@@ -708,6 +717,10 @@ fun EditorScreen(
     var oneClickSuggestion by remember(original) { mutableStateOf<EditParams?>(null) }
     // 批次 E/F：一键同时给人像建议（磨皮/美白/祛痘/眼部/牙齿/保守修形 × 属性倍率），基线同理捕获/恢复
     var oneClickRetouchBaseline by remember(original) { mutableStateOf<RetouchState?>(null) }
+    // R1：一键分档实际判定的属性（Auto 调 PersonProfile.resolve + 真实人脸占比/皮肤统计；判不出不强行猜）。
+    val oneClickCtx = LocalContext.current
+    var resolvedAutoAttr by remember(original) { mutableStateOf<PersonAttribute?>(null) }
+    var oneClickTierLabel by remember(original) { mutableStateOf("") }
     LaunchedEffect(original) {
         if (selection.oneClickEnabled) {
             selection = selection.copy(oneClickEnabled = false)
@@ -743,9 +756,19 @@ fun EditorScreen(
                 )
                 // 人像建议从基线算（不叠加）：强度拖动不累积；属性取当前选择
                 oneClickRetouchBaseline?.let { rBase ->
-                    val suggested = PersonProfile.oneClickRetouch(
-                        rBase, k, retouch.personAttribute
-                    )
+                    val manual = retouch.personAttribute
+                    val effAttr: PersonAttribute = when {
+                        manual != PersonAttribute.Auto -> manual
+                        resolvedAutoAttr != null -> resolvedAutoAttr!!
+                        else -> PersonAttribute.Auto
+                    }
+                    oneClickTierLabel = when {
+                        manual != PersonAttribute.Auto -> manual.label
+                        resolvedAutoAttr != null && effAttr != PersonAttribute.Auto -> effAttr.label + "（自动识别）"
+                        resolvedAutoAttr != null -> "中性成人档（未识别出儿童/长辈强信号）"
+                        else -> "判定中（暂按中性档，识别完成后刷新）"
+                    }
+                    val suggested = PersonProfile.oneClickRetouch(rBase, k, effAttr)
                     onRetouchChange(
                         retouch.copy(
                             neutralGray = retouch.neutralGray.copy(
@@ -813,6 +836,31 @@ fun EditorScreen(
             oneClickBaseline = null
             oneClickSuggestion = null
             oneClickRetouchBaseline = null
+        }
+    }
+
+    // R1：一键开启且人物属性为 Auto 时，在后台跑真实人脸检测 + 肤色统计的启发式分档。
+    // 首次异步判定回来后若开关仍开着，自动重跑一次一键使「儿童不修形」真正生效。
+    LaunchedEffect(selection.oneClickEnabled, original, sceneInfo) {
+        if (!selection.oneClickEnabled || retouch.personAttribute != PersonAttribute.Auto) return@LaunchedEffect
+        val ss = sceneInfo?.skinStats ?: return@LaunchedEffect
+        val faces = withContext(Dispatchers.Default) {
+            MlFaceProvider.facesFor(oneClickCtx, original, "oneclick-face#" + original.width + "x" + original.height)
+        }
+        val areaRatio = faces?.maxOfOrNull { it.area }?.let { it / (original.width.toFloat() * original.height) } ?: 0f
+        val cov = sceneInfo?.stats?.skinCoverage?.takeIf { it >= 0f } ?: ss.coverage
+        val resolved = PersonProfile.resolve(
+            PersonAttribute.Auto,
+            PersonProfile.Signals(
+                faceAreaRatio = areaRatio,
+                skinMeanR = ss.meanR, skinMeanG = ss.meanG, skinMeanB = ss.meanB,
+                skinCoverage = cov, faceCount = faces?.size ?: 0
+            )
+        )
+        val prev = resolvedAutoAttr
+        resolvedAutoAttr = resolved
+        if (prev == null && selection.oneClickEnabled) {
+            onOneClickChange(true, selection.oneClickStrength, false)
         }
     }
 
@@ -917,8 +965,8 @@ fun EditorScreen(
     // 自动蒙版 / 液化 / 拾取三条提示原先由 `PreviewNotes` 压在照片上（拾取提示另有一枚
     // 钉在照片顶部），现在全部改挂读数带右侧；数秒后自动淡出（key = 三条 note，内容变化重新计时）。
     var notesShown by remember { mutableStateOf(false) }
-    LaunchedEffect(autoMaskNote, liquifyNote, pickNote) {
-        if (autoMaskNote.isEmpty() && liquifyNote.isEmpty() && pickNote.isEmpty()) {
+    LaunchedEffect(autoMaskNote, liquifyNote, pickNote, retouchTool) {
+        if (autoMaskNote.isEmpty() && liquifyNote.isEmpty() && pickNote.isEmpty() && retouchTool == "none") {
             notesShown = false
             return@LaunchedEffect
         }
@@ -928,8 +976,19 @@ fun EditorScreen(
     }
     // 读数带右侧只放**一个**胶囊：40dp 横带放不下两枚，多了会把带子撑高 ⇒ 照片保留区
     // 顶边下移 ⇒ 照片跳。优先级：status（常驻状态）> 拾取回执 > 自动蒙版 > 液化。
+    // R1：autoMaskNote 在开启自动蒙版时常驻「自动蒙版已启用（GPU）」，原先优先于 liquifyNote
+    // 会把「拉腿背景复杂未生效」等降级原因永久盖住。 liquifyNote 非空（非中性「关键点…」提示外）
+    // 时优先展示具体降级原因，工具模式提示次之。
+    val toolModeText = when (retouchTool) {
+        "skin" -> "皮肤画笔涂抹中（可在工具页撤销上一笔）"
+        "blemish" -> "祛瑕工具开启：点一下或拖动涂抹修复（可撤销上一笔）"
+        "blemishErase" -> "祛痘擦回开启：涂抹排除误修的痣/雀斑（可撤销上一笔）"
+        else -> ""
+    }
     val bandNoteText: String = when {
         pickNote.isNotEmpty() -> pickNote
+        toolModeText.isNotEmpty() -> toolModeText
+        liquifyNote.contains("未生效") || liquifyNote.contains("跳过") -> liquifyNote
         autoMaskNote.isNotEmpty() -> autoMaskNote
         else -> liquifyNote
     }
@@ -1064,7 +1123,11 @@ fun EditorScreen(
                     // T4 无障碍：画布手势是自绘交互，读屏用户需要知道这块能做什么。
                     .semantics {
                         contentDescription =
-                            "照片画布：双指缩放与平移，双击放大；横拖调节当前选中的参数"
+                            "照片画布：双指缩放与平移，双击放大" + (
+                            if (activeRegistry.activeSpec() != null && retouchTool == "none") {
+                                "；横拖调节「" + (activeRegistry.activeLabel ?: "当前参数") + "」"
+                            } else ""
+                        )
                     }
                     .previewGestures(
                         retouchTool = retouchTool,
@@ -1093,6 +1156,8 @@ fun EditorScreen(
                         },
                         onBrushStroke = onBrushStroke,
                         onInpaintStroke = onInpaintStroke,
+                        onToolGestureStart = onToolGestureStart,
+                        onToolGestureEnd = onToolGestureEnd,
                         onBlemishEraseStroke = { nx, ny ->
                             if (retouch.blemishExclusions.size < 256) {
                                 onRetouchChange(
@@ -1116,12 +1181,24 @@ fun EditorScreen(
                                     nv = nv.coerceIn(spec.range.start, spec.range.endInclusive)
                                     if (spec.step > 0f) nv = (nv / spec.step).roundToInt() * spec.step
                                     nv = nv.coerceIn(spec.range.start, spec.range.endInclusive)
-                                    writeNow.value(spec.apply(shownNow.value, nv))
+                                    val retFn = spec.applyRetouch
+                                    if (retFn != null) {
+                                        onRetouchChange(retFn(retouch, nv))
+                                    } else {
+                                        writeNow.value(spec.apply(shownNow.value, nv))
+                                    }
                                     regNow.value.updateValue(spec.label, nv)
                                     hudSetter(Pair(spec.label, spec.format(nv)))
                                 }
                             }
                         } else null,
+                        onParamNoTarget = {
+                            hudSetter(
+                                if (retouchTool != "none") Pair("画布工具", "当前为工具涂抹模式，退出后可横拖调参")
+                                else Pair("横拖调参", "当前页无可横拖参数（请用面板滑杆）")
+                            )
+                            hudActive = true
+                        },
                         onParamDragStart = { dragging = true },
                         onParamDragEnd = {
                             dragging = false
@@ -1566,6 +1643,11 @@ fun EditorScreen(
                                     onEraseRadiusChange = onEraseRadiusChange,
                                     onClearMask = onClearMask,
                                     onClearInpaint = onClearInpaint,
+                                    onToolUndo = onToolUndo,
+                                    onToolRedo = onToolRedo,
+                                    toolCanUndo = toolCanUndo,
+                                    toolCanRedo = toolCanRedo,
+                                    oneClickTierLabel = oneClickTierLabel,
                                     onAutoMaskChange = onAutoMaskChange,
                                     onPreset = onPresetAdaptive,
                                     sceneLabel = sceneInfo?.result?.scene?.label ?: "",
@@ -1698,6 +1780,8 @@ fun EditorScreen(
                                 onSelect = {
                                     // 切类目 = 离开裁剪模式（工具语义互斥，恢复 Deck）
                                     if (cropModeNow.value) closeCrop()
+                                    // R1：切分类同时退出临时画布工具，避免工具跨分类「隐形卡住」横拖手势
+                                    if (retouchTool != "none") onToolChange("none")
                                     category = it
                                 },
                                 modifier = Modifier.heightIn(min = RAIL_HEIGHT)
@@ -1724,11 +1808,10 @@ fun EditorScreen(
                         }
                     }
                 } else {
+                // R1 修复：删除 fillMaxSize 列上的 onSizeChanged 写入（它会把 Spacer 空白算进
+                // 底部保留区，与下方把手的「屏底 − 把手顶沿」双源打架）。只保留把手测量单一数据源。
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // v0.7.4（用户审计 P1-1）：实测底部 chrome（把手+Deck+Rail 容器）
-                        .onSizeChanged { photoBottomPx = it.height }
+                    modifier = Modifier.fillMaxSize()
                 ) {
                 Spacer(Modifier.weight(1f))
                 // ———— Deck 拖拽调高手柄（用户可自由调整 Deck 高度）————
@@ -1906,6 +1989,7 @@ fun EditorScreen(
                         selected = category,
                         onSelect = {
                             if (cropModeNow.value) closeCrop()
+                            if (retouchTool != "none") onToolChange("none")
                             category = it
                         },
                         modifier = Modifier.heightIn(min = RAIL_HEIGHT)
@@ -2658,11 +2742,14 @@ private fun Modifier.previewGestures(
     pickMode: Boolean = false,
     onPick: ((Offset) -> Unit)? = null,
     onParamAdjust: ((Float) -> Unit)? = null,
+    onParamNoTarget: () -> Unit = {},
     onParamDragStart: () -> Unit = {},
     onParamDragEnd: () -> Unit = {},
     onBrushStroke: (Float, Float) -> Unit,
     onInpaintStroke: (Float, Float) -> Unit,
     onBlemishEraseStroke: (Float, Float) -> Unit = { _, _ -> },
+    onToolGestureStart: () -> Unit = {},
+    onToolGestureEnd: () -> Unit = {},
     onPressChanged: (Boolean) -> Unit
 ): Modifier = pointerInput(retouchTool, boxPx, contentSize, pickMode, onParamAdjust != null, onPick != null) {
     val slopPx = 8.dp.toPx()
@@ -2670,6 +2757,9 @@ private fun Modifier.previewGestures(
     awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false)
         first.consume()
+        var toolActive = retouchTool != "none"
+        if (toolActive) onToolGestureStart()
+        var noTargetNotified = false
         var mode = 0
         var dragged = false
         var paramDragging = false
@@ -2725,6 +2815,16 @@ private fun Modifier.previewGestures(
                             )?.let { onBrushStroke(it.first, it.second) }
                             dragged = true
                             c.consume()
+                        } else if (retouchTool == "blemish" || retouchTool == "blemishErase") {
+                            // R1：祛瑕与祛痘擦回支持按住连续涂抹（节流在回调里按距离判重）
+                            pointToContentNorm(
+                                c.position, boxPx, contentSize, readZoom(), readPan(),
+                                clampToContent = true
+                            )?.let { (nx, ny) ->
+                                if (retouchTool == "blemish") onInpaintStroke(nx, ny) else onBlemishEraseStroke(nx, ny)
+                            }
+                            dragged = true
+                            c.consume()
                         } else if (readZoom() > 1f) {
                             onTransform(1f, delta)
                             dragged = true
@@ -2750,7 +2850,15 @@ private fun Modifier.previewGestures(
                                 comparing = false
                                 onPressChanged(false)
                             }
-                            if ((c.position - first.position).getDistance() > slopPx) dragged = true
+                            if ((c.position - first.position).getDistance() > slopPx) {
+                                if (!noTargetNotified && retouchTool == "none" && !pickMode &&
+                                    onParamAdjust == null && abs(delta.x) > abs(delta.y) * 2
+                                ) {
+                                    noTargetNotified = true
+                                    onParamNoTarget()
+                                }
+                                dragged = true
+                            }
                         }
                     }
                     mode = if (mode == 2) 2 else 1
@@ -2763,8 +2871,16 @@ private fun Modifier.previewGestures(
             }
             if (paramDragging) onParamDragEnd()
         }
+        // 结束本次工具笔迹，把「落笔前快照」记入工具内独立撤销栈
+        if (toolActive) {
+            onToolGestureEnd()
+            toolActive = false
+        }
         // —— 抬指判定：没拖过、没进过多指 ⇒ 是一次 tap ——
         if (!dragged && !paramDragging) {
+            // 单击落点同样要成一笔可撤销记录
+            val tapTool = retouchTool == "blemish" || retouchTool == "blemishErase"
+            if (tapTool) onToolGestureStart()
             if (retouchTool == "blemish") {
                 pointToContentNorm(first.position, boxPx, contentSize, readZoom(), readPan())
                     ?.let { onInpaintStroke(it.first, it.second) }
@@ -2785,6 +2901,7 @@ private fun Modifier.previewGestures(
                     }
                 }
             }
+            if (tapTool) onToolGestureEnd()
         } else {
             lastTapUp = 0L
         }

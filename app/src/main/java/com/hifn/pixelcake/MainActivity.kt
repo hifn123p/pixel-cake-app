@@ -59,6 +59,8 @@ import com.hifn.pixelcake.core.edit.SessionRecord
 import com.hifn.pixelcake.core.edit.EditSnapshot
 import com.hifn.pixelcake.core.edit.FullMask
 import com.hifn.pixelcake.core.edit.InpaintStroke
+import com.hifn.pixelcake.core.edit.InpaintSpot
+import com.hifn.pixelcake.core.edit.ToolStrokeUndo
 import com.hifn.pixelcake.core.edit.NeutralGrayParams
 import com.hifn.pixelcake.core.edit.ObjectLayer
 import com.hifn.pixelcake.core.edit.ObjectScope
@@ -394,7 +396,16 @@ private fun AppRoot(settings: AppSettings) {
     // 批次 I：「祛痘擦回」的排除区半径此前与「祛瑕」共用 inpaintRadius ——
     // 两个不同工具共用一个状态，调一个会静默改掉另一个（UI_DESIGN §4.5.4）。
     var eraseRadius by remember { mutableStateOf(0.02f) }
-    var inpaintStrokes by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
+    // R1：每个祛瑕点自带归一化半径 rNorm（短边比例），半径滑杆只控制后续新点。
+    var inpaintSpots by remember { mutableStateOf(emptyList<InpaintSpot>()) }
+    // R1：工具内独立笔迹撤销（不改主 EditSnapshot 契约）——一次完整手势一笔。
+    val brushToolUndo = remember { ToolStrokeUndo<Pair<Float, Float>>() }
+    val inpaintToolUndo = remember { ToolStrokeUndo<InpaintSpot>() }
+    val eraseToolUndo = remember { ToolStrokeUndo<com.hifn.pixelcake.core.edit.NormalizedStroke>() }
+    var gestureBrushBefore by remember { mutableStateOf<List<Pair<Float, Float>>?>(null) }
+    var gestureInpaintBefore by remember { mutableStateOf<List<InpaintSpot>?>(null) }
+    var gestureEraseBefore by remember { mutableStateOf<List<com.hifn.pixelcake.core.edit.NormalizedStroke>?>(null) }
+    var toolUndoRev by remember { mutableIntStateOf(0) }
     // 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——
     // 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，
     // 用布尔位而不是每次到顶都写状态行：描迹回调是 60~120Hz 的，逐帧写状态会把状态行刷爆。
@@ -474,7 +485,7 @@ private fun AppRoot(settings: AppSettings) {
                 // ⚠️ `layers`（批次 5）同理必须在列表里：它是**编辑的一部分**，
                 // 漏掉的后果不是「不重渲」，而是「拖对象层的滑块画面完全不动」——
                 // 滑块自己会动、数值也在变，只有照片不变。那比崩溃更难排查。
-                params, retouch, layers, brushStrokes, inpaintStrokes, settings.autoMask,
+                params, retouch, layers, brushStrokes, inpaintSpots, settings.autoMask,
                 brushRadius, inpaintRadius, eraseRadius, rotationQuarterTurns
             )
         }
@@ -494,8 +505,7 @@ private fun AppRoot(settings: AppSettings) {
                 val layerList = layers
                 val strokes = brushStrokes
                 val radius = brushRadius
-                val inpStrokes = inpaintStrokes
-                val inpRadius = inpaintRadius
+                val inpSpots = inpaintSpots
                 val autoOn = settings.autoMask
                 // 取一次代次留到出锁后比对。位置刻意放在「已读完源图状态、尚未进入临界区」：
                 // 只要期间有人推进了代次（退出编辑器 / 换图），这一批就该被整批丢弃。
@@ -511,6 +521,7 @@ private fun AppRoot(settings: AppSettings) {
                 val mlKey = mlCacheKey(srcUri, src.bitmap.width, src.bitmap.height, epochAtStart)
                 var autoMaskNoteOut = ""
                 var liquifyNoteOut = ""
+                val retouchNotes = ArrayList<String>()
                 val batch = try {
                     renderMutex.withLock {
                         // ⚠️ 写入目标**绝不能**是正在被显示的那一块（`rendered`）。
@@ -555,7 +566,7 @@ private fun AppRoot(settings: AppSettings) {
                                 else -> "自动蒙版不可用，已回退画笔/整幅"
                             }
                             val mask = buildSkinMask(w, h, strokes, radius, mlMask)
-                            val renderRetouch = buildRenderRetouch(rt, w, h, inpStrokes, inpRadius)
+                            val renderRetouch = buildRenderRetouch(rt, w, h, inpSpots)
                             // 对象作用域图层（批次 5）：**只在真有层时才去取蒙版** ——
                             // 没有层的用户（绝大多数）在这里零额外开销，一个作用域网格都不会被构建。
                             // `objectMasksFor` 与上面的 `skinMaskFor` 共用同一份概率缓存 ⇒ 只推理一次。
@@ -622,7 +633,8 @@ private fun AppRoot(settings: AppSettings) {
                                     bmp, linear, p, renderRetouch, mask,
                                     faceAnchor = faceAnchor,
                                     landmarks = landmarks.orEmpty(),
-                                    personMask = personMask, layers = layerStack
+                                    personMask = personMask, layers = layerStack,
+                                    notesOut = retouchNotes
                                 ) { !renderJob.isActive }
                             } else {
                                 // ⚠️ 人像精修已经**收进** renderIntoSrgb：阶段顺序必须是
@@ -634,7 +646,8 @@ private fun AppRoot(settings: AppSettings) {
                                     bmp, src.bitmap, p, renderRetouch, mask,
                                     faceAnchor = faceAnchor,
                                     landmarks = landmarks.orEmpty(),
-                                    personMask = personMask, layers = layerStack
+                                    personMask = personMask, layers = layerStack,
+                                    notesOut = retouchNotes
                                 )
                             }
                         }
@@ -739,7 +752,9 @@ private fun AppRoot(settings: AppSettings) {
                 }
                 renderStamp++
                 autoMaskNote = autoMaskNoteOut
-                liquifyNote = liquifyNoteOut
+                // R1：把 RetouchLayer 透出的具体降级原因（如拉腿背景复杂未生效）附上。
+                val extraNotes = if (retouchNotes.isEmpty()) "" else "；" + retouchNotes.distinct().joinToString("；")
+                liquifyNote = liquifyNoteOut + extraNotes
                 // `ms` = 单帧渲染耗时（**完整帧**才算）。真机反馈「滑参数卡不卡」要看的就是它：
                 // 拖动时预览每秒能上几帧，直接由这个数决定（`conflate` 只留最新快照，不排队）。
                 DebugLog.d(
@@ -836,7 +851,8 @@ private fun AppRoot(settings: AppSettings) {
                 layers = emptyList()
                 brushStrokes = emptyList()
                 retouchTool = "none"
-                inpaintStrokes = emptyList()
+                inpaintSpots = emptyList()
+                brushToolUndo.clear(); inpaintToolUndo.clear(); eraseToolUndo.clear()
                 inpaintRadius = 0.01f
                 eraseRadius = 0.02f
                 // brushRadius 与 inpaintRadius 同口径复位（编辑器内再导图时同样适用）
@@ -968,7 +984,8 @@ private fun AppRoot(settings: AppSettings) {
                         layers = emptyList()
                         brushStrokes = emptyList()
                         retouchTool = "none"
-                        inpaintStrokes = emptyList()
+                        inpaintSpots = emptyList()
+                        brushToolUndo.clear(); inpaintToolUndo.clear(); eraseToolUndo.clear()
                         inpaintRadius = 0.01f
                         eraseRadius = 0.02f
                         // brushRadius 与 inpaintRadius 同口径复位：描迹已清、半径却沿用
@@ -1253,7 +1270,10 @@ private fun AppRoot(settings: AppSettings) {
             // 它们是**会话级工具态**，只进存档、**不进撤销栈**（见 `SessionRecord` 的 KDoc）。
             brushStrokes = record.brushStrokes
             brushRadius = record.brushRadius
-            inpaintStrokes = record.inpaintStrokes
+            inpaintSpots = record.inpaintSpots.ifEmpty {
+                record.inpaintStrokes.map { InpaintSpot(it.first, it.second, record.inpaintRadius) }
+            }
+            brushToolUndo.clear(); inpaintToolUndo.clear(); eraseToolUndo.clear()
             inpaintRadius = record.inpaintRadius
             eraseRadius = record.eraseRadius
             activePresetId = record.activePresetId
@@ -1312,7 +1332,7 @@ private fun AppRoot(settings: AppSettings) {
             // 存档里也就没有蒙版 —— 恢复后画面与存档前不一致（见 `SessionRecord` 的 KDoc）。
             listOf(
                 srcUri, rotationQuarterTurns, nav.current, params, retouch, layers, historyRev,
-                brushStrokes, brushRadius, inpaintStrokes, inpaintRadius, eraseRadius, activePresetId
+                brushStrokes, brushRadius, inpaintSpots, inpaintRadius, eraseRadius, activePresetId
             )
         }
             // v0.7.3（审计 P2-2）：debounce（静默 1.2s 才写）而非 sample（每 1.2s 必写一次）
@@ -1328,7 +1348,7 @@ private fun AppRoot(settings: AppSettings) {
                 // 会话级工具态同批在主线程捕获（Default 线程不读快照状态）
                 val bStrokes = brushStrokes
                 val bRadius = brushRadius
-                val iStrokes = inpaintStrokes
+                val iSpots = inpaintSpots
                 val iRadius = inpaintRadius
                 val eRadius = eraseRadius
                 val presetId = activePresetId
@@ -1350,7 +1370,7 @@ private fun AppRoot(settings: AppSettings) {
                             timeline = docs,
                             brushStrokes = bStrokes,
                             brushRadius = bRadius,
-                            inpaintStrokes = iStrokes,
+                            inpaintSpots = iSpots,
                             inpaintRadius = iRadius,
                             eraseRadius = eRadius,
                             activePresetId = presetId
@@ -1405,7 +1425,7 @@ private fun AppRoot(settings: AppSettings) {
                     brushRadius = brushRadius,
                     inpaintRadius = inpaintRadius,
                     eraseRadius = eraseRadius,
-                    inpaintCount = inpaintStrokes.size,
+                    inpaintCount = inpaintSpots.size,
                     autoMaskEnabled = settings.autoMask,
                     wbAmbience = settings.wbAmbience,
                     onWbAmbienceChange = { settings.wbAmbience = it },
@@ -1549,6 +1569,63 @@ private fun AppRoot(settings: AppSettings) {
                     onLayersChange = { layers = it; clearExportSuccess() },
                     onLayersCommit = { history.push(EditSnapshot(params, retouch, layers, rotationQuarterTurns, crop = cropRect)); historyRev++; clearExportSuccess() },
                     onToolChange = { retouchTool = it },
+                    onToolGestureStart = {
+                        gestureBrushBefore = brushStrokes
+                        gestureInpaintBefore = inpaintSpots
+                        gestureEraseBefore = retouch.blemishExclusions
+                    },
+                    onToolGestureEnd = {
+                        gestureBrushBefore?.let { before ->
+                            if (before != brushStrokes) { brushToolUndo.record(before); toolUndoRev++ }
+                        }
+                        gestureInpaintBefore?.let { before ->
+                            if (before != inpaintSpots) { inpaintToolUndo.record(before); toolUndoRev++ }
+                        }
+                        gestureEraseBefore?.let { before ->
+                            if (before != retouch.blemishExclusions) { eraseToolUndo.record(before); toolUndoRev++ }
+                        }
+                        gestureBrushBefore = null
+                        gestureInpaintBefore = null
+                        gestureEraseBefore = null
+                    },
+                    onToolUndo = {
+                        when (retouchTool) {
+                            "skin" -> brushToolUndo.undo(brushStrokes)?.let { brushStrokes = it; toolUndoRev++ }
+                            "blemish" -> inpaintToolUndo.undo(inpaintSpots)?.let { inpaintSpots = it; toolUndoRev++ }
+                            "blemishErase" -> eraseToolUndo.undo(retouch.blemishExclusions)?.let {
+                                retouch = retouch.copy(blemishExclusions = it); toolUndoRev++
+                            }
+                        }
+                        clearExportSuccess()
+                    },
+                    onToolRedo = {
+                        when (retouchTool) {
+                            "skin" -> brushToolUndo.redo(brushStrokes)?.let { brushStrokes = it; toolUndoRev++ }
+                            "blemish" -> inpaintToolUndo.redo(inpaintSpots)?.let { inpaintSpots = it; toolUndoRev++ }
+                            "blemishErase" -> eraseToolUndo.redo(retouch.blemishExclusions)?.let {
+                                retouch = retouch.copy(blemishExclusions = it); toolUndoRev++
+                            }
+                        }
+                        clearExportSuccess()
+                    },
+                    toolCanUndo = run {
+                        val rev = toolUndoRev
+                        when (retouchTool) {
+                            "skin" -> brushToolUndo.canUndo
+                            "blemish" -> inpaintToolUndo.canUndo
+                            "blemishErase" -> eraseToolUndo.canUndo
+                            else -> false
+                        }
+                    },
+                    toolCanRedo = run {
+                        val rev = toolUndoRev
+                        when (retouchTool) {
+                            "skin" -> brushToolUndo.canRedo
+                            "blemish" -> inpaintToolUndo.canRedo
+                            "blemishErase" -> eraseToolUndo.canRedo
+                            else -> false
+                        }
+                    },
                     onBrushStroke = { nx, ny ->
                         // 节流：与上一描迹太近则忽略；并设条数上限，防蒙版重建爆炸。
                         val last = brushStrokes.lastOrNull()
@@ -1571,9 +1648,12 @@ private fun AppRoot(settings: AppSettings) {
                     },
                     onBrushRadiusChange = { brushRadius = it; clearExportSuccess() },
                     onInpaintStroke = { nx, ny ->
-                        if (inpaintStrokes.size < MAX_BRUSH_STROKES) {
-                            inpaintStrokes = inpaintStrokes + (nx to ny)
-                            clearExportSuccess()
+                        if (inpaintSpots.size < MAX_BRUSH_STROKES) {
+                            val last = inpaintSpots.lastOrNull()
+                            if (last == null || (nx - last.nx) * (nx - last.nx) + (ny - last.ny) * (ny - last.ny) >= MIN_STROKE_DIST2) {
+                                inpaintSpots = inpaintSpots + InpaintSpot(nx, ny, inpaintRadius)
+                                clearExportSuccess()
+                            }
                         } else if (!inpaintCapNotified) {
                             inpaintCapNotified = true
                             status = EditorStatus(
@@ -1584,8 +1664,14 @@ private fun AppRoot(settings: AppSettings) {
                     },
                     onInpaintRadiusChange = { inpaintRadius = it; clearExportSuccess() },
                     onEraseRadiusChange = { eraseRadius = it; clearExportSuccess() },
-                    onClearMask = { brushStrokes = emptyList(); brushCapNotified = false; clearExportSuccess() },
-                    onClearInpaint = { inpaintStrokes = emptyList(); inpaintCapNotified = false; clearExportSuccess() },
+                    onClearMask = {
+                        if (brushStrokes.isNotEmpty()) brushToolUndo.record(brushStrokes)
+                        brushStrokes = emptyList(); brushCapNotified = false; toolUndoRev++; clearExportSuccess()
+                    },
+                    onClearInpaint = {
+                        if (inpaintSpots.isNotEmpty()) inpaintToolUndo.record(inpaintSpots)
+                        inpaintSpots = emptyList(); inpaintCapNotified = false; toolUndoRev++; clearExportSuccess()
+                    },
                     onAutoMaskChange = { settings.autoMask = it },
                     onPreset = { p ->
                         historyRev++
@@ -1605,8 +1691,11 @@ private fun AppRoot(settings: AppSettings) {
                         retouch = RetouchState()
                         // 「重置」= 回到刚导入的状态 ⇒ 对象层也一起清（它同样是编辑的一部分）。
                         layers = emptyList()
+                        brushToolUndo.record(brushStrokes)
+                        inpaintToolUndo.record(inpaintSpots)
                         brushStrokes = emptyList()
-                        inpaintStrokes = emptyList()
+                        inpaintSpots = emptyList()
+                        toolUndoRev++
                         brushCapNotified = false
                         inpaintCapNotified = false
                         activePresetId = "none"
@@ -1661,8 +1750,7 @@ private fun AppRoot(settings: AppSettings) {
                             val layerList = layers
                             val strokes = brushStrokes
                             val radius = brushRadius
-                            val inpStrokes = inpaintStrokes
-                            val inpRadius = inpaintRadius
+                            val inpSpots = inpaintSpots
                             val autoOn = settings.autoMask
                             // 在主线程把格式/质量/缓存键取出来：Dispatchers.Default 里不应读 Compose 快照状态
                             val fmt = settings.exportFormat
@@ -1723,7 +1811,7 @@ private fun AppRoot(settings: AppSettings) {
                                             strokes
                                         }
                                         val mask = buildSkinMask(cwU, chU, unrotStrokes, radius, mlMaskRender)
-                                        val renderRetouch = buildRenderRetouch(rt, cwU, chU, inpStrokes, inpRadius)
+                                        val renderRetouch = buildRenderRetouch(rt, cwU, chU, inpSpots)
                                         // 对象作用域图层（批次 5）：按**导出分辨率**重建。
                                         // 代价可以忽略：`ObjectMasks.maskFor` 的网格与目标尺寸无关，
                                         // `resampleTo(ew, eh)` 只换一个分母（零大分配），
@@ -1928,7 +2016,7 @@ private fun AppRoot(settings: AppSettings) {
                                                 // `调色 → 精修 → 细节`，与两条 RAW 入口同序）。
                                                 val fmlMask = if (autoOn) MlMaskProvider.skinMaskFor(context, img.bitmap, mlKey) else null
                                                 val fmask = buildSkinMask(fw, fh, strokes, radius, fmlMask)
-                                                val fretouch = buildRenderRetouch(rt, fw, fh, inpStrokes, inpRadius)
+                                                val fretouch = buildRenderRetouch(rt, fw, fh, inpSpots)
                                                 // 液化锚点（P1p-2c）：同上，按导出分辨率换算
                                                 val fAnchor = if (beautyActive(fretouch)) {
                                                     MlFaceProvider.facesFor(context, img.bitmap, mlKey)?.firstOrNull()?.let {
@@ -2287,13 +2375,12 @@ private fun buildRenderRetouch(
     rt: RetouchState,
     w: Int,
     h: Int,
-    inpaintStrokes: List<Pair<Float, Float>> = emptyList(),
-    inpaintRadiusNorm: Float = 0.01f
+    inpaintSpots: List<InpaintSpot> = emptyList()
 ): RetouchState {
     val minDim = min(w, h)
-    val inpaint = inpaintStrokes.map { (nx, ny) ->
-        val r = (inpaintRadiusNorm * minDim).toInt().coerceAtLeast(1)
-        InpaintStroke((nx * w).toInt(), (ny * h).toInt(), r)
+    val inpaint = inpaintSpots.map { spot ->
+        val r = (spot.rNorm * minDim).toInt().coerceAtLeast(1)
+        InpaintStroke((spot.nx * w).toInt(), (spot.ny * h).toInt(), r)
     }
     return rt.copy(
         neutralGray = NeutralGrayParams(

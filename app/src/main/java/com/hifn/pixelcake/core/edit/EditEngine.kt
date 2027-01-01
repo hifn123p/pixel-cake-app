@@ -105,7 +105,8 @@ object EditEngine {
         landmarks: List<FaceLandmarks> = emptyList(),
         personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        notesOut: MutableList<String>? = null
     ): Boolean {
         val w = base.width
         val h = base.height
@@ -140,7 +141,7 @@ object EditEngine {
             y += rows
         }
         // ① 人像精修（磨皮 / 液化 / 祛瑕 / 追色）—— 与另两条入口同位置：在细节**之前**。
-        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
+        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask, notesOut)
         // ② 细节（批次 4）：整条管线里唯一的**邻域**阶段，在已物化的目标位图上再跑一遍分带。
         // 它**只在整图**——对象层进不来（邻域算子要一张低频参考图，见 ObjectLayer 的剥离规则）。
         applyDetailPass(target, p, logAlways = false)
@@ -164,7 +165,8 @@ object EditEngine {
         landmarks: List<FaceLandmarks> = emptyList(),
         personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        notesOut: MutableList<String>? = null
     ): Boolean {
         val w = base.width
         val h = base.height
@@ -199,7 +201,7 @@ object EditEngine {
             target.setPixels(band, 0, w, 0, y, w, rows)
             y += rows
         }
-        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
+        if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask, notesOut)
         // 细节（批次 4）：必须排在精修**之后**，且三条渲染入口同序。理由见 DetailPass 的类 KDoc
         // （锐化挨着磨皮时量程会被吃掉一半）。预览用 logAlways = false —— 拖滑块时每帧写日志
         // 既刷屏、又会因 DebugLog 的 flush 反过来污染要测的耗时本身。
@@ -234,7 +236,8 @@ object EditEngine {
         // 零转换）。带级收窄：分带只读裁剪窗口的行、只写窗口内的列 —— 暗角/颗粒等
         // 画幅几何量按**裁剪后**画幅计算，与 sRGB（先裁后渲）及预览逐位一致。
         crop: CropRect? = null,
-        onProgress: (Int) -> Boolean = { true }
+        onProgress: (Int) -> Boolean = { true },
+        notesOut: MutableList<String>? = null
     ): Bitmap? {
         val src = RawLinearSource.open(path, maxLongSide) ?: return null
         return try {
@@ -280,7 +283,7 @@ object EditEngine {
                 ok = onProgress(y * 100 / ch)
             }
             if (ok) {
-                if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask)
+                if (retouch != null) RetouchLayer.apply(target, retouch, mask, faceAnchor, landmarks, personMask, notesOut)
                 // 细节（批次 4）：导出路径同样排在精修**之后**，与两条预览路径**同序** ——
                 // 三条入口一旦有一处顺序不同，「预览所见 = 导出所得」这句话就不成立了。
                 // 导出是低频操作，所以每次都写日志（这正是要盯的性能基线，见下一段说明）。

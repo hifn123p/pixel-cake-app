@@ -63,7 +63,12 @@ data class SessionRecord(
     // 两个**不同工具**共用一个状态，调一个会静默改掉另一个。拆成独立字段。
     // 带默认值 ⇒ 旧存档（无此键）解码后回落到与祛瑕同值，不会炸。
     /** 祛痘擦回（排除区）半径（占短边比例）。 */
-    val eraseRadius: Float = 0.01f,
+    val eraseRadius: Float = 0.02f,
+    /**
+     * 祛瑕点（每点独立半径 rNorm 占短边比例，R1 新增）。
+     * 旧存档只有 [inpaintStrokes]（纯坐标）⇒ decode 后若本字段为空由调用方按旧坐标 + [inpaintRadius] 迁移。
+     */
+    val inpaintSpots: List<InpaintSpot> = emptyList(),
     /** 当前生效的预设 id（UI 高亮用；`"none"` = 未选中）。 */
     val activePresetId: String = "none"
 )
@@ -100,3 +105,7 @@ object SessionJson {
         return record
     }
 }
+
+/** 一个手动祛瑕点：坐标相对画面宽高（0..1），[rNorm] 相对画面短边，每点自带半径。 */
+@Serializable
+data class InpaintSpot(val nx: Float, val ny: Float, val rNorm: Float)

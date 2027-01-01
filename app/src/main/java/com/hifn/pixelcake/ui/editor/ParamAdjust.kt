@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.hifn.pixelcake.core.edit.EditParams
+import com.hifn.pixelcake.core.edit.RetouchState
 
 /**
  * 「照片上横拖调参」（UI 3.0 双通道调节）的参数登记簿。
@@ -29,19 +30,23 @@ import com.hifn.pixelcake.core.edit.EditParams
  * 切组即换簿 ⇒ 旧组的规格不可能泄漏到新手势里。照片层的手势协程通过 Snapshot 状态
  * 读取最新登记 —— 读侧无需任何同步。
  *
- * ## 边界（v1）
+ * ## 边界（R1 起放开 RetouchState）
  *
- * 只登记 **tonal**（[EditParams]）参数；人像的 RetouchState 滑块（磨皮/瘦脸）不登记 ——
- * 它们的写回是 `(RetouchState) -> RetouchState`，另一套闭包，留给下一批。
+ * tonal 参数登记 [ParamAdjustSpec.apply]（写回 [EditParams]），人像 [ParamSlider] 登记
+ * [ParamAdjustSpec.applyRetouch]（写回 [RetouchState]）。二者在同一登记簿共存，
+ * [ParamAdjustSpec.isRetouch] 区分写回通道；无登记参数的页面 [ParamAdjustRegistry.activeSpec] 为 null。
  */
 data class ParamAdjustSpec(
     val label: String,
     val range: ClosedFloatingPointRange<Float>,
     val step: Float,
     val format: (Float) -> String,
-    val apply: (EditParams, Float) -> EditParams,
+    val apply: (EditParams, Float) -> EditParams = { p, _ -> p },
     val value: Float,
-)
+    val applyRetouch: ((RetouchState, Float) -> RetouchState)? = null,
+) {
+    val isRetouch: Boolean get() = applyRetouch != null
+}
 
 class ParamAdjustRegistry {
     var specs by mutableStateOf(emptyMap<String, ParamAdjustSpec>())
