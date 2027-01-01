@@ -149,6 +149,12 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 
     packaging {
@@ -209,8 +215,8 @@ tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.co
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-        implementation("androidx.exifinterface:exifinterface:1.3.7")
-implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
 
     implementation(platform(libs.compose.bom))

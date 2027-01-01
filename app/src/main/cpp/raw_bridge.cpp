@@ -59,9 +59,8 @@ Java_com_hifn_pixelcake_core_decode_RawNative_getVersion(JNIEnv* env, jclass /*c
     return env->NewStringUTF("LibRaw " LIBRAW_VERSION_STR);
 }
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_com_hifn_pixelcake_core_decode_RawNative_openLinear(
-        JNIEnv* env, jclass /*clazz*/, jstring jpath, jint jmaxLongSide, jboolean jhalfSize) {
+static jlong openLinearImpl(
+        JNIEnv* env, jstring jpath, jint jmaxLongSide, jboolean jhalfSize) {
 
     const char* path = env->GetStringUTFChars(jpath, nullptr);
     if (!path) return 0;
@@ -177,6 +176,24 @@ Java_com_hifn_pixelcake_core_decode_RawNative_openLinear(
          sw, sh, ow, oh, s->colors, (int)image->bits,
          (double)camMul[0], (double)camMul[1], (double)camMul[2]);
     return static_cast<jlong>(reinterpret_cast<intptr_t>(s));
+}
+
+// R2：LibRaw 在内存不足或部分损坏格式下会抛 C++ 异常（如 std::bad_alloc / LibRaw 内部异常），
+// 裸穿 JNI 会直接触发 native abort（SIGABRT）导致 App 闪退，Kotlin 的 catch(Throwable) 接不住。
+// 这里包一层异常护栏：任何未预期 C++ 异常都落日志并返回 0（与 open_file/unpack 失败同一返回契约），
+// 由 Kotlin 侧走「RAW 打开失败」的既有降级路径。
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_hifn_pixelcake_core_decode_RawNative_openLinear(
+        JNIEnv* env, jclass /*clazz*/, jstring jpath, jint jmaxLongSide, jboolean jhalfSize) {
+    try {
+        return openLinearImpl(env, jpath, jmaxLongSide, jhalfSize);
+    } catch (const std::exception& e) {
+        LOGE("openLinear: C++ exception caught: %s", e.what());
+        return 0;
+    } catch (...) {
+        LOGE("openLinear: unknown C++ exception caught");
+        return 0;
+    }
 }
 
 /** 返回 [width, height, colors, bits]；句柄非法时返回 null。 */

@@ -1,78 +1,76 @@
 像素蛋糕 PixelCake — 第三方组件许可声明 (NOTICE)
 ====================================================
 
-本应用以闭源方式分发，但 native 侧**静态链接**了遵循弱 copyleft 许可的
-第三方组件。依据其许可条款，需向接收者提供相应许可文本，并保留
-「可重新链接（relink）」的能力，以便接收者能用其自行修改或重新获取的
-对应目标文件替换并重新链接本应用。
+本应用闭源分发，内置的第三方组件按各自许可证保留署名与许可文本。
+本文件随 APK 一起打包在 assets/NOTICE 中，可在 App「设置 → 关于 → 查看完整第三方声明」
+内直接阅读全文，也可在仓库根目录查看。
 
-1. LibRaw
-   - 许可：LGPL-2.1 OR CDDL-1.0（双许可；本项目按 CDDL-1.0 分支使用）
-   - 用途：native 侧全量 RAW 解码（app/src/main/cpp/raw_bridge.cpp 经 JNI 调用）
-   - 静态链接义务：依据 LGPL-2.1 §6，分发闭源 APK 时必须允许接收者用其
-     自行修改 / 重新获取的 LibRaw 目标文件替换并重新链接本应用。
-   - 实现方式（满足 relink 义务）：
-       * 提供与构建所用**完全一致**的 LibRaw 源码与提交，见 .gitmodules：
-           - third_party/LibRaw            @ dde798dd310f54b97e3ff7e5b07412da3310a2db (master)
-           - third_party/LibRaw-cmake      @ eb98e4325aef2ce85d2eb031c2ff18640ca616d3 (master)
-       * 保留对应 native 构建脚本：app/src/main/cpp/CMakeLists.txt
-         （静态链接 `raw` 库，关闭 LCMS2 / OpenMP / JASPER / ZLIB / JPEG 的
-          find_package，确保可复现重链）
-   - 完整许可文本：https://www.libraw.org/ 或随上游源码分发。
+1. LibRaw（按 CDDL-1.0 分支使用）
+   - 上游许可：GNU LGPL v2.1 OR Common Development and Distribution License v1.0 (CDDL-1.0)
+     双许可，本项目明确选择 **CDDL-1.0** 分支（上游 COPYRIGHT 文件允许二选一）。
+   - 版权：Copyright (C) 2008-2025 LibRaw LLC (http://www.libraw.org, info@libraw.org)。
+     LibRaw 另包含 dcraw.c（Copyright 1997-2018 Dave Coffin）、DCB/FBDD（BSD-like 3-clause，
+     Copyright (C) 2010 Jacek Gozdz）、X3F（BSD-style，Copyright (C) 2010 Roland Karlsson）、
+     Adobe DNG SDK 片段（MIT，Copyright (c) 2005 Adobe Systems Incorporated）。
+   - 用途：native 侧全量 RAW 解码（`app/src/main/cpp/raw_bridge.cpp` 经 JNI 调用，静态链接 `libraw`）。
+   - CDDL-1.0 §3.1（源码获取）履行方式：本项目对 LibRaw 源文件**未做任何修改**，使用与构建完全
+     一致的上游 commit（CDDL 不施加 LGPL 式的「.o 目标文件可重链接」义务）：
+       * LibRaw            @ dde798dd310f54b97e3ff7e5b07412da3310a2db
+         源码获取：https://github.com/LibRaw/LibRaw/tree/dde798dd310f54b97e3ff7e5b07412da3310a2db
+         归档下载：https://github.com/LibRaw/LibRaw/archive/dde798dd310f54b97e3ff7e5b07412da3310a2db.zip
+       * LibRaw-cmake      @ eb98e4325aef2ce85d2eb031c2ff18640ca616d3
+         源码获取：https://github.com/LibRaw/LibRaw-cmake/tree/eb98e4325aef2ce85d2eb031c2ff18640ca616d3
+       * 构建脚本：app/src/main/cpp/CMakeLists.txt（NDK 30.0.16248370、CMake 3.22.1、
+         静态链接 `raw`，关闭 OpenMP / LCMS2 / JASPER / ZLIB / JPEG，保证可复现构建）。
+   - CDDL-1.0 许可证全文：已随本文件打包在 `assets/LICENSE.CDDL`（来源：上游 `LibRaw/LICENSE.CDDL`），
+     在关于页「查看完整第三方声明」中一并展示。
 
-2. 其他 LGPL 组件
-   - 部分 AndroidX / 第三方依赖以 LGPL-2.1 再分发，已在
-     app/build.gradle.kts 的 packaging.resources 中排除
-     /META-INF/{AL2.0,LGPL2.1}，其许可随依赖源码 / Maven 元数据提供。
+2. 其他依赖说明
+   - AndroidX / Jetpack Compose / Kotlinx Serialization（Apache-2.0）：
+     标准 AndroidX / Kotlin 生态组件；`app/build.gradle.kts` 的 packaging.resources 排除了
+     `/META-INF/{AL2.0,LGPL2.1}`（避免打包重复声明），其许可随依赖源码 / Maven 元数据提供。
+   - AndroidX ExifInterface（Apache-2.0）：读取与回写最小 EXIF 元数据。
 
-3. LiteRT 运行时 与 MediaPipe 图像分割模型（P1+，均 Apache-2.0）
-   - **LiteRT**（`com.google.ai.edge.litert:litert`，Apache-2.0）
-     用途：端侧执行皮肤分割模型（P1+ ML 自动蒙版，见
-     `app/src/main/java/com/hifn/pixelcake/core/ml/` 与 `docs/PHASE_DESIGN_HISTORY.md`（P1+ 部分））。
+3. LiteRT 运行时 与 MediaPipe 图像分割模型（Apache-2.0）
+   - **LiteRT**（`com.google.ai.edge.litert:litert:2.2.0`，Apache-2.0）：端侧推理运行时。
    - **MediaPipe Image Segmenter — SelfieMulticlass (256×256)**（Apache-2.0）
        * 随包文件：`app/src/main/assets/models/selfie_multiclass_256x256.tflite`
        * 体积：16,371,837 字节
        * SHA-256：`c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0`
        * 下载源：https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
        * 模型卡：https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf
-       * 说明：模型**原样随包**分发，未做修改；本声明即满足其署名与许可保留要求。
-         （上游授权为 Apache-2.0，故不触发 LibRaw 那样的 relink 义务。）
+       * 说明：模型原样随包分发，未做修改。
 
-4. MediaPipe BlazeFace Sparse (Full Range) 人脸检测模型（P1p-2，Apache-2.0）
-   - 用途：端侧人脸检测（给液化提供人脸中心/眼心，见
-     `app/src/main/java/com/hifn/pixelcake/core/ml/` 的 `FaceDetector` 系与
-     `docs/PHASE_DESIGN_HISTORY.md`（P1+ 部分） §15）；同一 LiteRT 运行时（第 3 条）执行。
-   - **MediaPipe BlazeFace Sparse (Full Range)**（Apache-2.0）
-       * 随包文件：`app/src/main/assets/models/face_detection_full_range_sparse.tflite`
+4. MediaPipe BlazeFace Sparse (Full Range) 人脸检测模型（Apache-2.0）
+   - 用途：端侧人脸检测（液化锚点/眼部牙齿区域定位）；同一 LiteRT 运行时（第 3 条）执行。
+   - 随包文件：`app/src/main/assets/models/face_detection_full_range_sparse.tflite`
        * 体积：676,746 字节
        * SHA-256：`2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d45dfe1`
        * 下载源：https://storage.googleapis.com/mediapipe-assets/face_detection_full_range_sparse.tflite
        * 模型卡：https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Sparse%20Model%20Card%20(Full%20Range).pdf
-       * 说明：模型**原样随包**分发，未做修改。其输入张量为 192×192×3 float32
-         （归一化 [-1,1]）、输出为 2304 个锚框的偏移与分数；anchor 生成、解码与 NMS
-         由本仓库自实现的纯 Kotlin 代码完成（参数出自 MediaPipe 的
-         `face_detection_full_range.pbtxt`），未再分发任何上游二进制。
+       * 说明：模型原样随包分发，未做修改。anchor 生成、解码与 NMS 由本仓库纯 Kotlin 实现
+         （参数出自 MediaPipe `face_detection_full_range.pbtxt`），未再分发上游其他二进制。
 
-5. MediaPipe Face Landmarker 关键点模型（批次 F，Apache-2.0）
-   - 用途：端侧 478 点人脸关键点（眼部/牙齿/五官修形/逐脸锚点，见
-     `app/src/main/java/com/hifn/pixelcake/core/ml/` 的 `FaceLandmarkModel` 系）；
-     同一 LiteRT 运行时（第 3 条）执行，**未引入 MediaPipe Tasks 库**。
+5. MediaPipe Face Landmarker 关键点模型（Apache-2.0）
+   - 用途：端侧 478 点人脸关键点（眼部/牙齿/五官修形/逐脸锚点）；同一 LiteRT 运行时执行，
+     未引入 MediaPipe Tasks 库。
    - **MediaPipe FaceMesh V2（face_landmarks_detector）**（Apache-2.0）
        * 随包文件：`app/src/main/assets/models/face_landmarks_detector.tflite`
        * 体积：2,553,590 字节
        * SHA-256：`c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5`
        * 来源：官方 `face_landmarker.task`（float16/1）包内原样提取该子模型
-         （包内另含检测器与 blendshapes 子模型，本项目已有检测器、不用表情，
-         故不随包）。官方包下载源：
+         （包内另含检测器与 blendshapes 子模型，本项目已有检测器、不用表情，故不随包）。
+         官方包下载源：
          https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
          官方包体积 3,758,596 字节，
          SHA-256：`64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`
        * 模型卡：https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Face%20Mesh%20V2.pdf
-       * 说明：子模型文件**原样随包**分发，未做修改（仅从官方 .task zip 中取出）；
-         输入 256×256×3 float32（归一化 [0,1]）、输出 478×(x,y,z) 与 presence logit，
-         ROI 裁剪（检测框放大 1.5×）、解码与区域几何由本仓库自实现的纯 Kotlin
-         代码完成，未再分发任何其他上游二进制。
+       * 说明：子模型文件原样随包分发，未做修改（仅从官方 .task zip 中取出）；
+         ROI 裁剪、解码与区域几何由本仓库纯 Kotlin 实现，未再分发任何其他上游二进制。
 
-注：本声明覆盖 LibRaw、LGPL 类依赖、LiteRT 与内置的 MediaPipe 模型。内置 LUT /
-其他模型各自的 MIT / CC / Apache 许可随资源另行标注（见 README「致谢」与
-资源 LICENSE / NOTICE）。
+6. 内置 LUT 与调色预设（自研）
+   - `app/src/main/assets/luts/` 下的 10 个 `.pcub3`（PCB3 33³ uint16 二进制 3D LUT）与内置
+     54 套参数预设均为本项目**自研公式生成**（首次入库提交 `1834b49`，v0.9.0；PCB3 格式为自研编码），
+     不源自第三方 LUT 库，无第三方授权附加条件，作为本项目一部分随本仓库分发。
+
+Apache-2.0 许可全文：https://www.apache.org/licenses/LICENSE-2.0

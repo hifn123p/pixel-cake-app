@@ -14,11 +14,9 @@ import org.junit.Test
 class RetouchScaleTest {
 
     @Test
-    fun noStrokesYieldsFullMask() {
-        val m = RetouchScale.skinMask(100, 80, emptyList(), 0.01f)
-        assertSame("无描迹应返回 FullMask（O(1) 内存的整幅作用域）", FullMask, m)
-        assertEquals(1f, m!!.sample(0, 0), 0f)
-        assertEquals(1f, m.sample(99, 79), 0f)
+    fun noStrokesYieldsNull_noFullFrameFallback() {
+        // R2 改口径：无描迹且无 ML 蒙版 ⇒ null（不执行），不再返回 FullMask 误磨全图
+        assertEquals("无蒙版不执行：无描迹应返回 null", null, RetouchScale.skinMask(100, 80, emptyList(), 0.01f))
     }
 
     @Test
@@ -45,10 +43,9 @@ class RetouchScaleTest {
     }
 
     @Test
-    fun editorSkinMaskWithoutAutoMaskKeepsLegacyBehaviour() {
-        // 自动蒙版关闭（autoMask = null）：无描迹 ⇒ 整幅
-        assertSame(FullMask, RetouchScale.editorSkinMask(100, 80, emptyList(), 0.01f, null))
-        // 有描迹 ⇒ 画笔栅格
+    fun editorSkinMaskWithoutAutoMask_noStrokesNull_strokeRaster() {
+        // R2 新口径：自动蒙版关闭（autoMask = null）：无描迹 ⇒ null（不执行），有描迹 ⇒ 画笔栅格
+        assertEquals(null, RetouchScale.editorSkinMask(100, 80, emptyList(), 0.01f, null))
         assertTrue(RetouchScale.editorSkinMask(100, 80, listOf(0.5f to 0.5f), 0.1f, null) is RasterMask)
     }
 

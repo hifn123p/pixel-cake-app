@@ -185,5 +185,7 @@ object MlLandmarkProvider {
     fun invalidate() {
         cacheKey = null
         cacheLandmarks = null
+        // R2：与分割模型对齐——换图时允许重试，不再「一次 OOM 后整局永久停用」。
+        disabled = false
     }
 }

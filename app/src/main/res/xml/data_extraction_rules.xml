@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12+ 的云端备份 / 设备迁移规则。
-  与 backup_rules.xml 保持一致：只迁移用户偏好与预设数据库。
+  与 backup_rules.xml 保持一致：只迁移 pixelcake_settings 与用户预设，不迁移一次性会话指针。
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="sharedpref" path="." />
+        <include domain="sharedpref" path="pixelcake_settings.xml" />
         <include domain="file" path="custom_presets.json" />
     </cloud-backup>
     <device-transfer>
-        <include domain="sharedpref" path="." />
+        <include domain="sharedpref" path="pixelcake_settings.xml" />
         <include domain="file" path="custom_presets.json" />
     </device-transfer>
-<exclude domain="sharedpref" path="session_store.xml"/>
 </data-extraction-rules>

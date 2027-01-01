@@ -8,17 +8,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hifn.pixelcake.ui.components.GlassCard
 import com.hifn.pixelcake.ui.components.SectionHeader
 import com.hifn.pixelcake.ui.theme.Radius
@@ -41,6 +51,21 @@ fun AboutSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val version = remember(context) { appVersionLabel(context) }
+    // R2：完整第三方声明随 APK 打包在 assets/NOTICE（及 LibRaw 的 CDDL-1.0 全文 LICENSE.CDDL），
+    // 用户不联网也能在设备上直接阅读全文（此前只指向「仓库根目录 NOTICE」，用户根本看不到）。
+    var showFullNotice by remember { mutableStateOf(false) }
+    val fullNoticeText by remember(context, showFullNotice) {
+        mutableStateOf(
+            if (!showFullNotice) "" else runCatching {
+                val notice = context.assets.open("NOTICE").bufferedReader().use { it.readText() }
+                val cddl = runCatching {
+                    "\n\n—— LibRaw CDDL-1.0 许可证全文（assets/LICENSE.CDDL） ——\n\n" +
+                        context.assets.open("LICENSE.CDDL").bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+                notice + cddl
+            }.getOrDefault("读取声明文件失败，可在仓库根目录 NOTICE 查看。")
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,7 +109,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
             GlassCard {
                 SectionHeader(title = "开源组件", subtitle = "随包分发的第三方代码与模型")
                 Spacer(Modifier.height(Spacing.m))
-                LicenseRow("LibRaw", "LGPL-2.1 OR CDDL-1.0", "native 全量 RAW 解码（按 CDDL-1.0 分支使用）")
+                LicenseRow("LibRaw", "CDDL-1.0（双许可选用）", "native 全量 RAW 解码（上游源码未修改）")
                 LicenseRow("LiteRT", "Apache-2.0", "端侧模型运行时")
                 LicenseRow(
                     "MediaPipe SelfieMulticlass 256×256",
@@ -96,15 +121,53 @@ fun AboutSheet(onDismiss: () -> Unit) {
                     "Apache-2.0",
                     "人脸检测（液化锚点）"
                 )
-                LicenseRow("内置 LUT / 预设", "MIT / CC", "调色与影调预设")
+                LicenseRow(
+                    "MediaPipe FaceMesh V2（关键点）",
+                    "Apache-2.0",
+                    "478 点人脸关键点（五官/眼部修形）"
+                )
+                LicenseRow("内置 3D LUT 与预设", "自研", "10 个自研公式 3D LUT 与 54 套参数预设")
             }
 
+            TextButton(
+                onClick = { showFullNotice = true },
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs)
+            ) {
+                Text("查看完整第三方声明与许可证全文")
+            }
             Text(
-                "完整声明（含 SHA-256、下载源、relink 义务的履行方式）见仓库根目录的 NOTICE 文件。",
+                "声明文件已内置在 APK 中，离线可读；LibRaw 源码获取方式与 SHA-256 见完整声明。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showFullNotice) {
+        AlertDialog(
+            onDismissRequest = { showFullNotice = false },
+            title = { Text("第三方许可声明") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = fullNoticeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFullNotice = false }) { Text("关闭") }
+            }
+        )
     }
 }
 

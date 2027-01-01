@@ -85,7 +85,10 @@ object RetouchScale {
         radiusNorm: Float
     ): RetouchMask? {
         if (w <= 0 || h <= 0) return null
-        return brushMask(w, h, strokes, radiusNorm) ?: FullMask
+        // R2（用户 2027-01-01 拍板改口径）：无蒙版（无 ML 蒙版且无画笔描迹）⇒ 返回 null = 不执行，
+        // 不再回退 FullMask 把磨皮/美白涂满整张照片（含背景、衣服、头发）。
+        // 预设缩略图等「确实想要全幅预览」的场景显式传 [FullMask]，不经过本函数默认回退。
+        return brushMask(w, h, strokes, radiusNorm)
     }
 
     /**
@@ -107,8 +110,8 @@ object RetouchScale {
         autoMask: RetouchMask?
     ): RetouchMask? {
         if (w <= 0 || h <= 0) return null
-        // 自动蒙版关闭：完全等同 P1 旧口径，直接复用 [skinMask]，避免出现两条并行实现。
-        if (autoMask == null) return skinMask(w, h, strokes, radiusNorm)
+        // 自动蒙版关闭：只用画笔描迹；无描迹返回 null（不执行），与 ENGINEERING_NOTES §32 纪律对齐。
+        if (autoMask == null) return brushMask(w, h, strokes, radiusNorm)
         return mergeMasks(autoMask.resampleTo(w, h), brushMask(w, h, strokes, radiusNorm))
     }
 

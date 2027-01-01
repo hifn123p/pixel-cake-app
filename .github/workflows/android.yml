@@ -3,6 +3,10 @@ name: Android CI
 on:
   push:
     branches: [main]
+    # 纯文档改动不触发 main 的编译/签名流水线（tag push 不受 paths-ignore 影响）
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
     # 打 v* tag 时同时触发：走到 publish job 会把签名 APK 发到 GitHub Releases
     tags: ['v*']
   pull_request:
@@ -12,7 +16,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # tag 发布不取消：防止同 tag 重推把正在发布的 job 顶掉造成 release 冲突；分支 PR 仍可被取消
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:
@@ -20,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -51,17 +56,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Nuke stale Gradle/Kotlin caches (幻影错误根治：IC 状态在连续 rebase 后可能引用旧源码)
-        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/build-cache-1 ~/.gradle/caches/8.13.2 ~/.gradle/caches/transforms-4
+        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/8.13 ~/.gradle/caches/8.13.2 app/build/kotlin
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Local Kotlin static gates (入库 scripts/kotlin_gates.py)
+        run: |
+          python3 scripts/kotlin_gates.py --selftest
+          python3 scripts/kotlin_gates.py --root app/src
 
       - name: Assemble debug APK
         # 2026-11-07：tee 落日志 + pipefail 保退出码 —— 失败时上传完整编译日志工件，
         # 远端排障不再靠猜（无本地构建环境，日志是唯一证据）。
         run: |
           set -o pipefail
-          ./gradlew --no-build-cache assembleDebug --stacktrace 2>&1 | tee assemble-debug.log
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee assemble-debug.log
 
       - name: Upload assemble log (failure evidence)
         if: failure()
@@ -70,20 +80,21 @@ jobs:
           name: assemble-debug-log-${{ github.run_id }}
           path: assemble-debug.log
 
-      - name: Commit failure log (git 是唯一匿名可读通道；-f 顶掉 gitignore)
-        if: failure() && github.ref == 'refs/heads/main'
+      - name: Write failure excerpt to Step Summary (assemble-debug.log)
+        if: failure()
         run: |
-          git config user.name "ci-log-bot"
-          git config user.email "ci-log-bot@users.noreply.github.com"
-          git add -f assemble-debug.log
-          git commit -m "ci-log: assemble failure (run ${{ github.run_id }})"
-          git push origin HEAD:main
+          {
+            echo "### 失败摘录（assemble-debug.log）"
+            echo '```text'
+            grep -E "^e: |FAILURE|What went wrong|AssertionError|expected|FAILED|lint found" "assemble-debug.log" | head -60 || tail -40 "assemble-debug.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # F11：CI 质量闸门——本地 JVM 单测（ColorMathTest / ArwPreviewExtractorTest）必过
       - name: Run unit tests
         run: |
           set -o pipefail
-          ./gradlew --no-build-cache testDebugUnitTest --stacktrace 2>&1 | tee unit-tests.log
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee unit-tests.log
 
       - name: Upload unit test log (failure evidence)
         if: failure()
@@ -92,14 +103,15 @@ jobs:
           name: unit-tests-log-${{ github.run_id }}
           path: unit-tests.log
 
-      - name: Commit unit test failure log (-f 顶掉 gitignore)
-        if: failure() && github.ref == 'refs/heads/main'
+      - name: Write failure excerpt to Step Summary (unit-tests.log)
+        if: failure()
         run: |
-          git config user.name "ci-log-bot"
-          git config user.email "ci-log-bot@users.noreply.github.com"
-          git add -f unit-tests.log
-          git commit -m "ci-log: unit test failure (run ${{ github.run_id }})"
-          git push origin HEAD:main
+          {
+            echo "### 失败摘录（unit-tests.log）"
+            echo '```text'
+            grep -E "^e: |FAILURE|What went wrong|AssertionError|expected|FAILED|lint found" "unit-tests.log" | head -60 || tail -40 "unit-tests.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
 
       - name: Upload debug APK
@@ -144,7 +156,7 @@ jobs:
     name: Lint (Android Lint)
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     timeout-minutes: 30
 
     steps:
@@ -175,7 +187,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Nuke stale Gradle/Kotlin caches (幻影错误根治：IC 状态在连续 rebase 后可能引用旧源码)
-        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/build-cache-1 ~/.gradle/caches/8.13.2 ~/.gradle/caches/transforms-4
+        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/8.13 ~/.gradle/caches/8.13.2 app/build/kotlin
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -183,7 +195,7 @@ jobs:
       - name: Run lint
         run: |
           set -o pipefail
-          ./gradlew --no-build-cache lintDebug 2>&1 | tee lint-debug.log
+          ./gradlew lintDebug 2>&1 | tee lint-debug.log
 
       - name: Upload lint log (failure evidence)
         if: failure()
@@ -192,14 +204,15 @@ jobs:
           name: lint-debug-log-${{ github.run_id }}
           path: lint-debug.log
 
-      - name: Commit lint failure log (-f 顶掉 gitignore)
-        if: failure() && github.ref == 'refs/heads/main'
+      - name: Write failure excerpt to Step Summary (lint-debug.log)
+        if: failure()
         run: |
-          git config user.name "ci-log-bot"
-          git config user.email "ci-log-bot@users.noreply.github.com"
-          git add -f lint-debug.log
-          git commit -m "ci-log: lint failure (run ${{ github.run_id }})"
-          git push origin HEAD:main
+          {
+            echo "### 失败摘录（lint-debug.log）"
+            echo '```text'
+            grep -E "^e: |FAILURE|What went wrong|AssertionError|expected|FAILED|lint found" "lint-debug.log" | head -60 || tail -40 "lint-debug.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload lint report
         if: always()
@@ -228,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: [build, lint, check-signing]
-    if: needs.check-signing.outputs.has-keystore == 'true'
+    if: needs.check-signing.outputs.has-keystore == 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
 
     steps:
       - name: Checkout
@@ -258,7 +271,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Nuke stale Gradle/Kotlin caches (幻影错误根治：IC 状态在连续 rebase 后可能引用旧源码)
-        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/build-cache-1 ~/.gradle/caches/8.13.2 ~/.gradle/caches/transforms-4
+        run: rm -rf ~/.gradle/caches/journal-1 ~/.gradle/caches/8.13 ~/.gradle/caches/8.13.2 app/build/kotlin
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -274,7 +287,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-build-cache assembleRelease --stacktrace
+        run: ./gradlew assembleRelease --stacktrace
 
       # 审计02 P0-1 第二道防线：断言 release APK 不是 Android Debug 密钥签的。
       # 与 build job 的 Print debug APK signer 不同 —— 这里在 release job 里，
@@ -339,6 +352,17 @@ jobs:
       # 轻量 checkout：让 gh 有 git 上下文（tag 名 / 远端），避免「not a git repository」
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify tag matches versionName (发布一致性闸)
+        run: |
+          set -euo pipefail
+          VN=$(grep -m1 'versionName =' app/build.gradle.kts | sed 's/.*versionName = "\([^"]*\)".*/\1/')
+          EXPECT="${GITHUB_REF_NAME#v}"
+          echo "tag=$GITHUB_REF_NAME versionName=$VN"
+          if [ "$VN" != "$EXPECT" ]; then
+            echo "::error::tag 版本号 ($EXPECT) 与 app/build.gradle.kts versionName ($VN) 不一致，拒绝发布"
+            exit 1
+          fi
 
       - name: Download signed release APK
         uses: actions/download-artifact@v4

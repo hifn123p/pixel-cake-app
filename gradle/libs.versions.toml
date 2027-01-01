@@ -28,6 +28,7 @@ kotlinxSerialization = "1.7.3"
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version = "1.3.7" }
 
 # P1+ 端侧推理（含 Interpreter 与 CompiledModel；v2 上 GPU 加速器已并入本包）
 litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }

@@ -1955,9 +1955,13 @@ private fun AppRoot(settings: AppSettings) {
                                     } else {
                                         var fullBase: DecodedImage? = null
                                         var fullTarget: Bitmap? = null
+                                        // R2：记录原始解码位图引用，旋转/裁剪生成新位图后在 finally 一并回收，
+                                        // 避免 33MP 原始底图（~131MB）只丢引用等 GC。
+                                        var rawDecodedBitmap: Bitmap? = null
                                         try {
                                             fullBase = srcUri?.let {
                                                 val decoded = Decoder.decodeFullRes(context, it, exportEdge)
+                                                if (decoded != null) rawDecodedBitmap = decoded.bitmap
                                                 // Q5：会话旋转烘焙进全分辨率底图（与 EXIF 方向烘焙同一模式）
                                                 // —— 下游蒙版/液化/参数全部在旋转后的空间一致工作。
                                                 if (decoded != null && (rotationQuarterTurns != 0 || cropRect?.isFullFrame == false)) {
@@ -2132,6 +2136,10 @@ private fun AppRoot(settings: AppSettings) {
                                         } finally {
                                             fullTarget?.recycle()
                                             fullBase?.bitmap?.recycle()
+                                            val rawBmp = rawDecodedBitmap
+                                            if (rawBmp != null && rawBmp !== fullBase?.bitmap && !rawBmp.isRecycled) {
+                                                rawBmp.recycle()
+                                            }
                                         }
                                     }
                                     }
