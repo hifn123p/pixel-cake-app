@@ -2021,32 +2021,14 @@ private fun PresetParams(
                         .padding(top = Spacing.m),
                 )
             }
-            if (activePresetId != "none") {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "预设强度自适应",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "画面已艳/对比已强时套用预设自动降强度（强度环可再调）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Spacing.xs)
-                    )
-                }
-                Switch(
-                    checked = adaptiveEnabled,
-                    onCheckedChange = onAdaptiveChange,
-                    colors = amberSwitchColors()
-                )
-            }
-            }
+            // R4：全局设置常驻显示（未选预设时也可预先开关），整行可点
+            ParamSwitchRow(
+                title = "预设强度自适应",
+                subtitle = "画面已艳/对比已强时套用预设自动降强度（强度环可再调）",
+                checked = adaptiveEnabled,
+                onCheckedChange = onAdaptiveChange,
+                colors = amberSwitchColors()
+            )
             // 批次 I：54 套预设不再平铺成一片，而是按 [PresetCategory] 分 6 组。
             // `PresetCategory` 早已存在（`Presets.kt:40-52`）却从未被 UI 使用 ——
             // 平铺时 54 张卡片没有任何地标，用户找「黑白」只能逐张扫。

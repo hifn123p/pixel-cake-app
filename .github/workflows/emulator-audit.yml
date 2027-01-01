@@ -196,6 +196,10 @@ jobs:
       - name: Fail if walkthrough critical assertions failed
         if: always()
         run: |
+          if [ ! -f audit-art/walkthrough-completed.flag ]; then
+            echo "::error::walkthrough script exited without completion marker (crash / timeout before finish) - see drive-log.txt"
+            exit 1
+          fi
           if [ -f audit-art/abort-walkthrough-assertions.flag ]; then
             echo "::error::walkthrough critical assertions failed:"
             cat audit-art/abort-walkthrough-assertions.flag

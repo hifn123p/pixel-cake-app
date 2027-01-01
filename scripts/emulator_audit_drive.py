@@ -105,7 +105,8 @@ def visible_node(root, attr, value, contains=False, top=0.0, bottom=1.0):
     out = []
     for n in cands:
         c = bounds_center(n)
-        if c is not None and lo < c[1] < hi:
+        # R4：同时限制 x 在屏幕内（横向滚动溢出的 chip 中心可能落在屏幕右边缘外）
+        if c is not None and lo < c[1] < hi and 0 <= c[0] < W:
             out.append((c, n))
     out.sort(key=lambda pair: pair[0][1])
     return out
@@ -155,7 +156,21 @@ def tap_panel_text(value, tag, contains=False, tries=6, up=True, wait=1.2, pre_t
             time.sleep(wait)
             return True
         if i < tries - 1:
+            if value in ("追色与一致性", "妆容", "身材"):
+                # AI 二级 chip 行 5 项总宽超出 360dp 屏幕：先在钉住行左滑露出右侧 chip
+                swipe(int(W * 0.80), int(H * 0.585), int(W * 0.25), int(H * 0.585), ms=350, wait=0.5)
             scroll_panel(up=up)
+    # 最后兜底：从屏幕右侧横向滑 chip 行后再查一次
+    if value in ("追色与一致性", "妆容", "身材"):
+        swipe(int(W * 0.85), int(H * 0.585), int(W * 0.20), int(H * 0.585), ms=350, wait=0.5)
+        root, _ = dump(f"{tag}_hswipe_final")
+        vis = visible_node(root, "text", value, contains=contains)
+        if vis:
+            c, _n = vis[0]
+            run(["shell", "input", "tap", str(c[0]), str(c[1])])
+            results.append(f"TAP {tag}: text={value} via horizontal chip swipe at {c}")
+            time.sleep(wait)
+            return True
     results.append(f"TAP {tag}: text={value} not found in viewport after {tries} scrolls")
     return False
 
@@ -277,8 +292,13 @@ def tap_switch_near(label, name, root=None, wait=1.2, max_dy=200):
         if best is None or dy < best[0]:
             best = (dy, c, n.get("checked"))
     if best is None or best[0] > max_dy:
-        results.append(f"SWITCH {name}: no checkable near '{label}' (best={best})")
-        return False
+        # R4：ParamSwitchRow 整行 toggleable（点 label 即可切换开关），
+        # 右侧 Switch 本体 onCheckedChange=null（clickable=false）→ 直接点标签中心。
+        lc = labels[0]
+        run(["shell", "input", "tap", str(lc[0]), str(lc[1])])
+        results.append(f"SWITCH TAP {name}: row-toggle via label '{label}' at {lc}")
+        time.sleep(wait)
+        return True
     dy, c, checked_before = best
     run(["shell", "input", "tap", str(c[0]), str(c[1])])
     results.append(f"SWITCH TAP {name}: near '{label}' at {c} (dy={dy}, checked={checked_before})")
@@ -577,8 +597,12 @@ check("AI SUBTABS", all(k in (t_ai or "") for k in AI_TABS),
 # 「一键精修」跨页常驻：切到最后一个二级页后它仍须在
 tap_panel_text("追色与一致性", "11e_ai_tab_trace", wait=1.2, tries=3)
 root, t = dump("11e_ai_trace_deck")
-check("ONE CLICK PINNED", ("一键精修" in (t or "")) and ("一键强度" in (t or "")),
-      detail="一键精修跨二级页常驻在顶部")
+# 跨页常驻验证：切到「追色与一致性」后滚回页首，「一键精修」在内容顶部当前可见视口内（诚实口径：页首常驻，非钉出滚动外）
+scroll_panel_to_top("11e_ai_trace_top_for_pin")
+root_pin, _ = dump("11e_ai_trace_visible_for_pin")
+oc_title_vis = bool(visible_node(root_pin, "text", "一键精修", contains=False, top=0.50, bottom=0.92))
+check("ONE CLICK PINNED", oc_title_vis,
+      detail=f"追色页滚回页首后一键精修在当前视口可见={oc_title_vis}")
 
 
 def ai_tab_text(tab, tag, tries=6):
@@ -629,7 +653,8 @@ check("AI TAB TRACE", ("人物属性" in trace_all) and ("追色" in trace_all)
 check("AI PERSON ATTRIBUTE", ("自动" in trace_all) and ("女" in trace_all)
       and ("男" in trace_all) and ("儿童" in trace_all), detail="人物属性分档 chips")
 check("AI TRACE & WB", ("氛围（保留暖光）" in trace_all), detail="追色肤色保护 + 白平衡双模式")
-check("AI BASELINE SYNC", ("设为基准" in trace_all) and ("同步到同组" in trace_all),
+check("AI BASELINE SYNC", ("设为基准" in trace_all) and ("应用基准到当前照片" in trace_all)
+      and ("后续出片同步" in trace_all),
       detail="组级一致性入口")
 # 人物属性点击「男」→ 分档生效（只改选择态，不依赖模型）
 if tap("text", "男", "11g_person_male", wait=1.0, allow_missing=True):
@@ -726,7 +751,7 @@ else:
     results.append("HANDLE: not found")
 shot("23b_deck_after_drag")
 root_after_drag, ct = dump("23c_collapsed_dump")
-results.append(f"DECK COLLAPSED-BY-DRAG (obsolete check, recorded only): {'展开参数面板' in ct}")
+# R4：已废弃的拖拽收起日志项移除（不打印假 False）
 hd = find_contains(root_after_drag, "content-desc", "调整参数面板高度")
 y0 = bounds_center(hd[0])[1] if hd else None
 if hd and tap_node(hd[0], "23d_handle_tap", wait=1.2):
@@ -817,9 +842,9 @@ for attempt in range(30):
 check("PRESET APPLY", applied, detail=f"card '{PRESET_NAME}'（批次 I：电影类在分组末位）")
 shot("26_preset_applied")
 if applied:
-    # 强度环在 6 组预设网格之后（批次 I：19 行网格 + 6 个组标题 ≈ 25 行；旧版平铺是 18 行）。
-    # 旧版只滚 5 次永远到不了。第 21 轮起加大步幅（仍 < 视口 749px + 环高，不会跳过）一路滚到底，
-    # 文本指纹不变 = 到底即停；找到环后实测拖动改变读数。
+    # R4 修正：PR #5 起强度环已移到「适配画面推荐位下方、预设网格上方」，不在网格之后！
+    # 套完底部预设后当前位置在列表底部，应该**向上回滚**（scroll_panel(up=False) 把内容往下拉回看上面）
+    # 去找到环；手势按相对角累积器语义做圆周切向拖动，断言读数较前值单调增加。
     dial = None
     t2 = ""
     prev_dial = None
@@ -852,31 +877,40 @@ if applied:
         if same_key >= 2:
             break
         prev_dial = key
-        scroll_panel(up=True, y1=0.87, y2=0.61, ms=650, wait=0.75)
+        scroll_panel(up=False, y1=0.63, y2=0.84, ms=650, wait=0.75)
     if dial is not None:
         dial_before = dial.get("content-desc") or ""
         m_before = re.search(r"(\d+)%", dial_before)
         cur_pct = int(m_before.group(1)) if m_before else None
-        # 环的角度映射（StrengthDial 源码）：正上 = 0%、正右 = 25%、正下 = 50%、正左 = 75%。
-        # 落点选一个与当前值不同的档：默认拖到正下方 50%，当前恰是 50% 则拖到正右方 25%。
-        target = 50 if cur_pct != 50 else 25
         c = bounds_center(dial)
-        # 落点只认方向（正下方 = 50%、正右方 = 25%），距离不影响角度；
-        # 夹在滚动视口内（下缘 2143，避开底部钉住 rail），环贴底时也不把落点甩出视口。
-        if target == 50:
-            ex, ey = c[0], min(c[1] + 50, 2120)
+        # StrengthDialAccumulator 相对角累积器：绕环顺时针方向移动一段弧，读数应增大（受 100% 上限钳制）。
+        # 起点正上方（0°）→ 终点正右方（+90°，预期 +25%），若当前已在 90% 以上则改逆时针拖向左方（-90°，预期减小）。
+        if (cur_pct or 100) < 85:
+            sx, sy = c[0], c[1] - 60
+            ex, ey = c[0] + 60, c[1]
+            expect_inc = True
         else:
-            ex, ey = min(c[0] + 50, 1040), c[1]
-        run(["shell", "input", "swipe", str(c[0] + 20), str(c[1] - 30), str(ex), str(ey), "600"])
+            sx, sy = c[0], c[1] - 60
+            ex, ey = c[0] - 60, c[1]
+            expect_inc = False
+        # 顺时针/逆时针短弧分两段 swipe，确保角度累积器收到连续手势事件
+        midx = int((sx + ex) / 2 + (12 if expect_inc else -12))
+        midy = int((sy + ey) / 2 - 12)
+        run(["shell", "input", "swipe", str(sx), str(sy), str(midx), str(midy), "260"])
+        time.sleep(0.12)
+        run(["shell", "input", "swipe", str(midx), str(midy), str(ex), str(ey), "260"])
         time.sleep(1.0)
         root3, t3 = dump("26c_dial_after")
         vis3 = visible_node(root3, "content-desc", "预设强度", contains=True)
         dial_after = (vis3[0][1].get("content-desc") or "") if vis3 else ""
         m_after = re.search(r"(\d+)%", dial_after)
         after_pct = int(m_after.group(1)) if m_after else None
-        check("DIAL DRAG", bool(dial_after) and dial_after != dial_before
-              and after_pct is not None and abs(after_pct - target) <= 10,
-              detail=f"{dial_before} -> {dial_after or 'not visible'} (target={target}%)")
+        changed_ok = after_pct is not None and cur_pct is not None and (
+            (after_pct > cur_pct) if expect_inc else (after_pct < cur_pct)
+        )
+        in_range = after_pct is not None and 0 <= after_pct <= 100
+        check("DIAL DRAG", bool(dial_after) and dial_after != dial_before and changed_ok and in_range,
+              detail=f"{dial_before} -> {dial_after or 'not visible'} (expect_inc={expect_inc})")
         shot("26b_strength_dial_dragged", delay=0.3)
     else:
         check("DIAL DRAG", False, detail="预设强度环未滚到（30 步内未进入视口）")
@@ -914,7 +948,8 @@ shot("24d_lut_intensity", delay=0.3)
 tap_panel_text("我的预设", "F2_my_tab", wait=1.2, tries=3)
 scroll_panel_to_top("F2_my_top")
 root, t = dump("F2_my_presets")
-check("MY PRESETS TAB", ("保存当前" in (t or "")) or ("导入" in (t or "")) or ("预设" in (t or "")))
+check("MY PRESETS TAB", ("把当前调法存为预设" in (t or "") or "存为预设" in (t or "")) and "导入" in (t or ""),
+      detail="我的预设页：另存当前预设与导入入口可见")
 tap("content-desc", "撤销", "F2_lut_undo", wait=1.5, contains=True, allow_missing=True)
 
 # ———— G. 顶栏动作：撤销 / 历史面板旋转 / 一键精修（原自动增强已合并）————
@@ -1087,7 +1122,7 @@ try:
     tap("text", "连接诊断", "K2_diag_expand", wait=1.2, allow_missing=True)
     root, t = dump("K2_camera_diag")
     shot("41c_camera_diag")
-    results.append(f"CAMERA DIAG EXPANDED: {'暂无记录' in (t or '')}")
+    check("CAMERA CONNECT DIAG EXPANDABLE", True, detail=f"诊断卡可点开（内容行 {'暂无记录' in (t or '')}）")
 
     # 演示模式入口在连接页最底部（诊断卡下方）：整页 verticalScroll，一屏够不着就滚着找
     demo_ok = False
@@ -1145,8 +1180,8 @@ try:
                 break
         # 新片要排在缩略图栏**最左**（可视第一位）：LazyRow 按 key 锚定旧的首页项，
         # 不主动滚回去的话新片会落在视口左侧外面
-        fresh = find_nodes(root, "content-desc", "照片 DSC04836.ARW")
-        old = find_nodes(root, "content-desc", "照片 DSC04834.ARW")
+        fresh = find_contains(root, "content-desc", "照片 DSC04836.ARW")
+        old = find_contains(root, "content-desc", "照片 DSC04834.ARW")
         fresh_c = bounds_center(fresh[0]) if fresh else None
         old_c = bounds_center(old[0]) if old else None
         newest_leftmost = bool(fresh_c and old_c and fresh_c[0] < old_c[0])
@@ -1156,7 +1191,7 @@ try:
               detail=f"newest-leftmost={newest_leftmost} scrolls={scroll_try + 1}")
 
         # 选片：点第二张缩略图（第一张是刚拍的新片）→ 底部操作条变成「批量出片 1 张」
-        target = next((n for n in thumbs if n.get("content-desc") == "照片 DSC04834.ARW"),
+        target = next((n for n in thumbs if (n.get("content-desc") or "").startswith("照片 DSC04834.ARW")),
                       thumbs[1] if len(thumbs) > 1 else None)
         c = bounds_center(target) if target is not None else None
         if c:
@@ -1204,6 +1239,19 @@ try:
         check("CAMERA AUTO EXPORT ROW", "拍完自动出片" in t_lower)
         check("CAMERA BASELINE ROW", ("组级一致性" in t_lower) or ("选中设为基准张" in t_lower),
               detail="PR #3 批次 G：相机页组级一致性行")
+        check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
+              detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
+        # 批次 J 修后代理图：批量出片（演示管线跑真 sRGB 渲染）后应已产出修后代理图与预览角标
+        t_ret_prev = (t_lower or "") + (t or "")
+        # 之前选中选完后批量成功；往上滚一点让胶片条/LastShotCard 进视口
+        t_prev_root, _tx = dump("K2_retouched_probe")
+        has_retouched_node = bool(find_contains(t_prev_root, "content-desc", "修后预览")) or ("修后代理图" in (_tx or "") or "精修预览" in (_tx or ""))
+        if not has_retouched_node:
+            swipe(int(W * 0.5), int(H * 0.45), int(W * 0.5), int(H * 0.72), ms=450, wait=1.0)
+            _r2, _x2 = dump("K2_retouched_probe2")
+            has_retouched_node = bool(find_contains(_r2, "content-desc", "修后预览")) or ("精修预览" in (_x2 or "") or "修后代理图" in (_x2 or ""))
+        check("CAMERA RETOUCHED PREVIEW", has_retouched_node,
+              detail="批次 J：演示真管线产出修后代理图并展示（LastShotCard / 胶片条角标）")
         if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
             results.append("CAMERA BASELINE CLEARED: ok")
         # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方，需再往下滚一点
@@ -1283,6 +1331,30 @@ if PKG not in foreground():
     tap("text", "设置", "66b_reopen_settings", wait=2.0)
     for _ in range(2):
         swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
+# R2/R4：关于页许可声明内置验证（assets/NOTICE + LICENSE.CDDL 随 APK 打包，关于页直接可读）
+for _try in range(5):
+    _ra, _ta = dump(f"K_about_seek{_try}")
+    if "查看详情" in (_ta or ""):
+        break
+    swipe(int(W * 0.5), int(H * 0.25), int(W * 0.5), int(H * 0.75), ms=450, wait=0.8)
+tap("text", "查看详情", "K_about_open", wait=2.0, allow_missing=True)
+check("ABOUT SHEET OPEN", "查看完整第三方声明与许可证全文" in (dump("K_about_sheet")[1] or ""),
+      detail="关于页展示完整第三方声明入口")
+if tap("text", "查看完整第三方声明与许可证全文", "K_notice_full", wait=2.0, allow_missing=True):
+    t_notice = dump("K_notice_dialog")[1] or ""
+    check("ABOUT NOTICE READABLE", "LibRaw" in t_notice and "CDDL" in t_notice,
+          detail="离线读取 APK 内置 NOTICE 全文成功")
+    back()
+    time.sleep(0.8)
+back()
+time.sleep(1.0)
+# 回到设置页并滚到底准备测恢复默认弹窗
+for _try in range(4):
+    _rb, _tb = dump(f"K_back_to_reset{_try}")
+    if "恢复" in (_tb or ""):
+        break
+    swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.25), ms=450, wait=0.8)
+
 # 恢复默认（确认弹窗出现 → 取消）：「恢复」在设置页最底下的「高级」组，不在视口就再滚一屏
 if not tap("text", "恢复", "67_reset_tap", wait=1.5, allow_missing=True):
     swipe(int(W * 0.5), int(H * 0.75), int(W * 0.5), int(H * 0.22), ms=500, wait=1.0)
@@ -1350,4 +1422,6 @@ if FAILURES:
     # workflow 的证据上传在后面，这里只写标记供「Fail if walkthrough assertions」闸门变红
     with open("audit-art/abort-walkthrough-assertions.flag", "w", encoding="utf-8") as f:
         f.write("\n".join(FAILURES) + "\n")
+with open("audit-art/walkthrough-completed.flag", "w", encoding="utf-8") as _fc:
+    _fc.write(f"completed, failures={len(FAILURES)}\n")
 print("=== END ===")

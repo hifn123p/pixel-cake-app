@@ -158,7 +158,7 @@ fun SettingsScreen(
                 SectionHeader(title = "外观")
                 Spacer(Modifier.height(Spacing.m))
 
-                SettingChips(title = "主题") {
+                SettingChips(title = "主题模式") {
                     ChipSelector(
                         options = ThemeMode.entries,
                         selected = settings.themeMode,
@@ -199,7 +199,7 @@ fun SettingsScreen(
                 SectionHeader(title = "导出")
                 Spacer(Modifier.height(Spacing.m))
 
-                SettingChips(title = "默认格式") {
+                SettingChips(title = "默认导出格式") {
                     ChipSelector(
                         options = ExportFormat.entries,
                         selected = settings.exportFormat,
@@ -219,6 +219,22 @@ fun SettingsScreen(
                         selected = settings.jpegQuality,
                         label = { it.label },
                         onSelect = { settings.jpegQuality = it }
+                    )
+                }
+
+                Spacer(Modifier.height(Spacing.m))
+
+                // R4：导出长边此前只在导出面板里能改、重置弹窗却列它，用户在设置页找不到。补齐同名行。
+                val longEdgeOptions = listOf(0, 2048, 1080)
+                SettingChips(
+                    title = "导出长边",
+                    subtitle = if (settings.exportLongEdge == 0) "原始（按设备档位上限）" else "长边 ${settings.exportLongEdge}"
+                ) {
+                    ChipSelector(
+                        options = longEdgeOptions,
+                        selected = settings.exportLongEdge,
+                        label = { if (it == 0) "原始" else "$it" },
+                        onSelect = { settings.exportLongEdge = it }
                     )
                 }
             }
@@ -408,29 +424,28 @@ fun SettingsScreen(
                 Spacer(Modifier.height(Spacing.s))
 
                 SettingRow(
+                    title = "模型中心",
+                    subtitle = "分割 / 人脸 / 关键点模型状态（只读）"
+                ) {
+                    TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = { showModelCenter = true }) { Text("查看") }
+                }
+
+                Spacer(Modifier.height(Spacing.s))
+
+                SettingRow(
                     title = "恢复默认设置",
-                    // 旧文案「只重置本页选项」不准确：导出长边在导出面板里选、不在设置页；
-                    // 弹窗逐条列出的 15 项才是准确范围（PR #3 后随 reset() 对齐）。
                     subtitle = "只重置设置项，不动照片"
                 ) {
-                    // v0.7.2（审计 C-F12）：一键毁掉主题/透明度/放大文本/导出格式/画质/自动蒙版
-                    // 属破坏性操作，弹确认窗；误触点「取消」即可无损返回。
                     var confirmReset by remember { mutableStateOf(false) }
                     TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = { confirmReset = true }) { Text("恢复") }
                     if (confirmReset) {
                         AlertDialog(
                             onDismissRequest = { confirmReset = false },
                             title = { Text("恢复全部默认设置？") },
-                            // v0.9.6（功能审计）：文案必须与 `AppSettings.reset()` 实际重置的
-                            // 各项逐条对齐 —— 旧文案只列了 6 项，用户按它判断「不会动相机设置」，
-                            // 结果相机自动打开 / 自动导出 / 默认修图参数 / 导出长边都被重置了。
-                            // v0.9.8：新增「详细调试日志」→ 十三项。
-                            // PR #3 批次 G：reset() 新增「白平衡氛围档」「预设强度自适应」→ 十五项；
-                            // 弹窗文案随之逐项补齐（走查 SETTINGS RESET 15 ITEMS 断言对齐，防再漂移）。
                             text = {
                                 Text(
                                     "以下 15 项会回到默认值：主题模式、降低透明度、放大文本、" +
-                                        "自动蒙版、导出格式、JPEG 质量、导出长边、" +
+                                        "自动蒙版、导出格式（默认导出格式）、JPEG 质量、导出长边、" +
                                         "USB 相机接入后自动打开相机页、相机默认修图参数、" +
                                         "拍摄完成后自动导出相册、自动出片 AI 精修、" +
                                         "白平衡氛围档（保留暖光）、预设强度自适应、" +
@@ -439,7 +454,7 @@ fun SettingsScreen(
                                 )
                             },
                             confirmButton = {
-                                TextButton(modifier = Modifier.heightIn(min = 44.dp), 
+                                TextButton(modifier = Modifier.heightIn(min = 44.dp),
                                     onClick = {
                                         settings.reset()
                                         confirmReset = false
@@ -451,15 +466,6 @@ fun SettingsScreen(
                             }
                         )
                     }
-                }
-
-                Spacer(Modifier.height(Spacing.s))
-
-                SettingRow(
-                    title = "模型中心",
-                    subtitle = "分割 / 人脸模型状态（只读）"
-                ) {
-                    TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = { showModelCenter = true }) { Text("查看") }
                 }
 
                 Spacer(Modifier.height(Spacing.s))

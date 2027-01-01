@@ -5,6 +5,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -94,7 +98,7 @@ private val WeakTicks = floatArrayOf(0.25f, 0.75f)
  * （点了一下轨道又拖回原位、或松手时吸附回同一个值）不再推一个空步 —— 历史噪音。
  * 步进钮的瞬时调整按「一次一格」立即走完成语义。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ParamSlider(
     label: String,
@@ -199,7 +203,7 @@ fun ParamSlider(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(56.dp)
+                .heightIn(min = 56.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -228,7 +232,20 @@ fun ParamSlider(
                     textAlign = TextAlign.End,
                     modifier = Modifier
                         .scale(valueScale)
-                        .widthIn(min = 60.dp)
+                        .width(76.dp)
+                        .clip(Radius.pill)
+                        .combinedClickable(
+                            enabled = enabled,
+                            onClick = { reportHud(Pair(label, format(valueNow.value))); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                            onLongClickLabel = "归零",
+                            onLongClick = {
+                                val zeroReset = if (valueRange.start <= 0f && 0f <= valueRange.endInclusive) 0f else valueRange.start
+                                onValueChange(zeroReset)
+                                reportHud(Pair(label, format(zeroReset)))
+                                onValueChangeFinished()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        )
                         .background(
                             if (dragging) accent.copy(alpha = 0.14f) else Color.Transparent,
                             Radius.pill
@@ -425,7 +442,7 @@ private fun StepButton(
                 .clickable(
                     interactionSource = null,
                     indication = null,
-                    enabled = enabled,
+                    enabled = enabled && !atLimit,
                     onClick = onClick
                 )
                 .semantics { contentDescription = description },
