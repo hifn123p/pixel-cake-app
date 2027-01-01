@@ -165,7 +165,7 @@ class RealCameraGateway(
         longEdge: Int,
         autoRetouch: Boolean,
         options: com.hifn.pixelcake.core.edit.AutoPipelineOptions,
-        jpegQuality: Int? = null,
+        jpegQuality: Int? ,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
     ): CameraBatch.Summary = CameraBatch.run(

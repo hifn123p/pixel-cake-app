@@ -246,7 +246,7 @@ object CameraBatch {
                 // 单张兜底：渲染/解码可能抛 OOM（`Error` 也算），一律转成失败项记入 items，
                 // 绝不让一张毁掉整批（PHASE_DESIGN_HISTORY.md（P2 部分） §D6「任何一步失败都返回带原因的报告」）。
                 val result = try {
-                    processOne(context, target, photo, preset, longEdge, autoRetouch, options)
+                    processOne(context, target, photo, preset, longEdge, autoRetouch, options, jpegQuality)
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
                 } catch (t: Throwable) {
@@ -328,7 +328,8 @@ object CameraBatch {
         preset: Preset,
         longEdge: Int,
         autoRetouch: Boolean,
-        options: AutoPipelineOptions = AutoPipelineOptions()
+        options: AutoPipelineOptions = AutoPipelineOptions(),
+        jpegQuality: Int = JPEG_QUALITY
     ): ItemResult {
         val name = targetName(photo)
         var stage = "渲染"

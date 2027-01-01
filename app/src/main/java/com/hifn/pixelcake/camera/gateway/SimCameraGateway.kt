@@ -153,7 +153,7 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
         longEdge: Int,
         autoRetouch: Boolean,
         options: com.hifn.pixelcake.core.edit.AutoPipelineOptions,
-        jpegQuality: Int? = null,
+        jpegQuality: Int? ,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
     ): CameraBatch.Summary {
@@ -192,7 +192,7 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
                     base.recycle()
                     target.recycle()
                     CameraBatch.ItemResult(
-                        name = name,
+                        filename = name,
                         ok = rec != null,
                         outUri = null,
                         message = if (rec != null) "演示模式：已生成修后预览（未写入相册）" else "演示渲染失败",
