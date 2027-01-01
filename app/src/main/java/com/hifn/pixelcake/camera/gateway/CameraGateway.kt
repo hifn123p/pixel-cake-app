@@ -109,6 +109,7 @@ interface CameraGateway {
         longEdge: Int,
         autoRetouch: Boolean = true,
         options: AutoPipelineOptions = AutoPipelineOptions(),
+        jpegQuality: Int? = null,
         onProgress: (CameraBatch.Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): CameraBatch.Summary

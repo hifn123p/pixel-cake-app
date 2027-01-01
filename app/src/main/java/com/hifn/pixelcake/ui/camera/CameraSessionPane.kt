@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +63,7 @@ import com.hifn.pixelcake.camera.gateway.CameraGateway
 import com.hifn.pixelcake.core.camera.PhotoSelection
 import com.hifn.pixelcake.ui.components.CapsuleNote
 import com.hifn.pixelcake.ui.components.SectionHeader
+import com.hifn.pixelcake.ui.components.ParamSwitchRow
 import com.hifn.pixelcake.ui.components.amberChipColors
 import com.hifn.pixelcake.ui.editor.AppIcons
 import com.hifn.pixelcake.ui.editor.PathIcon
@@ -149,6 +153,7 @@ internal fun CameraSessionPane(
                 MonitorHintRow(exportedCount = controller.exportedHandles.size)
             }
             PresetRow(controller)
+            QuickOutputParamsRow(controller)
             AutoExportRow(controller)
             BaselineRow(controller)
             Spacer(Modifier.height(Spacing.s))
@@ -415,74 +420,121 @@ private fun MonitorHintRow(exportedCount: Int) {
     }
 }
 
-/** 刚拍的那张：预览 + 出片状态（已精修 / 仅调色 + 原因，文案来自会话层）+ 本次出片数。 */
+/** 刚拍的那张：修后代理图（按住缩略图看机身原图对比）+ 参数读数 + 出片/降级状态（可展开全文）。 */
 @Composable
 private fun LastShotCard(shot: CameraController.LastShot, exportedCount: Int) {
-    Row(
+    var holdingOriginal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(Radius.card)
             .containerSurface(Radius.card)
-            .padding(Spacing.s),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(Spacing.s)
     ) {
-        Box(
-            modifier = Modifier
-                .size(width = 96.dp, height = 64.dp)
-                .clip(Radius.chip)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            val preview = shot.preview
-            if (preview != null) {
-                Image(
-                    bitmap = preview.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val orig = shot.originalForCompare ?: shot.preview
+            val shownBitmap = if (holdingOriginal || shot.retouched == null) orig else shot.retouched
+            val label = if (shot.retouched != null) {
+                if (holdingOriginal) "看原图" else "修后预览（按住看原图）"
+            } else "机身原图预览"
+            Box(
+                modifier = Modifier
+                    .size(width = 96.dp, height = 64.dp)
+                    .clip(Radius.chip)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .semantics { contentDescription = label }
+                    .pointerInput(shot.retouched, orig) {
+                        detectTapGestures(
+                            onPress = {
+                                holdingOriginal = true
+                                tryAwaitRelease()
+                                holdingOriginal = false
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (shownBitmap != null) {
+                    Image(
+                        bitmap = shownBitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (shot.ok == null) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    PathIcon(def = AppIcons.Camera, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = Spacing.m, vertical = Spacing.xs)
+            ) {
+                Text(
+                    shot.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            } else if (shot.ok == null) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                PathIcon(def = AppIcons.Camera, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    shot.status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (shot.ok) {
+                        true -> WsOk
+                        false -> WsErr
+                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = if (expanded) 8 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = Spacing.xs)
+                )
+                if (shot.retouched != null) {
+                    Text(
+                        if (holdingOriginal) "正在看：机身原图" else "正在看：修后代理图（按住对比）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = Spacing.xs)
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    exportedCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "本次已出片",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = Spacing.m, vertical = Spacing.xs)
-        ) {
+        if (shot.paramSummary.isNotEmpty()) {
             Text(
-                shot.title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            Text(
-                shot.status,
+                shot.paramSummary,
                 style = MaterialTheme.typography.labelSmall,
-                color = when (shot.ok) {
-                    true -> WsOk
-                    false -> WsErr
-                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.padding(top = Spacing.xs)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) 6 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(top = Spacing.xs)
             )
         }
-        Column(
-            modifier = Modifier.padding(end = Spacing.s),
-            horizontalAlignment = Alignment.End
-        ) {
-            Text(
-                exportedCount.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "本次已出片",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (shot.status.length > 42 || shot.paramSummary.length > 45) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.heightIn(min = 36.dp)
+            ) {
+                Text(if (expanded) "收起详情" else "展开参数与降级原因")
+            }
         }
     }
 }
@@ -585,7 +637,8 @@ private fun ThumbItem(
     // 重试代次进 key：点占位「重试」后 effect 重跑、重新拉这张缩略图
     val retryEpoch = controller.thumbRetryEpoch[handle] ?: 0
     LaunchedEffect(gateway, handle, retryEpoch) { controller.ensureThumb(gateway, handle) }
-    val bitmap = controller.thumbs[handle]
+    val retouched = controller.retouchedThumbs[handle]
+    val bitmap = retouched ?: controller.thumbs[handle]
     val thumbFailed = bitmap == null && handle in controller.thumbFailed
     val selected = handle in controller.selectedHandles
     val starred = handle in controller.starredHandles
@@ -671,6 +724,13 @@ private fun ThumbItem(
         if (photo.isRaw) {
             ThumbBadge(text = "RAW", modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
         }
+        if (retouched != null && !exported) {
+            ThumbBadge(
+                text = "精修预览",
+                accent = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+            )
+        }
         if (exported) {
             ThumbBadge(
                 text = "已出片",
@@ -681,7 +741,7 @@ private fun ThumbItem(
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(32.dp)
+                .size(40.dp)
                 .clip(Radius.pill)
                 .clickable(
                     interactionSource = null,
@@ -717,7 +777,8 @@ private fun ThumbItem(
                     controller.importToEditor(photo, onOpen)
                 }
                 .semantics { contentDescription = "导入精修 " + photo.filename }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .heightIn(min = 30.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -845,6 +906,30 @@ private fun BaselineRow(controller: CameraController) {
  * 导出到相册还是仅下载缓存，并注明开关只管本次连接——设置里关了自动导出时
  * 不再假装「导出到相册」。
  */
+/** 现场出片快捷参数（R3）：不退出相机、不断开 USB，直接改 AppSettings 同一键。 */
+@Composable
+private fun QuickOutputParamsRow(controller: CameraController) {
+    SectionHeader(title = "现场出片参数", subtitle = "直接生效，无需去设置页")
+    ParamSwitchRow(
+        title = "自动出片 AI 精修",
+        subtitle = if (controller.quickAutoRetouch) "开：保守磨皮/美白/曝光修正" else "关：只套预设调色与追色",
+        checked = controller.quickAutoRetouch,
+        onCheckedChange = { controller.quickAutoRetouch = it }
+    )
+    ParamSwitchRow(
+        title = "白平衡氛围档",
+        subtitle = if (controller.quickWbAmbience) "保留暖光氛围" else "标准白平衡",
+        checked = controller.quickWbAmbience,
+        onCheckedChange = { controller.quickWbAmbience = it }
+    )
+    ParamSwitchRow(
+        title = "预设强度自适应",
+        subtitle = if (controller.quickPresetAdaptive) "按场景自动缩放预设强度" else "固定预设原始强度",
+        checked = controller.quickPresetAdaptive,
+        onCheckedChange = { controller.quickPresetAdaptive = it }
+    )
+}
+
 @Composable
 private fun AutoExportRow(controller: CameraController) {
     val preset = controller.currentPreset()
@@ -915,6 +1000,12 @@ private fun ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
             .padding(horizontal = Spacing.page, vertical = Spacing.m)
     ) {
         if (controller.batchRunning) {
+            if (controller.batchProgressPct >= 0) {
+                LinearProgressIndicator(
+                    progress = { (controller.batchProgressPct / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s)
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -927,8 +1018,11 @@ private fun ActionBar(controller: CameraController, onOpen: (File) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { controller.cancelBatch() }) {
-                    Text("取消（当前照片处理完即停）")
+                TextButton(
+                    onClick = { controller.cancelBatch(); controller.cancelAutoOutput() },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("取消（当前张处理完即停）")
                 }
             }
         } else {

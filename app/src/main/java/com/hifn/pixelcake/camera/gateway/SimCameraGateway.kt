@@ -12,10 +12,13 @@ import android.graphics.Shader
 import com.hifn.pixelcake.camera.CameraBatch
 import com.hifn.pixelcake.camera.CameraPhoto
 import com.hifn.pixelcake.camera.CameraSession
+import com.hifn.pixelcake.camera.CameraPreviewStore
 import com.hifn.pixelcake.camera.PtpObjectInfo
 import com.hifn.pixelcake.camera.PtpProtocol
 import com.hifn.pixelcake.camera.SonyRemote
 import com.hifn.pixelcake.core.edit.preset.Preset
+import com.hifn.pixelcake.core.edit.EditEngine
+import com.hifn.pixelcake.core.edit.RetouchScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -150,27 +153,64 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
         longEdge: Int,
         autoRetouch: Boolean,
         options: com.hifn.pixelcake.core.edit.AutoPipelineOptions,
+        jpegQuality: Int? = null,
         onProgress: (CameraBatch.Progress) -> Unit,
         isCancelled: () -> Boolean
     ): CameraBatch.Summary {
         val started = System.currentTimeMillis()
         val items = ArrayList<CameraBatch.ItemResult>()
         var cancelled = false
-        photos.forEachIndexed { index, photo ->
+        for ((index, photo) in photos.withIndex()) {
             if (isCancelled()) {
                 cancelled = true
-                return@forEachIndexed
+                break
             }
             val name = CameraBatch.targetName(photo)
-            onProgress(CameraBatch.Progress(index + 1, photos.size, name, "套「${preset.name}」（演示）"))
-            delay(220)
-            items.add(
-                CameraBatch.ItemResult(
-                    name, true, null, "演示模式：未写入相册", 0L,
-                    handle = photo.handle,
-                    status = if (autoRetouch) "已精修（演示）" else "仅调色（自动精修已关闭）"
-                )
-            )
+            val t0 = System.currentTimeMillis()
+            onProgress(CameraBatch.Progress(index + 1, photos.size, name, "拉取并渲染「${preset.name}」（演示）", 0L, 100L))
+            // 批次 J：演示网关跑**真实 sRGB 渲染管线**（调色 + 预设精修），落盘修后代理图到
+            // CameraPreviewStore（不写相册）。这样模拟器走查可以真实验证「修后代理图与机身图不同」、
+            // 参数快照记录与前后对比，而不是只看一行假文案。
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    val base = SimScene.draw(1200, 800, photo.handle, 0f)
+                    val target = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
+                    val rt = RetouchScale.toRenderState(preset.retouch, base.width, base.height)
+                    val ok = EditEngine.renderIntoSrgb(target, base, preset.params, rt, null)
+                    val summary = CameraBatch.summaryOfParams(preset.name, preset.params, preset.retouch)
+                    val rec = if (ok) CameraPreviewStore.save(
+                        context, photo.handle, target, base, preset.name,
+                        if (autoRetouch) "演示出片（真渲染）" else "仅调色预览（演示）",
+                        summary
+                    ) else null
+                    val pxProxy = rec?.let {
+                        java.io.File(CameraPreviewStore.dir(context), it.proxyFileName).absolutePath
+                    }
+                    val pxOrig = rec?.takeIf { it.originalFileName.isNotBlank() }?.let {
+                        java.io.File(CameraPreviewStore.dir(context), it.originalFileName).absolutePath
+                    }
+                    base.recycle()
+                    target.recycle()
+                    CameraBatch.ItemResult(
+                        name = name,
+                        ok = rec != null,
+                        outUri = null,
+                        message = if (rec != null) "演示模式：已生成修后预览（未写入相册）" else "演示渲染失败",
+                        elapsedMs = System.currentTimeMillis() - t0,
+                        handle = photo.handle,
+                        status = if (autoRetouch) "已精修（演示管线）" else "仅调色（演示管线）",
+                        proxyPath = pxProxy,
+                        originalPath = pxOrig,
+                        paramSummary = if (rec != null) summary else ""
+                    )
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    CameraBatch.ItemResult(name, false, null, "演示渲染异常：${t.javaClass.simpleName}", System.currentTimeMillis() - t0, handle = photo.handle)
+                }
+            }
+            items.add(result)
+            delay(120)
         }
         return CameraBatch.Summary(items, cancelled, System.currentTimeMillis() - started)
     }

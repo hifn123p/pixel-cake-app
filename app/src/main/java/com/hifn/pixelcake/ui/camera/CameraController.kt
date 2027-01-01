@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hifn.pixelcake.camera.CameraBatch
+import com.hifn.pixelcake.camera.CameraPreviewStore
+import android.graphics.BitmapFactory
 import com.hifn.pixelcake.camera.CameraPhoto
 import com.hifn.pixelcake.camera.CameraProbe
 import com.hifn.pixelcake.camera.CameraSession
@@ -143,10 +145,70 @@ class CameraController(
         val title: String,
         val status: String,
         val ok: Boolean? = null,
-        val preview: Bitmap? = null
+        val preview: Bitmap? = null,
+        /** 批次 J：本次修后代理图（非机身原图）；非 null 时 LastShotCard 默认展示它。 */
+        val retouched: Bitmap? = null,
+        val originalForCompare: Bitmap? = null,
+        val paramSummary: String = "",
+        val handle: Int = 0
     )
 
     var lastShot by mutableStateOf<LastShot?>(null)
+
+    /** 批次 J：胶片条优先显示的修后代理图（handle → 解码后的位图，有界缓存）。 */
+    val retouchedThumbs = androidx.compose.runtime.mutableStateMapOf<Int, Bitmap>()
+
+    /** 批量数值进度 0..100（-1 = 未开始/非批量）；供吸底 LinearProgressIndicator 使用。 */
+    var batchProgressPct by mutableStateOf(-1)
+        private set
+
+    /** 现场出片快捷参数直接读写 AppSettings（与设置页同一键，现场不用断开相机去改设置）。 */
+    var quickAutoRetouch: Boolean
+        get() = settings.cameraAutoRetouch
+        set(v) { settings.cameraAutoRetouch = v }
+
+    var quickWbAmbience: Boolean
+        get() = settings.wbAmbience
+        set(v) { settings.wbAmbience = v }
+
+    var quickPresetAdaptive: Boolean
+        get() = settings.presetAdaptive
+        set(v) { settings.presetAdaptive = v }
+
+    /** 取消自动出片（当前这张结束后停止后续自动出片并打断批量循环）。 */
+    fun cancelAutoOutput() {
+        batchCancel.set(true)
+    }
+
+    private suspend fun applyItemPreview(item: CameraBatch.ItemResult) {
+        if (!item.ok) return
+        val proxyBmp = item.proxyPath?.let { p ->
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p) }
+        }
+        if (proxyBmp != null) {
+            if (retouchedThumbs.size > 60) retouchedThumbs.clear()
+            retouchedThumbs[item.handle] = proxyBmp
+        }
+        val origBmp = item.originalPath?.let { p ->
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p) }
+        }
+        val h = item.handle
+        val prev = lastShot
+        val isCurrentOrLatest = prev?.handle == h || prev?.handle == 0 || prev == null
+        if (isCurrentOrLatest) {
+            lastShot = LastShot(
+                title = prev?.title?.ifBlank { item.filename } ?: item.filename,
+                status = (if (item.outUri != null) "已导出到相册 ✓" else "修后预览已生成 ✓") + " · ${item.status}",
+                ok = true,
+                preview = prev?.preview,
+                retouched = proxyBmp,
+                originalForCompare = origBmp ?: prev?.originalForCompare ?: prev?.preview,
+                paramSummary = item.paramSummary.ifBlank { prev?.paramSummary ?: "" },
+                handle = h
+            )
+        }
+    }
+
 
     /**
      * 拍完自动出片（**本次连接**内的会话开关、不落盘；是否真的写相册
@@ -254,6 +316,7 @@ class CameraController(
      */
     private val outputMutex = Mutex()
     private val batchCancel = AtomicBoolean(false)
+    private val tetherCancelRequested = java.util.concurrent.atomic.AtomicBoolean(false)
     private val tetherWake = Channel<Unit>(Channel.CONFLATED)
 
     private var capturedSeen = false
@@ -601,6 +664,8 @@ class CameraController(
         starredHandles = emptySet()
         exportedHandles = emptySet()
         lastShot = null
+        retouchedThumbs.clear()
+        batchProgressPct = -1
         liveFrame = null
         liveState = null
         thumbs.clear()
@@ -624,6 +689,7 @@ class CameraController(
         // 机身新增对象的事件可能来自 USB 事件线程：转回主线程再唤醒自动出片
         g.onObjectAdded = { scope.launch { tetherWake.send(Unit) } }
         scope.launch { loadPresets() }
+        scope.launch { restorePersistedPreviews() }
         scope.launch { refreshPhotos(g) }
     }
 
@@ -1368,16 +1434,23 @@ class CameraController(
                 longEdge = longEdge,
                 autoRetouch = settings.cameraAutoRetouch,
                 options = pipelineOptions(),
-                onProgress = {},
-                isCancelled = { false }
+                jpegQuality = settings.jpegQuality.value,
+                onProgress = { p ->
+                    scope.launch {
+                        lastShot = lastShot?.copy(status = "出片中：${p.stage} ${photo.filename}")
+                    }
+                },
+                isCancelled = { tetherCancelRequested.get() }
             )
+            tetherCancelRequested.set(false)
             refreshAnchorLabel()
             val item = summary.items.firstOrNull()
             if (item != null && item.ok) {
                 processor.markDone(photo.handle)
                 exportedHandles = exportedHandles + photo.handle
                 val statusSuffix = if (item.status.isNotEmpty()) " · ${item.status}" else ""
-                lastShot = lastShot?.copy(status = "已导出到相册 ✓$statusSuffix", ok = true)
+                lastShot = lastShot?.copy(status = "已导出到相册 ✓$statusSuffix", ok = true, handle = photo.handle)
+                applyItemPreview(item)
                 appendDiag("${photo.filename} → 已导出$statusSuffix")
                 DebugLog.i(
                     DebugLog.TAG_CAMERA, "tether process done",
@@ -1487,6 +1560,19 @@ class CameraController(
      * 失败写入可观察的 [thumbFailed]，界面显示占位+文件名而不是无限转圈；
      * 用户点占位上的「重试」走 [retryThumb] 把句柄移出失败集再拉一次。
      */
+    /** 批次 J：冷启动/重连后把上次落盘的修后代理图索引读回内存，胶片条直接优先显示修后图。 */
+    private suspend fun restorePersistedPreviews() {
+        val records = withContext(Dispatchers.IO) { CameraPreviewStore.loadIndex(context) }
+        for ((handle, rec) in records.entries.sortedBy { it.value.updatedAtMs }.takeLast(60)) {
+            if (retouchedThumbs.containsKey(handle)) continue
+            val bmp = CameraPreviewStore.decodeProxy(context, rec)
+            if (bmp != null) retouchedThumbs[handle] = bmp
+        }
+    }
+
+    /** 胶片条优先取修后代理图。 */
+    fun thumbFor(handle: Int): Bitmap? = retouchedThumbs[handle] ?: thumbs[handle]
+
     suspend fun ensureThumb(g: CameraGateway, handle: Int) {
         if (thumbs.containsKey(handle) || handle in thumbFailed) return
         val bitmap = thumbMutex.withLock {
@@ -1580,7 +1666,15 @@ class CameraController(
                         autoRetouch = settings.cameraAutoRetouch,
                         options = pipelineOptions(),
                         // 进度从后台线程回调：转回主线程再写快照
-                        onProgress = { p -> scope.launch { progressText = p.text() } },
+                        jpegQuality = settings.jpegQuality.value,
+                        onProgress = { p ->
+                            scope.launch {
+                                progressText = p.text()
+                                batchProgressPct = if (p.bytesTotal > 0L) {
+                                    (((p.index - 1) + p.percent / 100.0) / p.total.coerceAtLeast(1) * 100.0).toInt()
+                                } else (((p.index - 1) * 100) / p.total.coerceAtLeast(1))
+                            }
+                        },
                         isCancelled = { batchCancel.get() }
                     )
                 }
@@ -1590,7 +1684,9 @@ class CameraController(
                     // 优先按句柄对齐（同名照片不再串账），文件名只作兜底
                     val handle = if (item.handle != 0) item.handle else byName[item.filename]?.handle
                     if (item.ok && handle != null) okHandles += handle
+                    applyItemPreview(item)
                 }
+                batchProgressPct = -1
                 exportedHandles = exportedHandles + okHandles
                 // 成功移出选中；失败/取消未处理（items 之外的 chosen）不在
                 // okHandles 里，自然保留选中可重试。批量期间选择被界面锁住，

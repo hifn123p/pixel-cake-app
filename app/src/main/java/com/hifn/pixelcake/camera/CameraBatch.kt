@@ -77,7 +77,13 @@ object CameraBatch {
         val elapsedMs: Long,
         val handle: Int = 0,
         val status: String = "",
-        val retryable: Boolean = false
+        val retryable: Boolean = false,
+        /** 批次 J：修后代理图落盘绝对路径（长边 ≤1440，供现场预览/胶片条/重启后恢复）。 */
+        val proxyPath: String? = null,
+        /** 机身原图代理图路径（用于现场修前/修后对比）。 */
+        val originalPath: String? = null,
+        /** 出片参数摘要（预设 + 关键参数），供参数记录展示。 */
+        val paramSummary: String = ""
     )
 
     /** 一批的结果。 */
@@ -123,6 +129,7 @@ object CameraBatch {
         longEdge: Int,
         autoRetouch: Boolean = true,
         options: AutoPipelineOptions = AutoPipelineOptions(),
+        jpegQuality: Int = JPEG_QUALITY,
         onProgress: (Progress) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): Summary = withContext(Dispatchers.IO) {
@@ -404,7 +411,12 @@ object CameraBatch {
                     )
                     try {
                         stage = "导出"
-                        export(context, bitmap, name, photo.handle, status, file)
+                        export(
+                            context, bitmap, name, photo.handle, status, file,
+                            presetLabel = preset.name,
+                            paramSummary = summaryOfParams(preset.name, outcome.params, outcome.retouch),
+                            jpegQuality = jpegQuality
+                        )
                     } finally {
                         bitmap.recycle()
                     }
@@ -456,7 +468,13 @@ object CameraBatch {
                             )
                         )
                         stage = "导出"
-                        export(context, target, name, photo.handle, status, file)
+                        export(
+                            context, target, name, photo.handle, status, file,
+                            presetLabel = preset.name,
+                            paramSummary = summaryOfParams(preset.name, outcome.params, outcome.retouch),
+                            jpegQuality = jpegQuality,
+                            originalBitmap = decoded.bitmap
+                        )
                     } finally {
                         target?.recycle()
                         decoded.bitmap.recycle()
@@ -531,19 +549,37 @@ object CameraBatch {
         )
     }
 
+    internal fun summaryOfParams(
+        presetLabel: String,
+        p: com.hifn.pixelcake.core.edit.EditParams,
+        rt: com.hifn.pixelcake.core.edit.RetouchState
+    ): String = CameraPreviewStore.summarizeParams(
+        presetLabel, p.exposureEv, p.contrast, p.temperature,
+        rt.neutralGray.strength, rt.skinBrighten, rt.autoBlemish
+    )
+
     private suspend fun export(
         context: Context,
         bitmap: Bitmap,
         name: String,
         handle: Int,
         status: String,
-        source: File
+        source: File,
+        presetLabel: String = "",
+        paramSummary: String = "",
+        jpegQuality: Int = JPEG_QUALITY,
+        originalBitmap: Bitmap? = null
     ): ItemResult {
         val exportStarted = System.currentTimeMillis()
+        // 批次 J：先把修后代理图与参数记录落盘到 filesDir/camera_previews（不受 cache 1 小时清理影响）。
+        // 注：RAW 分支此处只有成片，无原图代理（现场对比用最近一张机身 JPEG 做参照）。
+        val rec = CameraPreviewStore.save(
+            context, handle, bitmap, originalBitmap, presetLabel, status, paramSummary
+        )
         // 回写拍摄 EXIF（机身 / 拍摄参数 / 拍摄时间）：成片进相册后还认得出是哪台相机、
         // 什么时候、用什么参数拍的。EXIF 读写失败只打 WARN、绝不让导出失败（见 Exporter）。
         val uri: Uri? = Exporter.export(
-            context, bitmap, ExportFormat.JPEG, JPEG_QUALITY, exifFrom = Uri.fromFile(source)
+            context, bitmap, ExportFormat.JPEG, jpegQuality, exifFrom = Uri.fromFile(source)
         )
         val exportMs = System.currentTimeMillis() - exportStarted
         return if (uri != null) {
@@ -554,7 +590,13 @@ object CameraBatch {
                     "exportMs" to exportMs
                 )
             )
-            ItemResult(name, true, uri.toString(), "已导出", 0L, handle = handle, status = status)
+            ItemResult(
+                name, true, uri.toString(), "已导出", 0L, handle = handle, status = status,
+                proxyPath = rec?.let { java.io.File(CameraPreviewStore.dir(context), it.proxyFileName).absolutePath },
+                originalPath = rec?.takeIf { it.originalFileName.isNotBlank() }
+                    ?.let { java.io.File(CameraPreviewStore.dir(context), it.originalFileName).absolutePath },
+                paramSummary = rec?.paramSummary ?: ""
+            )
         } else {
             DebugLog.e(
                 DebugLog.TAG_CAMERA, "batch item failed",
