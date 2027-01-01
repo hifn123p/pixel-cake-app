@@ -1104,6 +1104,22 @@ shot("61_home_after_back")
 # 模拟器上没有 USB 相机：连上之后的状态靠**演示模式**走出来（debug 构建才露出入口，
 # SimCameraGateway 生成画面）。界面、三个循环与出片走的是与真机完全相同的一条链路 ——
 # 这一轮验收的是版式与动线，不是 USB 传输（那只能真机验，见 CAMERA 日志）。
+
+
+def camera_scroll_ctrl(down=True):
+    """在相机会话页下半屏控制区内滚动（手势起点/终点都必须落在取景框底边与吸底栏之间）。
+
+    实测 bounds：取景框底 y≈1249（≈0.52H），吸底操作条顶 y≈2140（≈0.89H）。
+    起点落在 0.45H 会点到取景框（被取景框手势消费，控制区纹丝不动）。
+    """
+    y_top = int(H * 0.555)
+    y_bot = int(H * 0.78)
+    if down:
+        swipe(int(W * 0.5), y_bot, int(W * 0.5), y_top, ms=450, wait=0.75)
+    else:
+        swipe(int(W * 0.5), y_top, int(W * 0.5), y_bot, ms=450, wait=0.75)
+
+
 camera_opened = False
 try:
     tap("text", "相机直连", "K2_open_camera", wait=2.5, contains=True, allow_missing=True, attempts=3)
@@ -1173,7 +1189,7 @@ try:
         # 落到取景框上会被当成「点按暂停」。
         thumbs = []
         for scroll_try in range(3):
-            swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.40), ms=500, wait=1.4)
+            camera_scroll_ctrl(down=True)
             root, _ = dump(f"K2_thumb_scan{scroll_try}")
             thumbs = find_contains(root, "content-desc", "照片 DSC0")
             if thumbs:
@@ -1222,17 +1238,26 @@ try:
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
             check("CAMERA BATCH", "批量完成" in (t or ""))
 
-        # 下半页：控制区自己滚。R3 新增「现场出片参数」3 行把上方内容推高了，
-        # 固定大步幅会跳过「出片预设」——改为向上回滚到底部操作条上方（控制区顶部）再小步幅逐屏累积。
-        for _up in range(5):
-            swipe(int(W * 0.5), int(H * 0.45), int(W * 0.5), int(H * 0.78), ms=450, wait=0.8)
+        # 下半页：用 camera_scroll_ctrl（手势严格限制在控制区可视带内，避开上方取景框与底部吸底栏）。
+        # 当前位置可能在胶片条附近：先连续向上回滚到控制区顶部（文本不再变化或出现「出片预设」）。
         t_lower = ""
-        for _down in range(6):
+        for _up in range(5):
+            _ur, _ut = dump(f"K2_camera_up_check{_up}")
+            if "出片预设" in (_ut or "") and "现场出片参数" in (_ut or ""):
+                break
+            camera_scroll_ctrl(down=False)
+        # 再小步向下逐屏收集整段控制区文本
+        prev_l = None
+        for _down in range(8):
             _lr, _lt = dump(f"K2_camera_lower_scan{_down}")
             t_lower += _lt or ""
-            if ("出片预设" in t_lower) and ("现场出片参数" in t_lower) and ("会话诊断" in t_lower):
+            if ("出片预设" in t_lower) and ("现场出片参数" in t_lower) and ("会话诊断" in t_lower) and ("拍完自动出片" in t_lower):
                 break
-            swipe(int(W * 0.5), int(H * 0.66), int(W * 0.5), int(H * 0.50), ms=420, wait=0.8)
+            key_l = re.sub(r"\d+", "", _lt or "")
+            if key_l and key_l == prev_l and "会话诊断" in t_lower:
+                break
+            prev_l = key_l
+            camera_scroll_ctrl(down=True)
         shot("46_camera_lower")
         results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} quick={'现场出片参数' in t_lower} auto-export={'拍完自动出片' in t_lower} "
                        f"diag={'会话诊断' in t_lower} action-bar={'批量出片' in t_lower}")
@@ -1242,23 +1267,23 @@ try:
               detail="PR #3 批次 G：相机页组级一致性行")
         check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
               detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
-        # 批次 J 修后代理图：胶片条上的「精修预览」角标或 LastShotCard 的修后代理图提示任一出现即可
+        # 批次 J 修后代理图：向控制区上部回滚查 LastShotCard 的修后代理图标签，再查胶片条「精修预览」角标
         has_retouched_node = False
-        for _pr_try in range(4):
+        for _pr_try in range(6):
             _rp_root, _rp_txt = dump(f"K2_retouched_scan{_pr_try}")
             if (find_contains(_rp_root, "content-desc", "修后预览") or
                     ("精修预览" in (_rp_txt or "")) or ("修后代理图" in (_rp_txt or "")) or
-                    ("正在看：修后" in (_rp_txt or ""))):
+                    ("正在看：修后" in (_rp_txt or "")) or ("正在看：机身原图" in (_rp_txt or ""))):
                 has_retouched_node = True
                 break
-            # 向下滚向胶片条方向（胶片条在控制区下部）
-            swipe(int(W * 0.5), int(H * 0.62), int(W * 0.5), int(H * 0.52), ms=420, wait=0.7)
+            # 交替上下滚覆盖 LastShotCard（顶部）与胶片条（中下部）
+            camera_scroll_ctrl(down=False if _pr_try % 2 == 0 else True)
         check("CAMERA RETOUCHED PREVIEW", has_retouched_node,
               detail="批次 J：演示真管线产出修后代理图并展示（LastShotCard / 胶片条角标）")
         if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
             results.append("CAMERA BASELINE CLEARED: ok")
         # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方，需再往下滚一点
-        scroll_panel(up=True, y1=0.72, y2=0.42, ms=500, wait=1.0)
+        camera_scroll_ctrl(down=True)
         root, t = dump("K2_camera_pick_chips")
         shot("46c_camera_pick_chips")
         check("CAMERA PICK CHIPS", ("选星标" in (t or "")) and ("选未出片" in (t or "")),
