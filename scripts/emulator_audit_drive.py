@@ -1267,17 +1267,17 @@ try:
               detail="PR #3 批次 G：相机页组级一致性行")
         check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
               detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
-        # 批次 J 修后代理图：向控制区上部回滚查 LastShotCard 的修后代理图标签，再查胶片条「精修预览」角标
+        # 批次 J 修后代理图：向控制区上部连续回滚到顶（只往一个方向，不交替抵消），
+        # 让位于顶部的 LastShotCard（修后代理图 + 「正在看：修后代理图」标签）进入可见视口。
         has_retouched_node = False
-        for _pr_try in range(6):
+        for _pr_try in range(7):
             _rp_root, _rp_txt = dump(f"K2_retouched_scan{_pr_try}")
             if (find_contains(_rp_root, "content-desc", "修后预览") or
                     ("精修预览" in (_rp_txt or "")) or ("修后代理图" in (_rp_txt or "")) or
-                    ("正在看：修后" in (_rp_txt or "")) or ("正在看：机身原图" in (_rp_txt or ""))):
+                    ("正在看：修后" in (_rp_txt or "")) or ("修后预览已生成" in (_rp_txt or ""))):
                 has_retouched_node = True
                 break
-            # 交替上下滚覆盖 LastShotCard（顶部）与胶片条（中下部）
-            camera_scroll_ctrl(down=False if _pr_try % 2 == 0 else True)
+            camera_scroll_ctrl(down=False)
         check("CAMERA RETOUCHED PREVIEW", has_retouched_node,
               detail="批次 J：演示真管线产出修后代理图并展示（LastShotCard / 胶片条角标）")
         if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
