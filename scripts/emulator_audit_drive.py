@@ -280,28 +280,29 @@ def tap_switch_near(label, name, root=None, wait=1.2, max_dy=200):
     if not labels:
         results.append(f"SWITCH {name}: label '{label}' not found")
         return False
-    # 标签可能出现两次（GroupLabel + 行内 Text）：取与候选开关 y 最近的那一对
+    # 在标签 y 附近（默认 ±110px 内）找 checkable+clickable 节点：既兼容旧独立 Switch，
+    # 也兼容 ParamSwitchRow 整行 toggleable；FilterChip 通常在上方几百像素处（dy>200），天然排除。
     best = None
+    limit_y = min(max_dy, 110)
     for n in root.iter("node"):
         if n.get("checkable") != "true" or n.get("clickable") != "true":
             continue
         c = bounds_center(n)
-        if not c or c[0] <= W * 0.55:
+        if not c:
             continue
         dy = min(abs(c[1] - lc[1]) for lc in labels)
         if best is None or dy < best[0]:
             best = (dy, c, n.get("checked"))
-    if best is None or best[0] > max_dy:
-        # R4：ParamSwitchRow 整行 toggleable（点 label 即可切换开关），
-        # 右侧 Switch 本体 onCheckedChange=null（clickable=false）→ 直接点标签中心。
+    if best is None or best[0] > limit_y:
+        # 兜底：直接点 label 文字（Row 可点时有效）
         lc = labels[0]
         run(["shell", "input", "tap", str(lc[0]), str(lc[1])])
-        results.append(f"SWITCH TAP {name}: row-toggle via label '{label}' at {lc}")
+        results.append(f"SWITCH TAP {name}: fallback tap label '{label}' at {lc}")
         time.sleep(wait)
         return True
     dy, c, checked_before = best
     run(["shell", "input", "tap", str(c[0]), str(c[1])])
-    results.append(f"SWITCH TAP {name}: near '{label}' at {c} (dy={dy}, checked={checked_before})")
+    results.append(f"SWITCH TAP {name}: row/switch near '{label}' at {c} (dy={dy}, checked={checked_before})")
     time.sleep(wait)
     return True
 
@@ -883,23 +884,22 @@ if applied:
         m_before = re.search(r"(\d+)%", dial_before)
         cur_pct = int(m_before.group(1)) if m_before else None
         c = bounds_center(dial)
-        # StrengthDialAccumulator 相对角累积器：绕环顺时针方向移动一段弧，读数应增大（受 100% 上限钳制）。
-        # 起点正上方（0°）→ 终点正右方（+90°，预期 +25%），若当前已在 90% 以上则改逆时针拖向左方（-90°，预期减小）。
+        # StrengthDialAccumulator 相对角累积器：发**一次连续** input swipe，起点正上方（0°），
+        # 终点正右方（+90°）或正左方（-90°）；半径取环宽 0.38（落在环轨道上，不在空心圆内部）。
+        # 正上方→正右方 = 顺时针 +90°（增）；正上方→正左方 = 逆时针 -90°（减）。
+        mb2 = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", dial.get("bounds", ""))
+        rad = (int(mb2.group(3)) - int(mb2.group(1))) * 0.38 if mb2 else 90
         if (cur_pct or 100) < 85:
-            sx, sy = c[0], c[1] - 60
-            ex, ey = c[0] + 60, c[1]
+            sx, sy = c[0], int(c[1] - rad)
+            ex, ey = int(c[0] + rad), c[1]
             expect_inc = True
         else:
-            sx, sy = c[0], c[1] - 60
-            ex, ey = c[0] - 60, c[1]
+            sx, sy = c[0], int(c[1] - rad)
+            ex, ey = int(c[0] - rad), c[1]
             expect_inc = False
-        # 顺时针/逆时针短弧分两段 swipe，确保角度累积器收到连续手势事件
-        midx = int((sx + ex) / 2 + (12 if expect_inc else -12))
-        midy = int((sy + ey) / 2 - 12)
-        run(["shell", "input", "swipe", str(sx), str(sy), str(midx), str(midy), "260"])
-        time.sleep(0.12)
-        run(["shell", "input", "swipe", str(midx), str(midy), str(ex), str(ey), "260"])
-        time.sleep(1.0)
+        results.append(f"DIAL SWIPE: ({sx},{sy}) -> ({ex},{ey}) r={rad:.0f} inc={expect_inc}")
+        run(["shell", "input", "swipe", str(sx), str(sy), str(ex), str(ey), "700"])
+        time.sleep(1.2)
         root3, t3 = dump("26c_dial_after")
         vis3 = visible_node(root3, "content-desc", "预设强度", contains=True)
         dial_after = (vis3[0][1].get("content-desc") or "") if vis3 else ""
@@ -1046,11 +1046,11 @@ tap("text", "导出到相册", "52_export_go", wait=1.5, contains=True, allow_mi
 receipt = False
 for _ in range(14):
     root, t = dump("receipt_poll")
-    if t and "已导出" in t and "再导一次" in t:
+    if t and ("已保存到相册" in t or "已导出" in t) and "再导一次" in t:
         receipt = True
         break
     time.sleep(2.5)
-check("RECEIPT SHOWN", receipt, detail="已导出 + 再导一次")
+check("RECEIPT SHOWN", receipt, detail="导出成功文案（已保存到相册/已导出）+ 再导一次")
 shot("53_export_receipt")
 root, t = dump("after_done")
 if t and "导出到系统相册" in t:
@@ -1222,18 +1222,19 @@ try:
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
             check("CAMERA BATCH", "批量完成" in (t or ""))
 
-        # 下半页：预设 / 自动出片开关 / 会话诊断。v0.9.7 起控制区自己滚、取景框恒在上半屏；
-        # 选片时已经滚到底，「出片预设」若被顶出视口就往回滚一点再读一次（两处读到的合并判断）。
-        swipe(int(W * 0.5), int(H * 0.72), int(W * 0.5), int(H * 0.40), ms=500, wait=1.4)
-        root, t = dump("K2_camera_lower")
+        # 下半页：控制区自己滚。R3 新增「现场出片参数」3 行把上方内容推高了，
+        # 固定大步幅会跳过「出片预设」——改为向上回滚到底部操作条上方（控制区顶部）再小步幅逐屏累积。
+        for _up in range(5):
+            swipe(int(W * 0.5), int(H * 0.45), int(W * 0.5), int(H * 0.78), ms=450, wait=0.8)
+        t_lower = ""
+        for _down in range(6):
+            _lr, _lt = dump(f"K2_camera_lower_scan{_down}")
+            t_lower += _lt or ""
+            if ("出片预设" in t_lower) and ("现场出片参数" in t_lower) and ("会话诊断" in t_lower):
+                break
+            swipe(int(W * 0.5), int(H * 0.66), int(W * 0.5), int(H * 0.50), ms=420, wait=0.8)
         shot("46_camera_lower")
-        t_lower = t or ""
-        if "出片预设" not in t_lower:
-            swipe(int(W * 0.5), int(H * 0.55), int(W * 0.5), int(H * 0.80), ms=400, wait=1.2)
-            root, t2 = dump("K2_camera_lower_top")
-            shot("46b_camera_lower_top")
-            t_lower += t2 or ""
-        results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} auto-export={'拍完自动出片' in t_lower} "
+        results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} quick={'现场出片参数' in t_lower} auto-export={'拍完自动出片' in t_lower} "
                        f"diag={'会话诊断' in t_lower} action-bar={'批量出片' in t_lower}")
         check("CAMERA LOWER PRESETS", "出片预设" in t_lower)
         check("CAMERA AUTO EXPORT ROW", "拍完自动出片" in t_lower)
@@ -1241,15 +1242,17 @@ try:
               detail="PR #3 批次 G：相机页组级一致性行")
         check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
               detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
-        # 批次 J 修后代理图：批量出片（演示管线跑真 sRGB 渲染）后应已产出修后代理图与预览角标
-        t_ret_prev = (t_lower or "") + (t or "")
-        # 之前选中选完后批量成功；往上滚一点让胶片条/LastShotCard 进视口
-        t_prev_root, _tx = dump("K2_retouched_probe")
-        has_retouched_node = bool(find_contains(t_prev_root, "content-desc", "修后预览")) or ("修后代理图" in (_tx or "") or "精修预览" in (_tx or ""))
-        if not has_retouched_node:
-            swipe(int(W * 0.5), int(H * 0.45), int(W * 0.5), int(H * 0.72), ms=450, wait=1.0)
-            _r2, _x2 = dump("K2_retouched_probe2")
-            has_retouched_node = bool(find_contains(_r2, "content-desc", "修后预览")) or ("精修预览" in (_x2 or "") or "修后代理图" in (_x2 or ""))
+        # 批次 J 修后代理图：胶片条上的「精修预览」角标或 LastShotCard 的修后代理图提示任一出现即可
+        has_retouched_node = False
+        for _pr_try in range(4):
+            _rp_root, _rp_txt = dump(f"K2_retouched_scan{_pr_try}")
+            if (find_contains(_rp_root, "content-desc", "修后预览") or
+                    ("精修预览" in (_rp_txt or "")) or ("修后代理图" in (_rp_txt or "")) or
+                    ("正在看：修后" in (_rp_txt or ""))):
+                has_retouched_node = True
+                break
+            # 向下滚向胶片条方向（胶片条在控制区下部）
+            swipe(int(W * 0.5), int(H * 0.62), int(W * 0.5), int(H * 0.52), ms=420, wait=0.7)
         check("CAMERA RETOUCHED PREVIEW", has_retouched_node,
               detail="批次 J：演示真管线产出修后代理图并展示（LastShotCard / 胶片条角标）")
         if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
