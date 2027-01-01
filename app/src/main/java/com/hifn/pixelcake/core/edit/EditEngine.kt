@@ -236,8 +236,8 @@ object EditEngine {
         // 零转换）。带级收窄：分带只读裁剪窗口的行、只写窗口内的列 —— 暗角/颗粒等
         // 画幅几何量按**裁剪后**画幅计算，与 sRGB（先裁后渲）及预览逐位一致。
         crop: CropRect? = null,
-        onProgress: (Int) -> Boolean = { true },
-        notesOut: MutableList<String>? = null
+        notesOut: MutableList<String>? = null,
+        onProgress: (Int) -> Boolean = { true }
     ): Bitmap? {
         val src = RawLinearSource.open(path, maxLongSide) ?: return null
         return try {
