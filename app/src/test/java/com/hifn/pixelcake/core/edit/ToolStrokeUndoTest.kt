@@ -76,6 +76,6 @@ class ToolStrokeUndoTest {
         u.record(s0)
         val s1 = s0 + (0.3f to 0.4f)
         val prev = u.undo(s1)!!
-        assertEquals(listOf(0.2f), key(prev))
+        assertEquals(listOf(0.1f), key(prev))
     }
 }
