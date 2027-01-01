@@ -405,7 +405,7 @@ private fun AppRoot(settings: AppSettings) {
     var gestureBrushBefore by remember { mutableStateOf<List<Pair<Float, Float>>?>(null) }
     var gestureInpaintBefore by remember { mutableStateOf<List<InpaintSpot>?>(null) }
     var gestureEraseBefore by remember { mutableStateOf<List<com.hifn.pixelcake.core.edit.NormalizedStroke>?>(null) }
-    var toolUndoRev by remember { mutableIntStateOf(0) }
+    var toolUndoRev by remember { mutableStateOf(0) }
     // 「描迹到上限」是否已经提示过（v0.9.x）。到 [MAX_BRUSH_STROKES] 之后新笔触被**静默丢弃** ——
     // 用户只会看到「我明明还在画，蒙版却不动了」，没有任何解释。这里给**一次**提示，
     // 用布尔位而不是每次到顶都写状态行：描迹回调是 60~120Hz 的，逐帧写状态会把状态行刷爆。
@@ -634,8 +634,9 @@ private fun AppRoot(settings: AppSettings) {
                                     faceAnchor = faceAnchor,
                                     landmarks = landmarks.orEmpty(),
                                     personMask = personMask, layers = layerStack,
-                                    notesOut = retouchNotes
-                                ) { !renderJob.isActive }
+                                    notesOut = retouchNotes,
+                                    isCancelled = { !renderJob.isActive }
+                                )
                             } else {
                                 // ⚠️ 人像精修已经**收进** renderIntoSrgb：阶段顺序必须是
                                 // `调色 → 精修 → 细节`，与两条 RAW 入口同序。
@@ -1590,8 +1591,8 @@ private fun AppRoot(settings: AppSettings) {
                     },
                     onToolUndo = {
                         when (retouchTool) {
-                            "skin" -> brushToolUndo.undo(brushStrokes)?.let { brushStrokes = it; toolUndoRev++ }
-                            "blemish" -> inpaintToolUndo.undo(inpaintSpots)?.let { inpaintSpots = it; toolUndoRev++ }
+                            "skin" -> brushToolUndo.undo(brushStrokes)?.let { prev -> brushStrokes = prev; toolUndoRev++ }
+                            "blemish" -> inpaintToolUndo.undo(inpaintSpots)?.let { prev -> inpaintSpots = prev; toolUndoRev++ }
                             "blemishErase" -> eraseToolUndo.undo(retouch.blemishExclusions)?.let {
                                 retouch = retouch.copy(blemishExclusions = it); toolUndoRev++
                             }
@@ -1600,8 +1601,8 @@ private fun AppRoot(settings: AppSettings) {
                     },
                     onToolRedo = {
                         when (retouchTool) {
-                            "skin" -> brushToolUndo.redo(brushStrokes)?.let { brushStrokes = it; toolUndoRev++ }
-                            "blemish" -> inpaintToolUndo.redo(inpaintSpots)?.let { inpaintSpots = it; toolUndoRev++ }
+                            "skin" -> brushToolUndo.redo(brushStrokes)?.let { next -> brushStrokes = next; toolUndoRev++ }
+                            "blemish" -> inpaintToolUndo.redo(inpaintSpots)?.let { next -> inpaintSpots = next; toolUndoRev++ }
                             "blemishErase" -> eraseToolUndo.redo(retouch.blemishExclusions)?.let {
                                 retouch = retouch.copy(blemishExclusions = it); toolUndoRev++
                             }

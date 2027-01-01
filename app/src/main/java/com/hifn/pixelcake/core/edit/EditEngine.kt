@@ -105,8 +105,8 @@ object EditEngine {
         landmarks: List<FaceLandmarks> = emptyList(),
         personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
-        isCancelled: () -> Boolean = { false },
-        notesOut: MutableList<String>? = null
+        notesOut: MutableList<String>? = null,
+        isCancelled: () -> Boolean = { false }
     ): Boolean {
         val w = base.width
         val h = base.height
@@ -165,8 +165,8 @@ object EditEngine {
         landmarks: List<FaceLandmarks> = emptyList(),
         personMask: RetouchMask? = null,
         layers: LayerStack = LayerStack.EMPTY,
-        isCancelled: () -> Boolean = { false },
-        notesOut: MutableList<String>? = null
+        notesOut: MutableList<String>? = null,
+        isCancelled: () -> Boolean = { false }
     ): Boolean {
         val w = base.width
         val h = base.height
