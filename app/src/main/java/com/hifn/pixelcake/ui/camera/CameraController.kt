@@ -178,36 +178,74 @@ class CameraController(
     /** 取消自动出片（当前这张结束后停止后续自动出片并打断批量循环）。 */
     fun cancelAutoOutput() {
         batchCancel.set(true)
+        // 系留自动出片的 isCancelled 读的是 tetherCancelRequested（不是 batchCancel）：
+        // 只置 batchCancel 时确认按钮对自动出片实际是死代码。
+        tetherCancelRequested.set(true)
     }
 
     private suspend fun applyItemPreview(item: CameraBatch.ItemResult) {
         if (!item.ok) return
-        val proxyBmp = item.proxyPath?.let { p ->
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p) }
+        // 降采样解码：代理图磁盘上是 1440/1280px，直接 decodeFile 再把 60+ 张缓进
+        // retouchedThumbs 峰值可达数百 MB。缩略图缓存只要 THUMB_EDGE，大图只留当前一张。
+        val proxyThumb = item.proxyPath?.let { p ->
+            withContext(Dispatchers.IO) { decodeScaledFile(p, THUMB_EDGE) }
         }
-        if (proxyBmp != null) {
+        if (proxyThumb != null) {
             if (retouchedThumbs.size > 60) retouchedThumbs.clear()
-            retouchedThumbs[item.handle] = proxyBmp
+            retouchedThumbs[item.handle] = proxyThumb
         }
-        val origBmp = item.originalPath?.let { p ->
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p) }
+        val proxyLarge = item.proxyPath?.let { p ->
+            withContext(Dispatchers.IO) { decodeScaledFile(p, LAST_SHOT_EDGE) }
+        } ?: proxyThumb
+        val origLarge = item.originalPath?.let { p ->
+            withContext(Dispatchers.IO) { decodeScaledFile(p, LAST_SHOT_EDGE) }
         }
         val h = item.handle
         val prev = lastShot
-        val isCurrentOrLatest = prev?.handle == h || prev?.handle == 0 || prev == null
-        if (isCurrentOrLatest) {
-            lastShot = LastShot(
-                title = prev?.title?.ifBlank { item.filename } ?: item.filename,
-                status = (if (item.outUri != null) "已导出到相册 ✓" else "修后预览已生成 ✓") + " · ${item.status}",
-                ok = true,
-                preview = prev?.preview,
-                retouched = proxyBmp,
-                originalForCompare = origBmp ?: prev?.originalForCompare ?: prev?.preview,
-                paramSummary = item.paramSummary.ifBlank { prev?.paramSummary ?: "" },
-                handle = h
-            )
-        }
+        val sameShot = prev?.handle == h
+        // 每张成功结果都刷新 LastShot（旧判据在批量里第一张就把 handle 锁死，
+        // 后续照片的预览永远上不了 LastShotCard）。
+        lastShot = LastShot(
+            title = if (sameShot) prev?.title?.ifBlank { item.filename } ?: item.filename else item.filename,
+            status = (if (item.outUri != null) "已导出到相册 ✓" else "修后预览已生成 ✓") + " · ${item.status}",
+            ok = true,
+            preview = if (sameShot) prev?.preview else null,
+            retouched = proxyLarge,
+            originalForCompare = origLarge ?: if (sameShot) {
+                prev?.originalForCompare ?: prev?.preview
+            } else null,
+            paramSummary = item.paramSummary.ifBlank {
+                if (sameShot) prev?.paramSummary ?: "" else ""
+            },
+            handle = h
+        )
     }
+
+    /** 按长边上限降采样解码文件（先 inSampleSize 再精缩）；失败返回 null。 */
+    private fun decodeScaledFile(path: String, maxEdge: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longEdge / sample > maxEdge * 1.6) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+        val actual = maxOf(bmp.width, bmp.height)
+        if (actual <= maxEdge) {
+            bmp
+        } else {
+            val k = maxEdge.toFloat() / actual
+            val scaled = Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * k).toInt().coerceAtLeast(1),
+                (bmp.height * k).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== bmp) bmp.recycle()
+            scaled
+        }
+    }.getOrNull()
 
 
     /**
@@ -689,7 +727,7 @@ class CameraController(
         // 机身新增对象的事件可能来自 USB 事件线程：转回主线程再唤醒自动出片
         g.onObjectAdded = { scope.launch { tetherWake.send(Unit) } }
         scope.launch { loadPresets() }
-        scope.launch { restorePersistedPreviews() }
+        scope.launch { restorePersistedPreviews(g) }
         scope.launch { refreshPhotos(g) }
     }
 
@@ -1560,13 +1598,20 @@ class CameraController(
      * 失败写入可观察的 [thumbFailed]，界面显示占位+文件名而不是无限转圈；
      * 用户点占位上的「重试」走 [retryThumb] 把句柄移出失败集再拉一次。
      */
-    /** 批次 J：冷启动/重连后把上次落盘的修后代理图索引读回内存，胶片条直接优先显示修后图。 */
-    private suspend fun restorePersistedPreviews() {
-        val records = withContext(Dispatchers.IO) { CameraPreviewStore.loadIndex(context) }
+    /**
+     * 批次 J：冷启动/重连后把上次落盘的修后代理图索引读回内存，胶片条直接优先显示修后图；
+     * 同时恢复「已导出」账本，让跨重连后的「只选还没出片的」仍然准确。
+     */
+    private suspend fun restorePersistedPreviews(g: CameraGateway) {
+        val tag = g.storeTag
+        val records = withContext(Dispatchers.IO) { CameraPreviewStore.loadIndex(context, tag) }
+        if (gateway !== g) return
+        val exported = records.values.filter { it.exported }.map { it.handle }.toSet()
+        if (exported.isNotEmpty()) exportedHandles = exportedHandles + exported
         for ((handle, rec) in records.entries.sortedBy { it.value.updatedAtMs }.takeLast(60)) {
             if (retouchedThumbs.containsKey(handle)) continue
-            val bmp = CameraPreviewStore.decodeProxy(context, rec)
-            if (bmp != null) retouchedThumbs[handle] = bmp
+            val bmp = CameraPreviewStore.decodeProxy(context, tag, rec)
+            if (bmp != null && gateway === g) retouchedThumbs[handle] = bmp
         }
     }
 
@@ -1768,6 +1813,8 @@ class CameraController(
         const val LIVE_EDGE = 1280
         const val SHOT_PREVIEW_EDGE = 1024
         const val THUMB_EDGE = 320
+        /** LastShotCard 展示用代理图解码上限（单张，不进 60 张缩略图缓存）。 */
+        const val LAST_SHOT_EDGE = 1080
         const val THUMB_CACHE_MAX = 300
         const val DIAG_KEEP = 60
     }

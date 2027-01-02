@@ -297,7 +297,9 @@ fun SettingsScreen(
                             TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = {
                                 confirmCacheClear = false
                                 cacheScope.launch(Dispatchers.IO) {
-                                    context.cacheDir.clearChildren()
+                                    // 保留 camera 子目录：里面是相机拉取的 RAW/JPEG，会话存档
+                                    // （SessionRecord.srcUri）可能仍引用它；该目录由相机侧按 1 小时自行清理。
+                                    context.cacheDir.clearChildren(keep = setOf("camera"))
                                     cacheMiB = context.cacheDir.dirSizeBytes() / (1024L * 1024L)
                                 }
                                 cacheMiB = null
@@ -772,9 +774,9 @@ private fun <T> ChipSelector(
 private fun File.dirSizeBytes(): Long =
     walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
-/** 清空目录内容但保留目录本身。 */
-private fun File.clearChildren() {
+/** 清空目录内容但保留目录本身；[keep] 中的一级子项保留（如被会话引用的相机缓存）。 */
+private fun File.clearChildren(keep: Set<String> = emptySet()) {
     listFiles()?.forEach { child ->
-        runCatching { child.deleteRecursively() }
+        if (child.name !in keep) runCatching { child.deleteRecursively() }
     }
 }

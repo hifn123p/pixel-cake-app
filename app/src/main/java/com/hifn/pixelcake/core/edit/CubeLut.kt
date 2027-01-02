@@ -144,14 +144,8 @@ object CubeLutRegistry {
         val ctx = appContext ?: return null
         val lut = runCatching {
             ctx.assets.open("luts/$id.pcub3").use { input ->
-                val buf = ByteArray(input.available())
-                var off = 0
-                while (off < buf.size) {
-                    val n = input.read(buf, off, buf.size - off)
-                    if (n < 0) break
-                    off += n
-                }
-                CubeLut.parse(buf.copyOf(off))
+                // 不用 available() 定长分配（流实现不保证返回剩余总字节）；readBytes 读全。
+                CubeLut.parse(input.readBytes())
             }
         }.getOrNull()
         cache[id] = lut

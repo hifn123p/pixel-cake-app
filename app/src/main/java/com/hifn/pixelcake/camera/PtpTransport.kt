@@ -225,6 +225,8 @@ class PtpTransport private constructor(
 
         val sent = bulkOut(command, BULK_TIMEOUT_MS)
         if (sent != command.size) {
+            // 命令可能只发出一部分：流已不可信，必须置失步（不能当普通失败继续用）。
+            markDesync("命令发送失败（$sent/${command.size} 字节）")
             return Transaction.failure(
                 operationCode, txId, "命令发送失败（$sent/${command.size} 字节）",
                 System.currentTimeMillis() - started
@@ -235,7 +237,7 @@ class PtpTransport private constructor(
             val wrote = bulkOut(packet, DATA_TIMEOUT_MS)
             if (wrote != packet.size) {
                 // 命令已发出、数据阶段只到了一半：相机在等剩余字节，流已错位。
-                desynced = true
+                markDesync("数据阶段发送失败（$wrote/${packet.size} 字节）")
                 return Transaction.failure(
                     operationCode, txId,
                     "数据阶段发送失败（$wrote/${packet.size} 字节）——会话已失步",
@@ -246,6 +248,7 @@ class PtpTransport private constructor(
 
         val headerBuf = ByteArray(PtpProtocol.HEADER_SIZE)
         var data: ByteArray? = null
+        var oversized: Long = -1L
         while (true) {
             if (!readExact(headerBuf, 0, headerBuf.size, BULK_TIMEOUT_MS)) {
                 return Transaction.failure(
@@ -262,13 +265,27 @@ class PtpTransport private constructor(
                 )
             }
             val len = header.payloadLength
-            if (len < 0 || len > maxDataBytes) {
-                markDesync("容器长度越界 length=${PtpProtocol.hex8(header.length)}")
+            if (len < 0) {
+                markDesync("容器长度未知 length=${PtpProtocol.hex8(header.length)}")
                 return Transaction.failure(
                     operationCode, txId,
-                    "容器长度越界（length=${PtpProtocol.hex8(header.length)}，上限 ${maxDataBytes}B）——会话已失步",
+                    "容器长度未知（length=${PtpProtocol.hex8(header.length)}）——会话已失步",
                     System.currentTimeMillis() - started
                 )
+            }
+            if (len > maxDataBytes) {
+                // 超大 Data 容器（例如比上限大的内联对象）：不能直接判失步就撒手 ——
+                // IN 端点上还留着整段负载。把它读完丢弃保持流对齐，再照常读 Response，
+                // 最后以「数据过大」失败返回；会话仍可用，不会因为一次超限整个报废。
+                if (!drainExact(len)) {
+                    return Transaction.failure(
+                        operationCode, txId,
+                        "数据过大（$len B）且丢弃负载失败——会话已失步",
+                        System.currentTimeMillis() - started
+                    )
+                }
+                oversized = len.toLong()
+                continue
             }
             val payload = if (len == 0) ByteArray(0) else ByteArray(len)
             if (len > 0 && !readExact(payload, 0, len, DATA_TIMEOUT_MS)) {
@@ -277,31 +294,51 @@ class PtpTransport private constructor(
                     System.currentTimeMillis() - started
                 )
             }
-            // ⚠️ 必须校验事务号：上一次被放弃的事务留下的响应会被这次当成自己的 ——
-            // `ok == true` 但数据是上一条命令的，这类「静默错位」在真机上极难定位。
-            if (header.transactionId != txId) {
-                markDesync("事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
-                return Transaction.failure(
-                    operationCode, txId,
-                    "事务号不匹配（期望 $txId，实际 ${header.transactionId}）——会话已失步",
-                    System.currentTimeMillis() - started
-                )
-            }
             when (header.type) {
+                PtpProtocol.CONTAINER_EVENT -> {
+                    // 标准 PTP Event 容器的事务号是 0xFFFFFFFF / 0（不是本次 txId）：
+                    // 必须在事务号校验之前分流，否则事件穿插会把正常事务误判成失步。
+                    DebugLog.d(
+                        DebugLog.TAG_CAMERA, "ptp event on bulk",
+                        mapOf("code" to PtpProtocol.hex4(header.code))
+                    )
+                    continue
+                }
                 PtpProtocol.CONTAINER_RESPONSE -> {
+                    if (header.transactionId != txId) {
+                        markDesync("事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
+                        return Transaction.failure(
+                            operationCode, txId,
+                            "事务号不匹配（期望 $txId，实际 ${header.transactionId}）——会话已失步",
+                            System.currentTimeMillis() - started
+                        )
+                    }
                     val respParams = (0 until payload.size / 4)
                         .map { PtpProtocol.readU32(payload, it * 4) }
                     logTransaction(operationCode, txId, header.code, data, started)
+                    if (oversized >= 0L) {
+                        return Transaction(
+                            operationCode, txId, header.code, null, header,
+                            "数据过大（$oversized B，上限 ${maxDataBytes}B）",
+                            System.currentTimeMillis() - started, respParams
+                        )
+                    }
                     return Transaction(
                         operationCode, txId, header.code, data, header, null,
                         System.currentTimeMillis() - started, respParams
                     )
                 }
-                PtpProtocol.CONTAINER_DATA -> data = payload
-                PtpProtocol.CONTAINER_EVENT -> DebugLog.d(
-                    DebugLog.TAG_CAMERA, "ptp event on bulk",
-                    mapOf("code" to PtpProtocol.hex4(header.code))
-                )
+                PtpProtocol.CONTAINER_DATA -> {
+                    if (header.transactionId != txId) {
+                        markDesync("事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
+                        return Transaction.failure(
+                            operationCode, txId,
+                            "事务号不匹配（期望 $txId，实际 ${header.transactionId}）——会话已失步",
+                            System.currentTimeMillis() - started
+                        )
+                    }
+                    data = payload
+                }
                 else -> {
                     markDesync("容器类型异常 ${PtpProtocol.containerTypeName(header.type)}")
                     return Transaction.failure(
@@ -312,6 +349,18 @@ class PtpTransport private constructor(
                 }
             }
         }
+    }
+
+    /** 读满 [length] 字节后丢弃（超大 Data 容器保流对齐用；缓冲分块复用，不整段分配）。 */
+    private fun drainExact(length: Int): Boolean {
+        val scratch = ByteArray(minOf(READ_CHUNK_BYTES, length.coerceAtLeast(1)))
+        var remaining = length
+        while (remaining > 0) {
+            val n = minOf(scratch.size, remaining)
+            if (!readExact(scratch, 0, n, DATA_TIMEOUT_MS)) return false
+            remaining -= n
+        }
+        return true
     }
 
     /** `GetObject` 的流式下载结果。 */
@@ -365,6 +414,7 @@ class PtpTransport private constructor(
         val command = PtpProtocol.encodeCommand(PtpProtocol.OP_GET_OBJECT, listOf(handle), txId)
         val sent = bulkOut(command, BULK_TIMEOUT_MS)
         if (sent != command.size) {
+            markDesync("GetObject 命令发送失败（$sent/${command.size} 字节）")
             return Download(
                 false, 0L, 0L, -1,
                 "命令发送失败（$sent/${command.size} 字节）",
@@ -377,10 +427,20 @@ class PtpTransport private constructor(
             return Download(false, 0L, 0L, -1, "读取数据头失败（见上一条 CAMERA 日志）", System.currentTimeMillis() - started)
         }
         val header = PtpProtocol.parseHeader(headerBuf)
-            ?: return Download(false, 0L, 0L, -1, "数据头非法", System.currentTimeMillis() - started)
+        if (header == null) {
+            markDesync("GetObject 数据头非法")
+            return Download(false, 0L, 0L, -1, "数据头非法", System.currentTimeMillis() - started)
+        }
 
         // 设备可能不发 Data、直接回错误响应（例如对象已被相机端删除）
         if (header.type == PtpProtocol.CONTAINER_RESPONSE) {
+            if (header.transactionId != txId) {
+                markDesync("GetObject 响应事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
+                return Download(
+                    false, 0L, 0L, header.code, "响应事务号不匹配——会话已失步",
+                    System.currentTimeMillis() - started
+                )
+            }
             DebugLog.d(
                 DebugLog.TAG_CAMERA, "ptp get object returned response",
                 mapOf("handle" to handle, "response" to PtpProtocol.responseName(header.code))
@@ -399,17 +459,25 @@ class PtpTransport private constructor(
                 System.currentTimeMillis() - started
             )
         }
-
-        val total = header.payloadLength.toLong()
-        if (total <= 0L) {
-            // 长度未知：不读负载，会话里留着整个 Data 容器没消费 ⇒ 只能作废。
-            markDesync("对象长度未知 length=${PtpProtocol.hex8(header.length)}")
+        if (header.transactionId != txId) {
+            markDesync("GetObject 数据事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
             return Download(
-                false, 0L, 0L, -1,
-                "对象长度未知或为空（length=${PtpProtocol.hex8(header.length)}）——会话已失步",
+                false, 0L, 0L, -1, "数据事务号不匹配——会话已失步",
                 System.currentTimeMillis() - started
             )
         }
+
+        val total = header.payloadLength.toLong()
+        if (total < 0L) {
+            // 长度未知（0xFFFFFFFF）：不读负载，会话里留着整个 Data 容器没消费 ⇒ 只能作废。
+            markDesync("对象长度未知 length=${PtpProtocol.hex8(header.length)}")
+            return Download(
+                false, 0L, 0L, -1,
+                "对象长度未知（length=${PtpProtocol.hex8(header.length)}）——会话已失步",
+                System.currentTimeMillis() - started
+            )
+        }
+        // total == 0 是合法的空 Data 容器：跳过数据循环，直接读后面的 Response。
 
         // 256KiB 一段交给整包缓冲读（readExact 内部按 64KiB / 整包对齐发请求）
         val chunk = ByteArray(DOWNLOAD_CHUNK_BYTES)
@@ -445,7 +513,12 @@ class PtpTransport private constructor(
         }
 
         val response = readContainer(PtpProtocol.OP_GET_OBJECT, txId)
-            ?: return Download(false, done, total, -1, "响应阶段读取失败", System.currentTimeMillis() - started)
+        if (response == null) {
+            // 响应阶段拿不到合法 Response = 流已不可信（readContainer 内部多数分支已 markDesync，
+            // 这里补上读超时等漏标路径），调用方必须丢弃该会话。
+            if (!desynced) markDesync("GetObject 响应读取失败")
+            return Download(false, done, total, -1, "响应阶段读取失败", System.currentTimeMillis() - started)
+        }
         val responseCode = response.code
         logTransaction(PtpProtocol.OP_GET_OBJECT, txId, responseCode, null, started)
         if (responseCode != PtpProtocol.RC_OK) {
@@ -494,12 +567,12 @@ class PtpTransport private constructor(
             )
             return null
         }
-        if (header.transactionId != txId) {
-            markDesync("响应事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
-            return null
-        }
         if (header.type != PtpProtocol.CONTAINER_RESPONSE) {
             markDesync("期望 Response，实际 ${PtpProtocol.containerTypeName(header.type)}")
+            return null
+        }
+        if (header.transactionId != txId) {
+            markDesync("响应事务号不匹配（期望 $txId，实际 ${header.transactionId}）")
             return null
         }
         return header
@@ -684,17 +757,42 @@ class PtpTransport private constructor(
     /** 事件端点排空循环（守护线程；[close] 经 [eventLock] 与它互斥）。 */
     private fun eventLoop() {
         val endpoint = endpointEvent ?: return
-        val buf = ByteArray(EVENT_BUFFER_BYTES)
+        // 按端点自报的最大包长分配，不能固定 64B（包长更大时会被截断或报错）。
+        val buf = ByteArray(maxOf(EVENT_BUFFER_BYTES, endpoint.maxPacketSize.coerceIn(8, 4096)))
+        var errorStreak = 0
         while (!closed) {
+            val startedMs = System.currentTimeMillis()
             val n = synchronized(eventLock) {
                 if (closed) return
                 runCatching { connection.bulkTransfer(endpoint, buf, buf.size, EVENT_TIMEOUT_MS) }
                     .getOrDefault(-1)
             }
             if (n < 0) {
-                // 超时是常态（没有事件时每 EVENT_TIMEOUT_MS 返回一次 -1）；连接已关则下一轮退出。
+                val elapsed = System.currentTimeMillis() - startedMs
+                // 正常超时（没事件时约等满 EVENT_TIMEOUT_MS）直接下一轮；
+                // 立刻返回 -1 是端点错误（如 interrupt 端点与 bulkTransfer 不匹配的 EINVAL），
+                // 旧版 `continue` 会 100% 空转烧 CPU，这里分类并退避。
+                if (elapsed >= EVENT_TIMEOUT_MS / 2) {
+                    errorStreak = 0
+                    continue
+                }
+                errorStreak += 1
+                if (errorStreak == 1 || errorStreak % 50 == 0) {
+                    DebugLog.w(
+                        DebugLog.TAG_CAMERA, "ptp event read failed",
+                        mapOf(
+                            "streak" to errorStreak,
+                            "ms" to elapsed,
+                            "ep" to endpoint.address,
+                            "type" to endpoint.type,
+                            "mtu" to endpoint.maxPacketSize
+                        )
+                    )
+                }
+                runCatching { Thread.sleep(if (errorStreak < 10) 20L else 100L) }
                 continue
             }
+            errorStreak = 0
             if (n < PtpProtocol.HEADER_SIZE) continue
             val code = PtpProtocol.readU16(buf, 6)
             val param = if (n >= PtpProtocol.HEADER_SIZE + 4) PtpProtocol.readU32(buf, 12) else 0
@@ -736,7 +834,7 @@ class PtpTransport private constructor(
         /** 单次 Bulk 读的失败重试次数（超时也计入）：5s × 3 才判失步。 */
         private const val MAX_READ_RETRIES = 3
         /** 内联数据集上限：覆盖 DeviceInfo / 属性块 / 取景帧 / 刚拍的 JPEG（≤ 约 25MB）。 */
-        private const val MAX_INLINE_BYTES = 32 shl 20
+        internal const val MAX_INLINE_BYTES = 32 shl 20
         /** 每次 Bulk 读请求的上限（64KiB 是所有合法 Bulk 包长 64 / 512 / 1024 的整数倍）。 */
         private const val READ_CHUNK_BYTES = 64 * 1024
         private const val DOWNLOAD_CHUNK_BYTES = 256 * 1024

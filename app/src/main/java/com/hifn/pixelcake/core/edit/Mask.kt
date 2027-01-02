@@ -25,10 +25,9 @@ interface RetouchMask {
 /**
  * 全幅恒强蒙版：`sample` 恒为 1，**O(1) 内存**（注意不是一整张 `FloatArray` —— 33MP 下那是 131MB）。
  *
- * 这是调用方表达「**未圈定局部作用域 ⇒ 作用域就是整幅**」的显式手段：
- * 编辑器在用户没画任何画笔描迹、且未启用自动蒙版时用它（见 `RetouchScale.editorSkinMask`），
- * 从而保留「滑杆一拖就有可见效果」；
- * 相机批量链路则显式传 `null`，表达「不执行」。两者都写在**调用点**，`null` 于是只有一种含义。
+ * 这是调用方表达「**作用域就是整幅**」的显式手段：预设缩略图等需要全幅预览的场景显式传它
+ * （见 `MainActivity.buildPresetThumbs`）；编辑器在无 ML 蒙版且无画笔描迹时按 R2 口径返回 `null`
+ * （不执行），相机批量链路缺少蒙版时同样传 `null`。语义都写在**调用点**，`null` 因而只有一种含义。
  */
 object FullMask : RetouchMask {
     override fun sample(px: Int, py: Int) = 1f

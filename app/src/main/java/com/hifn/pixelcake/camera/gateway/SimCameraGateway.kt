@@ -179,15 +179,16 @@ class SimCameraGateway(private val context: Context) : CameraGateway {
                     val ok = EditEngine.renderIntoSrgb(target, base, preset.params, rt, null)
                     val summary = CameraBatch.summaryOfParams(preset.name, preset.params, preset.retouch)
                     val rec = if (ok) CameraPreviewStore.save(
-                        context, photo.handle, target, base, preset.name,
+                        context, diagId, photo.handle, target, base, preset.name,
                         if (autoRetouch) "演示出片（真渲染）" else "仅调色预览（演示）",
-                        summary
+                        summary,
+                        exported = false
                     ) else null
                     val pxProxy = rec?.let {
-                        java.io.File(CameraPreviewStore.dir(context), it.proxyFileName).absolutePath
+                        java.io.File(CameraPreviewStore.dir(context, diagId), it.proxyFileName).absolutePath
                     }
                     val pxOrig = rec?.takeIf { it.originalFileName.isNotBlank() }?.let {
-                        java.io.File(CameraPreviewStore.dir(context), it.originalFileName).absolutePath
+                        java.io.File(CameraPreviewStore.dir(context, diagId), it.originalFileName).absolutePath
                     }
                     base.recycle()
                     target.recycle()

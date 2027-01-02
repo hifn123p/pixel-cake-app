@@ -74,11 +74,17 @@ object CustomPresets {
         prettyPrint = true
     }
 
-    fun decode(text: String): List<CustomPreset> = try {
+    fun decode(text: String): List<CustomPreset> = decodeOrNull(text).orEmpty()
+
+    /**
+     * 解析失败返回 null（与「合法但为空」的列表区分）。[Store.load] 靠它决定要不要
+     * 留 `.corrupt` 备份 —— 把合法的空预设文件误判为损坏会凭空制造垃圾备份。
+     */
+    internal fun decodeOrNull(text: String): List<CustomPreset>? = try {
         json.decodeFromString<CustomPresetFile>(text).presets
     } catch (t: Throwable) {
-        // 非 suspend、格式级失败：按「无自定义预设」继续（调用方保留坏文件留证）
-        emptyList()
+        // 非 suspend、格式级失败：返回 null
+        null
     }
 
     fun encode(list: List<CustomPreset>): String =
@@ -98,34 +104,48 @@ object CustomPresets {
     class Store(private val file: File) {
 
         fun load(): List<CustomPreset> {
-            if (!file.exists()) return emptyList()
-            val text = try {
-                file.readText()
-            } catch (t: Throwable) {
-                return emptyList()
-            }
-            val list = decode(text)
-            if (list.isEmpty() && text.isNotBlank()) {
-                // 解析失败但文件存在：留证（改名 .corrupt），避免下一次 save 覆盖掉用户数据
-                val backup = File(file.parentFile, file.name + ".corrupt")
-                if (!backup.exists()) {
-                    runCatching {
-                        file.copyTo(backup, overwrite = false)
-                    }
+            synchronized(storeLock) {
+                if (!file.exists()) return emptyList()
+                val text = try {
+                    file.readText()
+                } catch (t: Throwable) {
+                    return emptyList()
                 }
+                val list = decodeOrNull(text)
+                if (list == null && text.isNotBlank()) {
+                    // 只有真正解析失败才留证；合法的空列表（用户删光了预设）不算损坏。
+                    val backup = File(file.parentFile, file.name + ".corrupt")
+                    if (!backup.exists()) {
+                        runCatching {
+                            file.copyTo(backup, overwrite = false)
+                        }
+                    }
+                    return emptyList()
+                }
+                return list ?: emptyList()
             }
-            return list
         }
 
         /** 原子写（tmp + rename）；rename 失败（Windows 目标被占用等）退回直接覆盖。 */
         fun save(list: List<CustomPreset>) {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(encode(list))
-            if (!tmp.renameTo(file)) {
-                file.writeText(encode(list))
-                tmp.delete()
+            synchronized(storeLock) {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                val text = encode(list)
+                val renamed = runCatching {
+                    tmp.writeText(text)
+                    tmp.renameTo(file)
+                }.getOrDefault(false)
+                if (!renamed) {
+                    file.writeText(text)
+                    tmp.delete()
+                }
             }
+        }
+
+        private companion object {
+            /** 同一文件可能被多个 Store 实例访问（AppRoot / 设置页），锁必须跨实例共享。 */
+            val storeLock = Any()
         }
     }
 }

@@ -29,6 +29,8 @@ class RealCameraGateway(
 
     override val diagId: String get() = session.diagId
 
+    override val storeTag: String get() = session.storeTag
+
     override val remoteReady: Boolean get() = session.remoteReady
 
     // 能力表门控（审计 01 P0-3）：透传会话层按能力表拆出的三位，不在这里再猜。
@@ -193,7 +195,10 @@ class RealCameraGateway(
                 DebugLog.TAG_CAMERA, "close session failed",
                 mapOf("err" to (t.message ?: t.javaClass.simpleName))
             )
+        } finally {
+            // 取消/异常也必须在 finally 硬关底层 USB 连接（幂等）：旧版 CE 重抛后
+            // session.close() 不执行 ⇒ UsbDeviceConnection 永久泄漏。
+            session.close()
         }
-        session.close()
     }
 }

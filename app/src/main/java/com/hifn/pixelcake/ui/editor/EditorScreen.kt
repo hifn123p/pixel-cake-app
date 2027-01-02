@@ -330,6 +330,9 @@ fun EditorScreen(
     // 「点哪修哪」的命中测试数据源（探测 effect 顺手存下的那份，无额外推理）。
     // null = 模型不可用 ⇒ 拾取入口隐藏。
     objectMasks: ObjectMasks? = null,
+    // 人脸检测缓存键：与 MainActivity 渲染协程共用同一 mlCacheKey 口径（URI+尺寸+会话代次），
+    // 避免一键精修自造无 URI/epoch 的键导致换图命中旧图人脸并顶掉渲染缓存。
+    faceCacheKey: String = "",
     // P1-2 A2：与 MainActivity 的渲染/回收**同一把锁**。直方图 produceState 要读
     // `rendered` 的像素，而 `onBack` 会在锁内 recycle 它 —— 不进锁的话，「退出编辑器的
     // 瞬间直方图还在扫」就是一次真实的 use-after-recycle 崩溃窗口。
@@ -845,7 +848,10 @@ fun EditorScreen(
         if (!selection.oneClickEnabled || retouch.personAttribute != PersonAttribute.Auto) return@LaunchedEffect
         val ss = sceneInfo?.skinStats ?: return@LaunchedEffect
         val faces = withContext(Dispatchers.Default) {
-            MlFaceProvider.facesFor(oneClickCtx, original, "oneclick-face#" + original.width + "x" + original.height)
+            // 与渲染协程共用同一个 mlCacheKey（URI+尺寸+会话代次）：旧版自造无 URI/epoch 的键，
+            // 同尺寸换图会命中旧图人脸，且会在单槽缓存上把渲染协程的结果顶掉。
+            val key = faceCacheKey.ifEmpty { "oneclick-face#" + original.width + "x" + original.height }
+            MlFaceProvider.facesFor(oneClickCtx, original, key)
         }
         val areaRatio = faces?.maxOfOrNull { it.area }?.let { it / (original.width.toFloat() * original.height) } ?: 0f
         val cov = sceneInfo?.stats?.skinCoverage?.takeIf { it >= 0f } ?: ss.coverage

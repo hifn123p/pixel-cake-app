@@ -47,6 +47,9 @@ class LiteRtSkinMaskModel private constructor(
             val out = outputs[0].readFloat()
             if (out.size >= side * side * SkinMaskPostProcess.CLASSES) out else null
         } catch (t: Throwable) {
+            // OOM 必须原样上抛：Provider 靠它触发「本会话禁用 + 释放 native 模型」的熔断，
+            // 在这里吞成 null 会让熔断分支永远不可达。
+            if (t is OutOfMemoryError) throw t
             DebugLog.e(DebugLog.TAG_ML, "inference failed", kv("err", t))
             null
         }

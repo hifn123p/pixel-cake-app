@@ -429,9 +429,12 @@ private fun AppRoot(settings: AppSettings) {
     LaunchedEffect(Unit) {
         customPresets = withContext(Dispatchers.IO) { customPresetStore.load() }
     }
+    // 多次保存（连续保存/删除）必须按提交顺序串行落盘，否则并发 IO 可能乱序覆盖、
+    // 且共用同一个 .tmp 文件会互相踩踏。Mutex 的挂起等待是 FIFO 的。
+    val persistMutex = remember { Mutex() }
     val persistCustomPresets: (List<CustomPreset>) -> Unit = { list ->
         customPresets = list
-        scope.launch(Dispatchers.IO) { customPresetStore.save(list) }
+        scope.launch(Dispatchers.IO) { persistMutex.withLock { customPresetStore.save(list) } }
     }
     // 内置 + 自定义合成一份给编辑器/缩略图/相机批量 —— 全部按 Preset 同型消费。
     val allPresets = remember(customPresets) { Presets.ALL + customPresets.map { it.asPreset() } }
@@ -903,6 +906,43 @@ private fun AppRoot(settings: AppSettings) {
     // 顶栏「返回」按钮共用**同一条**安全回收路径。此前只有按钮走 onBack，
     // 系统返回没有任何处理（预测性返回手势下会直接退出 Activity）。
     val editorOnBack: () -> Unit = {
+                        // 退出前立即落盘当前会话：防抖（1.2s）窗口内退出时，nav 变化会让下方
+                        // 防抖收集器按「不在编辑器」直接跳过保存 ⇒ 最后一次编辑丢失。
+                        val leavingUri = srcUri
+                        if (leavingUri != null && imported != null) {
+                            val leavingRot = rotationQuarterTurns
+                            val leavingStrokes = brushStrokes
+                            val leavingBrushRadius = brushRadius
+                            val leavingSpots = inpaintSpots
+                            val leavingInpaintRadius = inpaintRadius
+                            val leavingEraseRadius = eraseRadius
+                            val leavingPresetId = activePresetId
+                            val (leavingTimeline, leavingPos) = history.exportTimeline()
+                            val leavingDocs = leavingTimeline.map {
+                                EditDocument(
+                                    params = it.params, retouch = it.retouch, layers = it.layers,
+                                    rotationQuarterTurns = it.rotationQuarterTurns,
+                                    crop = it.crop
+                                )
+                            }
+                            scope.launch(Dispatchers.IO) {
+                                SessionStore.save(
+                                    context,
+                                    SessionRecord(
+                                        srcUri = leavingUri.toString(),
+                                        rotationQuarterTurns = leavingRot,
+                                        position = leavingPos,
+                                        timeline = leavingDocs,
+                                        brushStrokes = leavingStrokes,
+                                        brushRadius = leavingBrushRadius,
+                                        inpaintSpots = leavingSpots,
+                                        inpaintRadius = leavingInpaintRadius,
+                                        eraseRadius = leavingEraseRadius,
+                                        activePresetId = leavingPresetId
+                                    )
+                                )
+                            }
+                        }
                         // ⚠️ 退出编辑器是这个文件里最危险的一段回收，请按下面的顺序读。
                         //
                         // 触发场景非常常见：拖完滑块**立刻**点返回。此刻渲染协程正在
@@ -1235,6 +1275,9 @@ private fun AppRoot(settings: AppSettings) {
                 null
             }
             if (dec == null) {
+                // 解码失败 = 会话作废：必须清档，否则这条死记录会让每次冷启动都重跑
+                // 恢复并报错，首页「继续上次编辑」也永远消不掉。
+                withContext(Dispatchers.IO) { SessionStore.clear(context) }
                 loading = false
                 status = EditorStatus(StatusKind.Error, "上次会话的照片已无法访问，已开新会话")
                 return@launch
@@ -1505,6 +1548,10 @@ private fun AppRoot(settings: AppSettings) {
                     // 对象作用域（批次 5）：可用性来自上面的预热探测；层列表是编辑状态的一部分。
                     objectScopesAvailable = objectScopesAvailable,
                     objectMasks = objectMasks,
+                    // 与渲染协程同一缓存键：复用同一次人脸推理，且换图/退出必失效
+                    faceCacheKey = mlCacheKey(
+                        srcUri, src.bitmap.width, src.bitmap.height, imageEpoch.get()
+                    ),
                     // P1-2 A2：直方图扫描与渲染/回收共用同一把锁（use-after-recycle 护栏）。
                     renderMutex = renderMutex,
                     // U4：图里没有对象的作用域在 chip 行逐个禁用。
@@ -1714,6 +1761,7 @@ private fun AppRoot(settings: AppSettings) {
                         if (history.redo()) {
                             applySnapshot(history.current)
                             historyRev++
+                            clearExportSuccess()
                         }
                     },
                     onExport = {
@@ -1762,6 +1810,11 @@ private fun AppRoot(settings: AppSettings) {
                             // P0-2 M-1：EXIF 回写的来源。在主线程捕获（Default 线程不读快照状态，
                             // 与 fmt/quality 同一条纪律）。
                             val exportSrcUri = srcUri
+                            // 旋转/裁剪是 Compose 快照状态，必须在主线程（进入 withContext 之前）
+                            // 捕获：否则长导出期间用户点旋转/裁剪，同一趟导出的蒙版映射与最终
+                            // 旋转会用上两个不同圈数（且违反「Default 线程不读快照状态」纪律）。
+                            val exportRotation = rotationQuarterTurns
+                            val exportCrop = cropRect
                             val mlKey = mlCacheKey(srcUri, img.bitmap.width, img.bitmap.height, imageEpoch.get())
                             // 降级导出（拿不到全分辨率时用当前预览）的兜底位图**必须在主线程、
                             // 进入 withContext 之前**取好，两个理由：
@@ -1782,6 +1835,10 @@ private fun AppRoot(settings: AppSettings) {
                             var exportedSize: Pair<Int, Int>? = null
                             val result: Pair<Uri?, String> = try {
                                 withContext(Dispatchers.Default) {
+                                    // 用主线程捕获的局部值遮蔽快照状态：本块内所有对这两个名的读取都来自局部 val，
+                                    // 既消除跨线程读快照，也保证整趟导出几何口径一致。
+                                    val rotationQuarterTurns = exportRotation
+                                    val cropRect = exportCrop
                                     val rawPath = img.rawCachePath
                                     if (rawPath != null) {
                                         // 全分辨率 RAW：边解码边分带渲染，不把 196MB 线性图搬进堆。
@@ -2362,13 +2419,12 @@ private fun memorySnapshot(context: Context? = null): Map<String, Any> {
 /**
  * 编辑器侧的皮肤蒙版（P1p-1b）：委托 [RetouchScale.editorSkinMask]，与相机批处理共用**同一换算口径**。
  *
- * 合成口径（`docs/PHASE_DESIGN_HISTORY.md`（P1+ 部分） §7）：
- * - [autoMask] 为 `null`（自动蒙版关闭/不可用）：无描迹 ⇒ [com.hifn.pixelcake.core.edit.FullMask]
- *   （作用域 = 整幅，滑杆即有可见效果）；有描迹 ⇒ 画笔栅格；
+ * 合成口径（`docs/PHASE_DESIGN_HISTORY.md`（P1+ 部分） §7，R2 新口径）：
+ * - [autoMask] 为 `null`（自动蒙版关闭/不可用）：无描迹 ⇒ `null`（皮肤类算子不执行）；有描迹 ⇒ 画笔栅格；
  * - [autoMask] 非 `null`：无描迹 ⇒ ML 蒙版；有描迹 ⇒ `max(ML, 画笔)`。
  *
- * 返回 `null` 仅表示「尺寸非法」。皮肤类算子「不执行」由相机批量链路显式传 `mask = null` 表达，
- * 与这里的口径一致（都写在调用点）。
+ * 返回 `null` 表示无作用域（不执行）或尺寸非法；需要全幅效果（如预设缩略图）的调用点显式传
+ * [com.hifn.pixelcake.core.edit.FullMask]，与相机批量链路的 `mask = null` 语义一致。
  */
 private fun buildSkinMask(
     w: Int,

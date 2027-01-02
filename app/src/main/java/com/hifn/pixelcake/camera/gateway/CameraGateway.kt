@@ -36,6 +36,13 @@ interface CameraGateway {
      */
     val diagId: String
 
+    /**
+     * 修后预览/参数记录的持久化目录键。
+     * 同一台机身跨重连必须稳定（真机按型号+序列号哈希，演示模式固定 `sim`），
+     * 这样「已导出」账本与代理图能跨连接恢复，且演示/真机/不同机身互不覆盖。
+     */
+    val storeTag: String get() = diagId
+
     /** 远程扩展（取景画面 / 遥控快门）在这条会话上是否可用。 */
     val remoteReady: Boolean
 

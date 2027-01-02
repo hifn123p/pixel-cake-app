@@ -1027,7 +1027,7 @@ BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
 1. 从**官方源**下载，记录 URL 与体积；
 2. 算 **SHA-256** 并钉在代码里校验（`MlMaskProvider.kt:144-149` 有先例）；
 3. **本地实测张量契约**（输入形状 / 归一化 / 输出形状 / 语义），不靠文档记忆；
-4. 逐文件核对许可，登记根 `NOTICE`（现有 5 条：LibRaw / LGPL / LiteRT+分割 / BlazeFace / FaceMesh）；
+4. 逐文件核对许可，登记根 `NOTICE`（现有 6 条，LibRaw 部分明确选择 CDDL-1.0 分支并随包附 LICENSE.CDDL）；
 5. 接入架构照抄 `MlMaskProvider` / `MlLandmarkProvider` 的既有模式：
    `createOrNull() → null` 收口 + GPU→CPU 级联 + 单槽缓存 + OOM 计数 + 会话禁用 + `diagnostics()`；
 6. **失效须整套降级**，不半残（姿态失效 ⇒ 回轮廓法并标注原因）；

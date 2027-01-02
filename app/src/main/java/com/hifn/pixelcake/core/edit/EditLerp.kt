@@ -29,7 +29,9 @@ fun EditParams.lerped(amount: Float): EditParams {
     fun pts(cur: List<Pair<Int, Int>>): List<Pair<Int, Int>> =
         if (cur.isEmpty()) cur
         else cur.map { (x, y) ->
-            val dy = ToneCurve.IDENTITY.firstOrNull { it.first == x }?.second ?: y
+            // 非三个标准锚点的自定义控制点回退到恒等线 y=x（而不是 dy=y ⇒ 原样不动），
+            // 否则导入的自定义曲线在强度环回退时完全不插值。
+            val dy = ToneCurve.IDENTITY.firstOrNull { it.first == x }?.second ?: x
             x to (dy + (y - dy) * amount).roundToInt().coerceIn(0, 255)
         }
     return copy(

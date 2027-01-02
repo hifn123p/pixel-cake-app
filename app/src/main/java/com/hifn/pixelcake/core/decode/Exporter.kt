@@ -64,7 +64,8 @@ object Exporter {
             ExportFormat.JPEG -> "image/jpeg" to "jpg"
             ExportFormat.PNG -> "image/png" to "png"
         }
-        val name = "PixelCake_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.$ext"
+        // 毫秒级时间戳：同秒连续导出不再撞名（MediaStore 遇到重名会悄悄加 (1)，破坏 DSC 关联）。
+        val name = "PixelCake_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.$ext"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, mime)
@@ -86,6 +87,15 @@ object Exporter {
                 } ?: false
             }
             if (!written) throw IllegalStateException("bitmap.compress failed for $name")
+            // 压缩**完成之后**才发现取消：文件已经存在于相册，必须删掉 ——
+            // 否则「取消导出」提示弹了、相册里却躺着一张用户没要的幽灵文件（A3 判据）。
+            if (isCancelled()) {
+                try { cr.delete(uri, null, null) } catch (_: Throwable) { /* 清理路径刻意吞 CE（闸门豁免） */ }
+                return@withContext null
+            }
+            // EXIF 必须在 IS_PENDING 清零之前回写：清零后文件立刻对相册/云同步可见，
+            // 此时再 saveAttributes() 重写会让扫描器读到未写 EXIF 的中间版本。
+            writeMinimalExif(cr, uri, exifFrom)
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             // update 返回 0（行未更新）时若照样返回 uri，这条 IS_PENDING=1 的记录就永久
@@ -94,13 +104,11 @@ object Exporter {
             if (cr.update(uri, values, null, null) == 0) {
                 throw IllegalStateException("IS_PENDING clear failed for $name")
             }
-            // 压缩**完成之后**才发现取消：文件已经存在于相册，必须删掉 ——
-            // 否则「取消导出」提示弹了、相册里却躺着一张用户没要的幽灵文件（A3 判据）。
+            // 发布后才发现取消：同样删掉，保证「取消后相册里没有该文件」。
             if (isCancelled()) {
                 try { cr.delete(uri, null, null) } catch (_: Throwable) { /* 清理路径刻意吞 CE（闸门豁免） */ }
                 return@withContext null
             }
-            writeMinimalExif(cr, uri, exifFrom)
             uri
         } catch (c: CancellationException) {
             // 协程取消不是失败：清掉 IS_PENDING 记录后**原样上抛**（与 Decoder/CameraBatch

@@ -177,14 +177,22 @@ object SonyRemote {
             get() = liveCapable
     }
 
-    /** PTP 数据类型宽度（字节）：1/2 = 1，3/4 = 2，5/6 = 4，7/8 = 8，9/10 = 16；其余 = 不认识（0）。 */
-    fun dataSize(datatype: Int): Int = when (datatype and 0x0F) {
-        1, 2 -> 1
-        3, 4 -> 2
-        5, 6 -> 4
-        7, 8 -> 8
-        9, 10 -> 16
-        else -> 0
+    /**
+     * PTP 标量数据类型宽度（字节）：1/2 = 1，3/4 = 2，5/6 = 4，7/8 = 8，9/10 = 16；其余 = 0。
+     * ⚠️ 字符串（0xFFFF）与数组类型（bit 0x4000 置位，0x4001..0x400A）**不是标量**：
+     * 旧实现用 `datatype and 0x0F` 把数组当成一个元素读，导致后续属性全部错位 —— 这里返回 0，
+     * 由 [parseStateBlock] 按各自长度前缀单独跳过。
+     */
+    fun dataSize(datatype: Int): Int {
+        if (datatype == 0xFFFF || (datatype and 0x4000) != 0) return 0
+        return when (datatype and 0x0F) {
+            1, 2 -> 1
+            3, 4 -> 2
+            5, 6 -> 4
+            7, 8 -> 8
+            9, 10 -> 16
+            else -> 0
+        }
     }
 
     /** 读一个小端数值；PTP 的奇数类型是有符号的，按位宽做符号扩展。 */
@@ -200,6 +208,24 @@ object SonyRemote {
             }
         }
         return value
+    }
+
+    /** 跳过一个 PTP 字符串（u8 字符数 + UTF-16LE）；越界返回 null。 */
+    private fun skipPtpString(payload: ByteArray, start: Int): Int? {
+        if (start < 0 || start >= payload.size) return null
+        val chars = payload[start].toInt() and 0xFF
+        val next = start + 1 + chars * 2
+        return if (next <= payload.size) next else null
+    }
+
+    /** 跳过一个 PTP 数组值（u32 元素个数 + count × elemSize）；越界/数量离谱返回 null。 */
+    private fun skipPtpArray(payload: ByteArray, start: Int, elemSize: Int): Int? {
+        if (start < 0 || start + 4 > payload.size) return null
+        val count = PtpProtocol.readU32(payload, start).toLong() and 0xFFFFFFFFL
+        val bytes = count * elemSize
+        val remain = (payload.size - (start + 4)).toLong()
+        if (bytes > remain) return null
+        return start + 4 + bytes.toInt()
     }
 
     /**
@@ -235,17 +261,29 @@ object SonyRemote {
                 continue
             }
             i += 2 // get/set 可见性 + sony 字节
-            val size = dataSize(datatype)
-            if (datatype == 0xFFFF) {
-                if (i >= payload.size) break
-                val elements = payload[i].toInt() and 0xFF
-                i += 1 + elements * 2
-            } else if (size > 0) {
-                if (i + size > payload.size) break
+            val isString = datatype == 0xFFFF
+            val isArray = (datatype and 0x4000) != 0
+            var scalarValue: Long? = null
+            if (isString) {
+                // 字符串记录同样是「出厂默认 + 当前值」两段，每段 u8 字符数 + UTF-16LE，
+                // 两段都要跳过，否则后续所有属性全部错位。
+                val afterDefault = skipPtpString(payload, i) ?: break
+                i = skipPtpString(payload, afterDefault) ?: break
+            } else if (isArray) {
+                // 数组类型 0x4001..0x400A：u32 元素个数 + 元素 × 元素宽度（默认/当前两段）。
+                val elemSize = dataSize(datatype and 0x3FFF)
+                if (elemSize <= 0) break
+                val afterDefault = skipPtpArray(payload, i, elemSize) ?: break
+                i = skipPtpArray(payload, afterDefault, elemSize) ?: break
+            } else {
+                val size = dataSize(datatype)
+                if (size <= 0) break // 不认识的数据类型：无法安全地继续往后走
+                if (i + size * 2 > payload.size) break
                 i += size // 出厂默认值
-                if (i + size > payload.size) break
-                val value = readValue(payload, i, size, datatype)
-                i += size
+                scalarValue = readValue(payload, i, size, datatype)
+                i += size // 当前值
+            }
+            scalarValue?.let { value ->
                 when (code) {
                     PROP_BATTERY_LEVEL -> if (value >= 0 && value <= 100) battery = value.toInt()
                     PROP_SHUTTER_SPEED -> shutter = value.toInt()
@@ -259,8 +297,6 @@ object SonyRemote {
                     PROP_OBJECT_IN_MEMORY -> inMemory = value.toInt()
                     else -> Unit
                 }
-            } else {
-                break // 不认识的数据类型：无法安全地继续往后走
             }
             if (i >= payload.size) {
                 record += 1
@@ -269,14 +305,27 @@ object SonyRemote {
             val form = payload[i].toInt() and 0xFF
             i += 1
             if (form == 0x01) {
+                if (isString || isArray) break // 范围只对标量有意义，无法安全跳过
+                val size = dataSize(datatype)
+                if (size <= 0 || i + 3 * size > payload.size) break
                 i += 3 * size // 范围：最小值、最大值、步长
             } else if (form == 0x02) {
                 if (i + 2 > payload.size) break
                 val elements = PtpProtocol.readU16(payload, i)
-                i += 2 + elements * size // 枚举
+                val elemSize = when {
+                    isString -> -1
+                    isArray -> dataSize(datatype and 0x3FFF)
+                    else -> dataSize(datatype)
+                }
+                if (elemSize <= 0) break
+                val dataBytes = elements.toLong() * elemSize
+                if (dataBytes > (payload.size - (i + 2)).toLong()) break
+                i += 2 + dataBytes.toInt() // 枚举
+            } else if (form != 0xFF && form != 0x00) {
+                record += 1
+                break
             }
             record += 1
-            if (form != 0x01 && form != 0x02 && form != 0xFF && form != 0x00) break
         }
         return CameraState(
             batteryPercent = battery,

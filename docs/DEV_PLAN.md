@@ -380,7 +380,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 | targetSdk 37 破坏性变更 | 全 | 中 | 见 §6.3 逐项验证 |
 | minSdk 36 分发面窄 | 全 | 低 | 自用阶段无碍；将来下调成本低 |
 | LUT 许可 | P1b | 低 | 只用 MIT/CC 可再分发源，保留 LICENSE/NOTICE；DNG/XMP 不用 |
-| LibRaw 静态链接合规（LGPL-2.1/CDDL-1.0） | P1b | 中 | 闭源 APK 静态链接触发 LGPL「可重新链接」义务；仓库根 `NOTICE` 已附许可与子模块 pin（`dde798dd`/`eb98e432`），分发前需复核 relink 可行性并提供对应 native 构建脚本（审查台账 F10） |
+| LibRaw 静态链接合规（LGPL-2.1/CDDL-1.0） | P1b | 低 | 已收口：按 **CDDL-1.0** 分支使用（仓库根 `NOTICE` 第 1 条），CDDL 允许静态链接，不触发 LGPL relink；`assets/NOTICE`、`assets/LICENSE.CDDL` 随包保留归因与许可全文（审查台账 F10，子模块 pin `dde798dd`/`eb98e432`） |
 
 ---
 

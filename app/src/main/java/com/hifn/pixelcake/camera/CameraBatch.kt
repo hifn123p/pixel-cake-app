@@ -153,11 +153,13 @@ object CameraBatch {
         val startedAll = System.currentTimeMillis()
         val items = ArrayList<ItemResult>()
         var cancelled = false
+        // 同一句柄只处理一次（重复选择/重复轮询不应重复下载导出）
+        val queue = photos.distinctBy { it.handle }
         // 阶段0批次A 真机诊断：整批入口一行，验收时先确认「跑的是哪批、套的什么预设」。
         DebugLog.i(
             DebugLog.TAG_CAMERA, "batch start",
             mapOf(
-                "total" to photos.size, "preset" to preset.name,
+                "total" to queue.size, "preset" to preset.name,
                 "presetId" to preset.id, "longEdge" to longEdge,
                 "autoRetouch" to autoRetouch,
                 "wbMode" to options.wbMode.name,
@@ -170,19 +172,27 @@ object CameraBatch {
         // 在异常处中断、`busy` 永不复位，界面永久停在「批量处理中…」。取消信号（CancellationException）
         // 必须原样抛出，不能被兜底吞掉，否则破坏结构化并发。
         try {
-            photos.forEachIndexed { index, photo ->
+            for ((index, photo) in queue.withIndex()) {
                 if (isCancelled()) {
                     if (!cancelled) {
                         DebugLog.w(
                             DebugLog.TAG_CAMERA, "batch cancelled at file boundary",
                             mapOf(
-                                "nextIndex" to (index + 1), "total" to photos.size,
-                                "remaining" to (photos.size - index)
+                                "nextIndex" to (index + 1), "total" to queue.size,
+                                "remaining" to (queue.size - index)
                             )
                         )
                     }
                     cancelled = true
-                    return@forEachIndexed
+                    continue
+                }
+                // 会话已失步/断开：继续跑只会每张立刻失败，直接收场。
+                if (session.isBroken) {
+                    DebugLog.w(
+                        DebugLog.TAG_CAMERA, "batch stopped: session broken",
+                        mapOf("sid" to session.diagId, "processed" to items.size, "total" to queue.size)
+                    )
+                    break
                 }
                 val name = targetName(photo)
                 // 审计 01 P1-4：临时文件带句柄+唯一后缀，手动批量与系留自动出片
@@ -192,17 +202,17 @@ object CameraBatch {
                 DebugLog.i(
                     DebugLog.TAG_CAMERA, "batch item start",
                     mapOf(
-                        "index" to (index + 1), "total" to photos.size,
+                        "index" to (index + 1), "total" to queue.size,
                         "file" to name, "handle" to photo.handle,
                         "type" to photo.typeName(), "sizeBytes" to photo.sizeBytes,
                         "preset" to preset.name
                     )
                 )
 
-                onProgress(Progress(index + 1, photos.size, name, "拉取中"))
+                onProgress(Progress(index + 1, queue.size, name, "拉取中"))
                 val downloadStarted = System.currentTimeMillis()
                 val outcome = session.download(photo.handle, target) { done, total ->
-                    onProgress(Progress(index + 1, photos.size, name, "拉取中", done, total))
+                    onProgress(Progress(index + 1, queue.size, name, "拉取中", done, total))
                 }
                 val downloadMs = System.currentTimeMillis() - downloadStarted
 
@@ -225,7 +235,7 @@ object CameraBatch {
                             retryable = true
                         )
                     )
-                    return@forEachIndexed
+                    continue
                 }
                 // session 层已有传输细节日志；这里记阶段耗时与落盘字节，供整批对账。
                 val downloadedBytes = if (outcome.bytes > 0L) outcome.bytes else target.length()
@@ -242,11 +252,14 @@ object CameraBatch {
                     )
                 )
 
-                onProgress(Progress(index + 1, photos.size, name, "分析 + 精修 + 导出"))
+                onProgress(Progress(index + 1, queue.size, name, "分析 + 精修 + 导出"))
                 // 单张兜底：渲染/解码可能抛 OOM（`Error` 也算），一律转成失败项记入 items，
                 // 绝不让一张毁掉整批（PHASE_DESIGN_HISTORY.md（P2 部分） §D6「任何一步失败都返回带原因的报告」）。
                 val result = try {
-                    processOne(context, target, photo, preset, longEdge, autoRetouch, options, jpegQuality)
+                    processOne(
+                        context, target, photo, preset, longEdge, autoRetouch, session.storeTag,
+                        options, jpegQuality
+                    )
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
                 } catch (t: Throwable) {
@@ -270,7 +283,7 @@ object CameraBatch {
                 DebugLog.i(
                     DebugLog.TAG_CAMERA, "batch item done",
                     mapOf(
-                        "index" to (index + 1), "total" to photos.size, "file" to name,
+                        "index" to (index + 1), "total" to queue.size, "file" to name,
                         "ok" to result.ok, "status" to result.status,
                         "retryable" to result.retryable,
                         "downloadMs" to downloadMs,
@@ -302,7 +315,7 @@ object CameraBatch {
         DebugLog.i(
             DebugLog.TAG_CAMERA, "batch summary",
             mapOf(
-                "total" to photos.size, "processed" to items.size,
+                "total" to queue.size, "processed" to items.size,
                 "ok" to summary.okCount, "failed" to (items.size - summary.okCount),
                 "cancelled" to cancelled, "elapsedMs" to summary.elapsedMs,
                 "avgItemMs" to if (items.isEmpty()) 0L else summary.elapsedMs / items.size
@@ -328,6 +341,7 @@ object CameraBatch {
         preset: Preset,
         longEdge: Int,
         autoRetouch: Boolean,
+        sessionTag: String,
         options: AutoPipelineOptions = AutoPipelineOptions(),
         jpegQuality: Int = JPEG_QUALITY
     ): ItemResult {
@@ -413,7 +427,7 @@ object CameraBatch {
                     try {
                         stage = "导出"
                         export(
-                            context, bitmap, name, photo.handle, status, file,
+                            context, bitmap, name, photo.handle, status, file, sessionTag,
                             presetLabel = preset.name,
                             paramSummary = summaryOfParams(preset.name, outcome.params, outcome.retouch),
                             jpegQuality = jpegQuality
@@ -470,7 +484,7 @@ object CameraBatch {
                         )
                         stage = "导出"
                         export(
-                            context, target, name, photo.handle, status, file,
+                            context, target, name, photo.handle, status, file, sessionTag,
                             presetLabel = preset.name,
                             paramSummary = summaryOfParams(preset.name, outcome.params, outcome.retouch),
                             jpegQuality = jpegQuality,
@@ -566,21 +580,24 @@ object CameraBatch {
         handle: Int,
         status: String,
         source: File,
+        sessionTag: String,
         presetLabel: String = "",
         paramSummary: String = "",
         jpegQuality: Int = JPEG_QUALITY,
         originalBitmap: Bitmap? = null
     ): ItemResult {
         val exportStarted = System.currentTimeMillis()
-        // 批次 J：先把修后代理图与参数记录落盘到 filesDir/camera_previews（不受 cache 1 小时清理影响）。
-        // 注：RAW 分支此处只有成片，无原图代理（现场对比用最近一张机身 JPEG 做参照）。
-        val rec = CameraPreviewStore.save(
-            context, handle, bitmap, originalBitmap, presetLabel, status, paramSummary
-        )
         // 回写拍摄 EXIF（机身 / 拍摄参数 / 拍摄时间）：成片进相册后还认得出是哪台相机、
         // 什么时候、用什么参数拍的。EXIF 读写失败只打 WARN、绝不让导出失败（见 Exporter）。
         val uri: Uri? = Exporter.export(
             context, bitmap, ExportFormat.JPEG, jpegQuality, exifFrom = Uri.fromFile(source)
+        )
+        // 批次 J：修后代理图与参数记录落盘到 filesDir/camera_previews/<机身键>（不受 cache 1 小时清理影响）；
+        // 先导出再落盘，记录里带上是否导出成功，跨重连可恢复「已出片」账本。
+        // 注：RAW 分支此处只有成片，无原图代理（现场对比用最近一张机身 JPEG 做参照）。
+        val rec = CameraPreviewStore.save(
+            context, sessionTag, handle, bitmap, originalBitmap, presetLabel, status, paramSummary,
+            exported = uri != null
         )
         val exportMs = System.currentTimeMillis() - exportStarted
         return if (uri != null) {
@@ -593,9 +610,13 @@ object CameraBatch {
             )
             ItemResult(
                 name, true, uri.toString(), "已导出", 0L, handle = handle, status = status,
-                proxyPath = rec?.let { java.io.File(CameraPreviewStore.dir(context), it.proxyFileName).absolutePath },
+                proxyPath = rec?.let {
+                    java.io.File(CameraPreviewStore.dir(context, sessionTag), it.proxyFileName).absolutePath
+                },
                 originalPath = rec?.takeIf { it.originalFileName.isNotBlank() }
-                    ?.let { java.io.File(CameraPreviewStore.dir(context), it.originalFileName).absolutePath },
+                    ?.let {
+                        java.io.File(CameraPreviewStore.dir(context, sessionTag), it.originalFileName).absolutePath
+                    },
                 paramSummary = rec?.paramSummary ?: ""
             )
         } else {

@@ -72,6 +72,8 @@ class LiteRtFaceLandmarkModel private constructor(
                 FaceLandmarkModel.Raw(landmarks, singles[0][0])
             }
         } catch (t: Throwable) {
+            // OOM 必须原样上抛，交给 MlLandmarkProvider 的 OOM 熔断（禁用 + 释放模型）。
+            if (t is OutOfMemoryError) throw t
             DebugLog.e(
                 DebugLog.TAG_ML, "face landmark inference failed",
                 mapOf("err" to (t.message ?: t.javaClass.simpleName))

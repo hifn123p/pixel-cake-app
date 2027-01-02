@@ -44,7 +44,9 @@ object CameraPreviewStore {
         val presetName: String,
         val status: String,
         val paramSummary: String,
-        val updatedAtMs: Long = System.currentTimeMillis()
+        val updatedAtMs: Long = System.currentTimeMillis(),
+        /** 是否已成功导出到相册（跨重连的「已出片」账本；演示模式恒 false）。 */
+        val exported: Boolean = false
     )
 
     private val json = Json {
@@ -54,13 +56,49 @@ object CameraPreviewStore {
 
     private val mutex = Mutex()
 
-    fun dir(context: Context): File =
-        File(context.filesDir, DIR_NAME).apply { if (!exists()) mkdirs() }
+    fun dir(context: Context, sessionTag: String): File {
+        val safe = sessionTag.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_', '.')
+            .ifEmpty { "default" }
+        return File(File(context.filesDir, DIR_NAME), safe).apply { if (!exists()) mkdirs() }
+    }
 
-    private fun indexFile(context: Context): File = File(dir(context), INDEX_NAME)
+    private fun indexFile(context: Context, sessionTag: String): File =
+        File(dir(context, sessionTag), INDEX_NAME)
 
-    fun loadIndex(context: Context): Map<Int, Record> {
-        val f = indexFile(context)
+    /** 只允许目录内的普通文件名（index.json 来自磁盘，防路径逃逸）。 */
+    private fun safeFile(dir: File, name: String): File? {
+        if (name.isBlank() || name.contains('/') || name.contains('\\') || name.contains("..")) {
+            return null
+        }
+        val f = File(dir, name)
+        val dirPath = runCatching { dir.canonicalFile }.getOrElse { dir.absoluteFile }
+        val fPath = runCatching { f.canonicalFile }.getOrElse { f.absoluteFile }
+        return if (fPath.parentFile == dirPath) f else null
+    }
+
+    /** 原子写一张 JPEG：先写 .tmp 并检查 compress() 返回，再 rename；失败清理临时文件。 */
+    private fun writeJpegAtomic(dir: File, name: String, bmp: Bitmap, quality: Int): Boolean {
+        val target = safeFile(dir, name) ?: return false
+        val tmp = File(dir, name + ".tmp")
+        val ok = runCatching {
+            var compressed = false
+            tmp.outputStream().use { out ->
+                compressed = bmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            }
+            if (!compressed) return@runCatching false
+            if (!tmp.renameTo(target)) {
+                // 某些文件系统 rename 不覆盖已有目标：先删旧目标再试一次
+                target.delete()
+                if (!tmp.renameTo(target)) return@runCatching false
+            }
+            true
+        }.getOrDefault(false)
+        if (!ok) runCatching { tmp.delete() }
+        return ok
+    }
+
+    fun loadIndex(context: Context, sessionTag: String): Map<Int, Record> {
+        val f = indexFile(context, sessionTag)
         if (!f.exists()) return emptyMap()
         return try {
             val list = json.decodeFromString(ListSerializer(Record.serializer()), f.readText())
@@ -71,12 +109,24 @@ object CameraPreviewStore {
         }
     }
 
-    private fun writeIndex(context: Context, map: Map<Int, Record>) {
-        runCatching {
-            val tmp = File(dir(context), INDEX_NAME + ".tmp")
-            tmp.writeText(json.encodeToString(ListSerializer(Record.serializer()), map.values.sortedBy { it.updatedAtMs }))
-            tmp.renameTo(indexFile(context))
-        }
+    private fun writeIndex(context: Context, sessionTag: String, map: Map<Int, Record>) {
+        val dir = dir(context, sessionTag)
+        val target = indexFile(context, sessionTag)
+        val tmp = File(dir, INDEX_NAME + ".tmp")
+        val ok = runCatching {
+            tmp.writeText(
+                json.encodeToString(
+                    ListSerializer(Record.serializer()),
+                    map.values.sortedBy { it.updatedAtMs }
+                )
+            )
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) return@runCatching false
+            }
+            true
+        }.getOrDefault(false)
+        if (!ok) runCatching { tmp.delete() }
     }
 
     /**
@@ -85,35 +135,54 @@ object CameraPreviewStore {
      */
     suspend fun save(
         context: Context,
+        sessionTag: String,
         handle: Int,
         rendered: Bitmap,
         original: Bitmap?,
         presetName: String,
         status: String,
-        paramSummary: String
+        paramSummary: String,
+        exported: Boolean = false
     ): Record? = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
+                val dir = dir(context, sessionTag)
                 val proxyName = "shot_${handle}_proxy.jpg"
                 val proxyScaled = scaleToLongEdge(rendered, PROXY_LONG_EDGE)
-                try {
-                    File(dir(context), proxyName).outputStream().use {
-                        proxyScaled.compress(Bitmap.CompressFormat.JPEG, 88, it)
-                    }
+                val proxyOk = try {
+                    writeJpegAtomic(dir, proxyName, proxyScaled, 88)
                 } finally {
                     if (proxyScaled !== rendered) proxyScaled.recycle()
                 }
+                if (!proxyOk) {
+                    DebugLog.w(
+                        DebugLog.TAG_CAMERA, "preview proxy write failed",
+                        mapOf("handle" to handle)
+                    )
+                    return@withLock null
+                }
+                val map = HashMap(loadIndex(context, sessionTag))
+                val prev = map[handle]
                 var origName = ""
                 if (original != null && !original.isRecycled) {
                     origName = "shot_${handle}_orig.jpg"
                     val origScaled = scaleToLongEdge(original, 1280)
-                    try {
-                        File(dir(context), origName).outputStream().use {
-                            origScaled.compress(Bitmap.CompressFormat.JPEG, 85, it)
-                        }
+                    val origOk = try {
+                        writeJpegAtomic(dir, origName, origScaled, 85)
                     } finally {
                         if (origScaled !== original) origScaled.recycle()
                     }
+                    if (!origOk) {
+                        DebugLog.w(
+                            DebugLog.TAG_CAMERA, "preview original write failed",
+                            mapOf("handle" to handle)
+                        )
+                        origName = ""
+                    }
+                }
+                // 新记录不再带原图代理时清掉旧的 _orig.jpg，避免孤儿文件
+                if (origName.isBlank() && prev != null && prev.originalFileName.isNotBlank()) {
+                    safeFile(dir, prev.originalFileName)?.let { runCatching { it.delete() } }
                 }
                 val rec = Record(
                     handle = handle,
@@ -121,23 +190,23 @@ object CameraPreviewStore {
                     originalFileName = origName,
                     presetName = presetName,
                     status = status,
-                    paramSummary = paramSummary
+                    paramSummary = paramSummary,
+                    exported = exported
                 )
-                val map = HashMap(loadIndex(context))
                 map[handle] = rec
                 // 淘汰最旧记录并删文件，保持条数有界
                 val overflow = map.size - MAX_ENTRIES
                 if (overflow > 0) {
                     val victims = map.values.sortedBy { it.updatedAtMs }.take(overflow)
                     for (v in victims) {
-                        runCatching { File(dir(context), v.proxyFileName).delete() }
+                        safeFile(dir, v.proxyFileName)?.let { runCatching { it.delete() } }
                         if (v.originalFileName.isNotBlank()) {
-                            runCatching { File(dir(context), v.originalFileName).delete() }
+                            safeFile(dir, v.originalFileName)?.let { runCatching { it.delete() } }
                         }
                         map.remove(v.handle)
                     }
                 }
-                writeIndex(context, map)
+                writeIndex(context, sessionTag, map)
                 rec
             } catch (t: Throwable) {
                 DebugLog.w(DebugLog.TAG_CAMERA, "preview save failed", mapOf("handle" to handle, "err" to (t.message ?: "x")))
@@ -146,15 +215,23 @@ object CameraPreviewStore {
         }
     }
 
-    suspend fun decodeOriginal(context: Context, rec: Record): Bitmap? = withContext(Dispatchers.IO) {
-        if (rec.originalFileName.isBlank()) return@withContext null
-        decodeScaled(File(dir(context), rec.originalFileName))
-    }
-
-    suspend fun decodeProxy(context: Context, rec: Record, maxEdge: Int = THUMB_LONG_EDGE): Bitmap? =
+    suspend fun decodeOriginal(context: Context, sessionTag: String, rec: Record): Bitmap? =
         withContext(Dispatchers.IO) {
-            decodeScaled(File(dir(context), rec.proxyFileName), maxEdge)
+            if (rec.originalFileName.isBlank()) return@withContext null
+            val f = safeFile(dir(context, sessionTag), rec.originalFileName)
+                ?: return@withContext null
+            decodeScaled(f)
         }
+
+    suspend fun decodeProxy(
+        context: Context,
+        sessionTag: String,
+        rec: Record,
+        maxEdge: Int = THUMB_LONG_EDGE
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val f = safeFile(dir(context, sessionTag), rec.proxyFileName) ?: return@withContext null
+        decodeScaled(f, maxEdge)
+    }
 
     private const val THUMB_LONG_EDGE = 360
 

@@ -45,6 +45,8 @@ object DebugLog {
 
     private const val DIR = "debug"
     private const val MAX_BYTES = 2L * 1024 * 1024
+    /** 跨会话保留的日志文件数量上限（按修改时间留最新），防止 files/debug 无限累积。 */
+    private const val MAX_SESSION_FILES = 5
     private const val AUTHORITY_SUFFIX = ".fileprovider"
 
     /** D3：DEBUG/INFO 的攒批刷盘间隔。拖滑块时每帧一条 INFO，逐条 flush = 每帧一次磁盘写。 */
@@ -64,14 +66,32 @@ object DebugLog {
         if (ready.get()) return
         synchronized(this) {
             if (ready.get()) return
-            val appCtx = context.applicationContext
-            val dir = File(appCtx.filesDir, DIR)
-            if (!dir.exists()) dir.mkdirs()
-            logFile = File(dir, "log_${sessionFmt.format(Date())}.txt")
-            writer = BufferedWriter(FileWriter(logFile, true))
-            ready.set(true)
-            i(TAG_LIFECYCLE, "DebugLog initialized", mapOf("file" to (logFile?.absolutePath ?: "null")))
+            // 日志初始化失败（磁盘满 / 目录不可写）绝不能让 Application.onCreate 崩溃。
+            try {
+                val appCtx = context.applicationContext
+                val dir = File(appCtx.filesDir, DIR)
+                if (!dir.exists()) dir.mkdirs()
+                pruneOldLogs(dir)
+                logFile = File(dir, "log_${sessionFmt.format(Date())}.txt")
+                writer = BufferedWriter(FileWriter(logFile, true))
+                ready.set(true)
+                i(TAG_LIFECYCLE, "DebugLog initialized", mapOf("file" to (logFile?.absolutePath ?: "null")))
+            } catch (_: Throwable) {
+                writer = null
+                logFile = null
+                ready.set(false)
+            }
         }
+    }
+
+    /** 只保留最新的 [MAX_SESSION_FILES] 个日志文件（含 .old.txt 轮转备份）。 */
+    private fun pruneOldLogs(dir: File) {
+        val files = dir.listFiles { f ->
+            f.isFile && f.name.startsWith("log_") && f.name.endsWith(".txt")
+        } ?: return
+        files.sortedByDescending { it.lastModified() }
+            .drop(MAX_SESSION_FILES)
+            .forEach { runCatching { it.delete() } }
     }
 
     @Synchronized
@@ -129,6 +149,7 @@ object DebugLog {
                 }
             }
             maybeRotate()
+            if (writer == null) unflushed = 0
         } catch (_: Exception) {
             // 日志失败绝不影响主流程（非 suspend：无 CE 可吞，静态闸门豁免）
         }

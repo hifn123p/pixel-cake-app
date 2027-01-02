@@ -111,6 +111,9 @@ object Decoder {
         val linear = try {
             ArwFullDecoder.decodeLinearProxy(cache.absolutePath, longEdge)
         } catch (c: CancellationException) {
+            // 取消时调用方拿不到 rawCachePath ⇒ 必须在这里释放已拷贝的临时 RAW，
+            // 否则每次取消 ARW 导入都会在 cacheDir 留下 65MB 无人回收的缓存。
+            ArwFullDecoder.releaseCache(cache.absolutePath)
             // decodeLinearProxy 本身非挂起、无 CE 可抛；此处显式重抛是为对齐
             // 「catch(Throwable) 必须显式说明 CE 去向」的静态闸门（A7 纪律）。
             throw c

@@ -5,6 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import com.hifn.pixelcake.diag.DebugLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,6 +67,23 @@ class CameraSession private constructor(
 
     @Volatile
     private var closed = false
+
+    /** 底层 USB 传输是否已释放（与 [closed] 分开：优雅关闭时先置 [closed] 拦新命令，再释放传输）。 */
+    @Volatile
+    private var transportClosed = false
+    private val closeLock = Any()
+
+    /**
+     * 修后预览/参数记录的持久化目录键：按机身型号 + 序列号哈希，跨重连稳定；
+     * 演示模式固定 `sim`、真机为 `real_<hash>`，两者互不覆盖。
+     */
+    val storeTag: String by lazy {
+        val info = deviceInfo
+        val model = info?.model?.trim().orEmpty().ifEmpty { deviceLabel }
+        val serial = info?.serialNumber?.trim().orEmpty()
+        val seed = if (serial.isNotEmpty()) "$model|$serial" else "$model|$deviceLabel"
+        "real_" + seed.hashCode().toUInt().toString(16)
+    }
 
     /** 每个存储实际使用的句柄查询方式（回退信息对真机排查很重要）。 */
     val handleQueryMode: Map<Int, String> get() = handleModes.toMap()
@@ -466,6 +484,21 @@ class CameraSession private constructor(
                 )
                 return@withContext null
             }
+            // 预检对象体积：内联 GetObject 受内存上限（MAX_INLINE_BYTES）约束；
+            // 体积超限就不发 GetObject（否则传输层拒收大数据时旧版会直接 markDesync，
+            // 整个会话报废），直接按「无预览」降级。
+            val objInfo = info.data?.let { parseObjectInfo(it) }
+            if (objInfo != null && objInfo.compressedSizeBytes > PtpTransport.MAX_INLINE_BYTES.toLong()) {
+                DebugLog.w(
+                    DebugLog.TAG_CAMERA, "captured preview too large, skipped",
+                    mapOf(
+                        "sid" to diagId,
+                        "bytes" to objInfo.compressedSizeBytes,
+                        "limit" to PtpTransport.MAX_INLINE_BYTES
+                    )
+                )
+                return@withContext null
+            }
             val obj = transport.transact(
                 PtpProtocol.OP_GET_OBJECT, intArrayOf(SonyRemote.HANDLE_CAPTURED_IMAGE)
             )
@@ -536,20 +569,29 @@ class CameraSession private constructor(
      */
     suspend fun closeGracefully() {
         if (closed) return
-        io.withLock {
-            withContext(Dispatchers.IO) {
-                val resp = runCatching { transport.execute(PtpProtocol.OP_CLOSE_SESSION) }.getOrNull()
-                DebugLog.i(
-                    DebugLog.TAG_CAMERA, "camera session closeGracefully",
-                    mapOf(
-                        "sid" to diagId,
-                        "resp" to (resp?.failure ?: resp?.responseName() ?: "异常"),
-                        "desynced" to transport.isDesynced
-                    )
-                )
+        // 关闭是不可取消的释放路径：调用方协程被取消时也必须把 CloseSession / USB 连接收尾，
+        // 否则 UsbDeviceConnection 永久泄漏。
+        withContext(NonCancellable) {
+            io.withLock {
+                if (!closed) {
+                    withContext(Dispatchers.IO) {
+                        val resp = runCatching { transport.execute(PtpProtocol.OP_CLOSE_SESSION) }.getOrNull()
+                        DebugLog.i(
+                            DebugLog.TAG_CAMERA, "camera session closeGracefully",
+                            mapOf(
+                                "sid" to diagId,
+                                "resp" to (resp?.failure ?: resp?.responseName() ?: "异常"),
+                                "desynced" to transport.isDesynced
+                            )
+                        )
+                    }
+                    // 仍持有 io 锁时置 closed 并释放传输：避免 CloseSession 发出后、
+                    // transport.close() 之前有新的命令挤进来发到已关闭的会话。
+                    closed = true
+                }
+                close()
             }
         }
-        close()
     }
 
     /**
@@ -557,8 +599,11 @@ class CameraSession private constructor(
      * 供 `DisposableEffect` 等非协程场景兜底：管道一断，相机侧会话自然结束。
      */
     override fun close() {
-        if (closed) return
-        closed = true
+        synchronized(closeLock) {
+            if (transportClosed) return
+            transportClosed = true
+            closed = true
+        }
         val desynced = transport.isDesynced
         transport.close()
         DebugLog.i(
