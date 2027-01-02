@@ -53,7 +53,7 @@ object Inpaint {
         if (w <= 0 || h <= 0) return
         val cx = s.x.coerceIn(0, w - 1)
         val cy = s.y.coerceIn(0, h - 1)
-        val r = s.r.coerceIn(1, MAX_RADIUS)
+        val r = s.r.coerceIn(1, MAX_RADIUS).coerceAtMost(max(w, h))
         val outer = 2 * r
         val outer2 = outer * outer
 
