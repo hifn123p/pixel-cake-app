@@ -33,7 +33,7 @@ object Inpaint {
     private const val TEXTURE_GAIN = 0.55f
     // 外环梯度变化量阈值：低对比 / 单调梯度区不合成纹理，自动退化为纯均值回填，
     // 保证「平坦灰场红点 → 纯灰」与流式/整幅逐位等价（RetouchLayerTest）。
-    private const val TEXTURE_VARIANCE_MIN = 150.0
+    private const val TEXTURE_VARIANCE_MIN = 6.0
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
     private const val MIX_X = -7046029254386353131L
     private const val MIX_Y = -4658895280553007687L
@@ -55,8 +55,7 @@ object Inpaint {
         val outer = 2 * r
         val outer2 = outer * outer
 
-        var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-        var lumSum = 0.0; var lumSq = 0.0; var texSamples = 0
+        var lumSum = 0.0; var lumSq = 0.0
         for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
             if (d2 <= r * r || d2 > outer2) continue
@@ -65,25 +64,19 @@ object Inpaint {
                 val p = pixels[y * w + x]
                 val pr = (p shr 16) and 0xff; val pg = (p shr 8) and 0xff; val pb = p and 0xff
                 sr += pr; sg += pg; sb += pb; n++
-                // 跳过紧邻描迹边界的高对比疑似瑕疵像素，避免纯灰场的红点外缘把方差抬高
-                if (d2 >= (outer - 1) * (outer - 1)) {
-                    val lum = (0.299 * pr + 0.587 * pg + 0.114 * pb)
-                    lumSum += lum; lumSq += lum * lum
-                    texSamples++
-                }
+                val lum = 0.299 * pr + 0.587 * pg + 0.114 * pb
+                lumSum += lum; lumSq += lum * lum
             }
         }
         if (n == 0) return
         val ar = (sr / n).toInt().coerceIn(0, 255)
         val ag = (sg / n).toInt().coerceIn(0, 255)
         val ab = (sb / n).toInt().coerceIn(0, 255)
-        // 外环亮度标准差：平坦 / 单调渐变区 < 阈值 ⇒ 不合成纹理，退化为纯均值回填，
-        // 保证旧版「纯灰场红点 → 纯灰」与流式/整幅逐位等价。
-        val meanLum = if (texSamples > 0) lumSum / texSamples else 0.0
-        val lumVar = if (texSamples > 0)
-            max(0.0, lumSq / texSamples - meanLum * meanLum) else 0.0
-        val texAmp = if (lumVar < TEXTURE_VARIANCE_MIN) 0.0
-        else min(12.0, sqrt(lumVar) * TEXTURE_GAIN)
+        // 外环亮度标准差驱动纹理合成；纯灰场 0 ⇒ 退化纯均值回填，守住流式/整幅逐位等价。
+        val meanLum = lumSum / n
+        val lumStd = sqrt(max(0.0, lumSq / n - meanLum * meanLum))
+        val texAmp = if (lumStd < TEXTURE_VARIANCE_MIN) 0.0
+        else min(12.0, lumStd * TEXTURE_GAIN)
         val seed = s.seed
         val featherStart = (r * FEATHER_START)
 
