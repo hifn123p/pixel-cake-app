@@ -73,6 +73,10 @@ class InpaintTest {
         // 核内应接近外环均值，不再残留高亮瑕疵
         val c = a[20 * w + 20]
         assertTrue("红点被移除", ((c shr 16) and 0xff) < 160)
+        // 条纹纹理应通过合成被带入核内：同一 seed 下核内出现至少两种亮度
+        val lum = HashSet<Int>()
+        for (y in 16..24) for (x in 16..24) lum.add((a[y * w + x] shr 16) and 0xff)
+        assertTrue("条纹纹理合成应保留核内明暗层次", lum.size >= 3)
     }
 
     @Test
