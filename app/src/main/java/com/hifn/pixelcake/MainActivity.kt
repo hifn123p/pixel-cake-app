@@ -45,6 +45,7 @@ import com.hifn.pixelcake.arw.ArwFullDecoder
 import com.hifn.pixelcake.core.decode.DecodedImage
 import com.hifn.pixelcake.core.decode.Decoder
 import com.hifn.pixelcake.core.decode.Exporter
+import com.hifn.pixelcake.session.ProjectArchive
 import com.hifn.pixelcake.session.SessionStore
 import com.hifn.pixelcake.core.edit.BeautyParams
 import com.hifn.pixelcake.core.edit.EditEngine
@@ -108,6 +109,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -432,6 +434,25 @@ private fun AppRoot(settings: AppSettings) {
     // 多次保存（连续保存/删除）必须按提交顺序串行落盘，否则并发 IO 可能乱序覆盖、
     // 且共用同一个 .tmp 文件会互相踩踏。Mutex 的挂起等待是 FIFO 的。
     val persistMutex = remember { Mutex() }
+    // 统一构造当前编辑会话的记录：活动凭据 + 多项目档案走同一份数据，
+    // 避免「防抖写活动、返回写档案」两套代码漂移（UI 优化第三批）。
+    val sessionRecordOf: (
+        uri: Uri, timeline: List<EditDocument>, position: Int
+    ) -> SessionRecord = { uri, timeline, position ->
+        SessionRecord(
+            srcUri = uri.toString(),
+            rotationQuarterTurns = rotationQuarterTurns,
+            position = position,
+            timeline = timeline,
+            brushStrokes = brushStrokes,
+            brushRadius = brushRadius,
+            inpaintSpots = inpaintSpots,
+            inpaintRadius = inpaintRadius,
+            eraseRadius = eraseRadius,
+            activePresetId = activePresetId,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
     val persistCustomPresets: (List<CustomPreset>) -> Unit = { list ->
         customPresets = list
         scope.launch(Dispatchers.IO) { persistMutex.withLock { customPresetStore.save(list) } }
@@ -781,6 +802,7 @@ private fun AppRoot(settings: AppSettings) {
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         }
+        // 只清「活动一次性凭据」；最近项目档案按 srcUri 独立保留，换图不再抹掉历史进度。
         SessionStore.clear(context)
         scope.launch {
             loading = true
@@ -910,13 +932,6 @@ private fun AppRoot(settings: AppSettings) {
                         // 防抖收集器按「不在编辑器」直接跳过保存 ⇒ 最后一次编辑丢失。
                         val leavingUri = srcUri
                         if (leavingUri != null && imported != null) {
-                            val leavingRot = rotationQuarterTurns
-                            val leavingStrokes = brushStrokes
-                            val leavingBrushRadius = brushRadius
-                            val leavingSpots = inpaintSpots
-                            val leavingInpaintRadius = inpaintRadius
-                            val leavingEraseRadius = eraseRadius
-                            val leavingPresetId = activePresetId
                             val (leavingTimeline, leavingPos) = history.exportTimeline()
                             val leavingDocs = leavingTimeline.map {
                                 EditDocument(
@@ -925,22 +940,15 @@ private fun AppRoot(settings: AppSettings) {
                                     crop = it.crop
                                 )
                             }
-                            scope.launch(Dispatchers.IO) {
-                                SessionStore.save(
-                                    context,
-                                    SessionRecord(
-                                        srcUri = leavingUri.toString(),
-                                        rotationQuarterTurns = leavingRot,
-                                        position = leavingPos,
-                                        timeline = leavingDocs,
-                                        brushStrokes = leavingStrokes,
-                                        brushRadius = leavingBrushRadius,
-                                        inpaintSpots = leavingSpots,
-                                        inpaintRadius = leavingInpaintRadius,
-                                        eraseRadius = leavingEraseRadius,
-                                        activePresetId = leavingPresetId
+                            // 同步落盘：紧接返回后冷启动也必须读到这份快照
+                            val leavingRecord = sessionRecordOf(leavingUri, leavingDocs, leavingPos)
+                            runBlocking(Dispatchers.IO) {
+                                persistMutex.withLock {
+                                    SessionStore.save(context, leavingRecord)
+                                    ProjectArchive.upsert(
+                                        context, leavingRecord, leavingRecord.updatedAtMs
                                     )
-                                )
+                                }
                             }
                         }
                         // ⚠️ 退出编辑器是这个文件里最危险的一段回收，请按下面的顺序读。
@@ -1261,7 +1269,10 @@ private fun AppRoot(settings: AppSettings) {
     val restoreSession: (SessionRecord) -> Unit = { record ->
         scope.launch {
             loading = true
-            status = EditorStatus(StatusKind.Info, "正在恢复上次的编辑会话…")
+            status = EditorStatus(
+                StatusKind.Info,
+                if (record.updatedAtMs > 0L) "正在打开最近项目…" else "正在恢复上次的编辑会话…"
+            )
             val uri = Uri.parse(record.srcUri)
             val dec = try {
                 Decoder.decodeToProxy(context, uri, profile.proxyLongEdge)
@@ -1277,7 +1288,10 @@ private fun AppRoot(settings: AppSettings) {
             if (dec == null) {
                 // 解码失败 = 会话作废：必须清档，否则这条死记录会让每次冷启动都重跑
                 // 恢复并报错，首页「继续上次编辑」也永远消不掉。
-                withContext(Dispatchers.IO) { SessionStore.clear(context) }
+                withContext(Dispatchers.IO) {
+                    SessionStore.clear(context)
+                    if (record.updatedAtMs > 0L) ProjectArchive.remove(context, record.srcUri)
+                }
                 loading = false
                 status = EditorStatus(StatusKind.Error, "上次会话的照片已无法访问，已开新会话")
                 return@launch
@@ -1332,9 +1346,21 @@ private fun AppRoot(settings: AppSettings) {
                 launchZeroEditBaseline(dec)
             }
             loading = false
-            status = EditorStatus(StatusKind.Info, "已恢复上次的编辑会话")
-            // 恢复成功即清档（一次性凭据）。走 IO：SharedPreferences 写不该压在主线程上。
-            withContext(Dispatchers.IO) { SessionStore.clear(context) }
+            status = EditorStatus(
+                StatusKind.Info,
+                if (record.updatedAtMs > 0L) "已打开最近项目" else "已恢复上次的编辑会话"
+            )
+            // 恢复成功即清「活动凭据」，但项目档案继续保留（可从首页最近列表再次进入）。
+            withContext(Dispatchers.IO) {
+                persistMutex.withLock {
+                    SessionStore.clear(context)
+                    ProjectArchive.upsert(
+                        context,
+                        sessionRecordOf(uri, timeline, record.position),
+                        System.currentTimeMillis()
+                    )
+                }
+            }
             nav.push(AppScreen.Editor)
             DebugLog.i(
                 DebugLog.TAG_EDIT, "session restored",
@@ -1386,16 +1412,8 @@ private fun AppRoot(settings: AppSettings) {
             .collect {
                 val uri = srcUri ?: return@collect
                 if (nav.current != AppScreen.Editor || loading) return@collect
-                // 主线程捕获状态 → Default 编码落盘（仓库既有纪律）
-                val uriStr = uri.toString()
-                val rot = rotationQuarterTurns
-                // 会话级工具态同批在主线程捕获（Default 线程不读快照状态）
-                val bStrokes = brushStrokes
-                val bRadius = brushRadius
-                val iSpots = inpaintSpots
-                val iRadius = inpaintRadius
-                val eRadius = eraseRadius
-                val presetId = activePresetId
+                // 主线程捕获状态 → IO 编码 + commit 落盘（防抖已避开拖动期；
+                // 项目档案用 commit 而非 apply，保证立刻冷启动也读得到）。
                 val (timeline, position) = history.exportTimeline()
                 val docs = timeline.map {
                     EditDocument(
@@ -1404,22 +1422,12 @@ private fun AppRoot(settings: AppSettings) {
                         crop = it.crop
                     )
                 }
-                withContext(Dispatchers.Default) {
-                    SessionStore.save(
-                        context,
-                        SessionRecord(
-                            srcUri = uriStr,
-                            rotationQuarterTurns = rot,
-                            position = position,
-                            timeline = docs,
-                            brushStrokes = bStrokes,
-                            brushRadius = bRadius,
-                            inpaintSpots = iSpots,
-                            inpaintRadius = iRadius,
-                            eraseRadius = eRadius,
-                            activePresetId = presetId
-                        )
-                    )
+                val record = sessionRecordOf(uri, docs, position)
+                withContext(Dispatchers.IO) {
+                    persistMutex.withLock {
+                        SessionStore.save(context, record)
+                        ProjectArchive.upsert(context, record, record.updatedAtMs)
+                    }
                 }
             }
     }
@@ -2276,6 +2284,10 @@ private fun AppRoot(settings: AppSettings) {
                     PixelCakeTab.Darkroom -> HomeScreen(
                         settings = settings,
                         onResumeSession = { resumeSession() },
+                        onOpenProject = { record -> restoreSession(record) },
+                        onDeleteProject = { uri ->
+                            scope.launch(Dispatchers.IO) { ProjectArchive.remove(context, uri) }
+                        },
                         onImportPhoto = { photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         onImportArw = { arwLauncher.launch(arrayOf("image/*", "application/octet-stream")) },
                         loading = loading,

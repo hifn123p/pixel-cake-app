@@ -285,7 +285,8 @@ com.hifn.pixelcake
 │       ├── AutoRetouchPolicy.kt            #   自动精修决策（磨皮强度封顶 / 液化恒关 / 降级矩阵 / 方向核对）
 │       ├── HandleQueryMerge.kt             #   多存储卡句柄合并（任一卡失败整体失败）
 │       └── PhotoSelection.kt               #   胶片条一键选择（全选 / 选星标 / 选未出片）
-├── session/SessionStore.kt                 # 编辑会话记录落盘（v0.7.2 进程死亡恢复，独立于 AppSettings）
+├── session/SessionStore.kt                 # 活动会话一次性凭据（v0.7.2 进程死亡恢复，独立于 AppSettings）
+│   └── ProjectArchive.kt                  # 多项目最近档案（按 srcUri 归档，最多 6 条，commit 落盘）
 ├── diag/DebugLog.kt                        # 结构化日志落盘 + 导出分享
 └── ui/                                     # （35 文件）
     ├── shell/AppShell.kt                   #   2-Tab 工作台外壳

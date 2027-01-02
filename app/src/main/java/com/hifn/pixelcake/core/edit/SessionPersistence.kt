@@ -42,6 +42,8 @@ data class SessionRecord(
     val position: Int = 0,
     /** 整条编辑时间线（undo 栈 + 当前 + redo 栈，时间序） */
     val timeline: List<EditDocument> = emptyList(),
+    /** 最近一次保存时间戳（ms，UI 优化第三批：多项目按时间排序与展示，旧存档默认 0） */
+    val updatedAtMs: Long = 0L,
     // ———— v0.9.x：把「存档口径」补齐到「编辑口径」 ————
     //
     // 画笔蒙版 / 祛瑕描迹 / 预设选中态此前**不入存档** ⇒ 恢复出来的画面与存档前不一致

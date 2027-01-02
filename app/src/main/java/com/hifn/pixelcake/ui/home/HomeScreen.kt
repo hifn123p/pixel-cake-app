@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import com.hifn.pixelcake.arw.ArwPreviewDecoder
 import com.hifn.pixelcake.camera.UsbCameraScanner
 import com.hifn.pixelcake.core.edit.SessionRecord
 import com.hifn.pixelcake.diag.DebugLog
+import com.hifn.pixelcake.session.ProjectArchive
 import com.hifn.pixelcake.session.SessionStore
 import com.hifn.pixelcake.ui.components.CardMaterial
 import com.hifn.pixelcake.ui.components.GlassCard
@@ -67,6 +69,7 @@ import com.hifn.pixelcake.ui.settings.AppSettings
 import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
+import com.hifn.pixelcake.ui.theme.containerSurface
 import com.hifn.pixelcake.ui.theme.pressScale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -104,32 +107,48 @@ fun HomeScreen(
     onImportArw: () -> Unit,
     loading: Boolean = false,
     message: String = "",
-    onOpenCamera: () -> Unit = {}
+    onOpenCamera: () -> Unit = {},
+    onOpenProject: (SessionRecord) -> Unit = {},
+    onDeleteProject: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    // 会话存档在位 ⇒ 「最近」区显示恢复行、石墨卡铺会话原图。存档读取是磁盘 I/O，不在主线程跑。
+    // 活动存档（冷启动自动恢复 / 误触返回后继续）与最近项目列表分开读：
+    // 换图只清活动凭据，项目列表按 srcUri 持久保留，首页「最近」可逐条继续/删除。
     var sessionRecord by remember { mutableStateOf<SessionRecord?>(null) }
-    var sessionTimeLabel by remember { mutableStateOf<String?>(null) }
+    var projects by remember { mutableStateOf<List<SessionRecord>>(emptyList()) }
+    var thumbCache by remember { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
     // 相机在线状态：首页入口按真实 USB 情况呈现，未连接时不抢单张精修主路径。
     var usbCameraCount by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        sessionRecord = withContext(Dispatchers.IO) { SessionStore.load(context) }
-        sessionTimeLabel = withContext(Dispatchers.IO) { sessionSavedLabel(context) }
+        sessionRecord = withContext(Dispatchers.IO) { ProjectArchive.loadActive(context) }
+        projects = withContext(Dispatchers.IO) { ProjectArchive.loadProjects(context) }
+    }
+    // 缩略图按 srcUri 逐个解码（IO 线程）；列表最多 6 条，换图/返回首页后自动重载。
+    LaunchedEffect(projects) {
+        val uris = projects.map { it.srcUri }
+        val loaded = withContext(Dispatchers.IO) {
+            uris.associateWith { uri ->
+                runCatching { loadSessionThumb(context, Uri.parse(uri))?.asImageBitmap() }
+                    .getOrNull()
+            }.filterValues { it != null }.mapValues { it.value!! }
+        }
+        thumbCache = loaded
     }
     LaunchedEffect(Unit) {
         usbCameraCount = withContext(Dispatchers.IO) {
             runCatching { UsbCameraScanner.scan(context).size }.getOrDefault(0)
         }
     }
-    // 缩略图与存档分开加载：解一张 33MP RAW 的内嵌预览要几十~几百毫秒，必须在 IO 线程
-    // （见 [loadSessionThumb]）；拿不到就退回石墨渐变，不阻断首页。
-    var sessionThumb by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(sessionRecord?.srcUri) {
-        val uri = sessionRecord?.srcUri
-        sessionThumb = if (uri == null) {
-            null
-        } else {
-            loadSessionThumb(context, Uri.parse(uri))?.asImageBitmap()
+    // Hero 卡缩略图优先取活动存档，其次取最近列表里同 uri 的已解码缩略图（避免重复解码）。
+    val activeUri = sessionRecord?.srcUri
+    val sessionThumb = if (activeUri == null) null else thumbCache[activeUri]
+    LaunchedEffect(activeUri) {
+        if (activeUri != null && !thumbCache.containsKey(activeUri)) {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching { loadSessionThumb(context, Uri.parse(activeUri))?.asImageBitmap() }
+                    .getOrNull()
+            }
+            if (bitmap != null) thumbCache = thumbCache + (activeUri to bitmap)
         }
     }
 
@@ -232,11 +251,16 @@ fun HomeScreen(
                 }
 
                 RecentSection(
-                    session = sessionRecord,
-                    thumb = sessionThumb,
-                    timeLabel = sessionTimeLabel,
+                    active = sessionRecord,
+                    projects = projects,
+                    thumbs = thumbCache,
                     enabled = !loading,
-                    onResume = onResumeSession
+                    onResume = onResumeSession,
+                    onOpenProject = onOpenProject,
+                    onDeleteProject = { uri ->
+                        onDeleteProject(uri)
+                        projects = projects.filter { it.srcUri != uri }
+                    }
                 )
 
                 AutoFlowSection(cameraConnected = usbCameraCount > 0)
@@ -555,81 +579,138 @@ private fun EntryCard(
 // ———————————————————————————————————————————————————————————————
 
 /**
- * 「最近」区：排版已有的会话恢复入口。有存档 = 缩略 + 步数/时间 + 琥珀「继续」；
- * 无存档 = 如实空态一句，不编造历史作品。
+ * 「最近」区：最多 6 条按 [SessionRecord.updatedAtMs] 倒序的项目快照。
+ * 活动凭据 [active] 在最前以琥珀「继续上次编辑」突出；其余项目点整行继续，
+ * 右侧给删除按钮（只删档案，不碰原图与相册成片）。无项目时如实空态。
  */
 @Composable
 private fun RecentSection(
-    session: SessionRecord?,
-    thumb: ImageBitmap?,
-    timeLabel: String?,
+    active: SessionRecord?,
+    projects: List<SessionRecord>,
+    thumbs: Map<String, ImageBitmap>,
     enabled: Boolean,
-    onResume: () -> Unit
+    onResume: () -> Unit,
+    onOpenProject: (SessionRecord) -> Unit,
+    onDeleteProject: (String) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Column {
         SectionTitle("最近")
         Spacer(Modifier.height(Spacing.m))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(Radius.card)
-                .background(scheme.surfaceContainerHigh)
-                .border(1.dp, scheme.outlineVariant, Radius.card)
-                .padding(Spacing.l),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 缩略位：有图铺图，无图用光圈徽标占位（尺寸一致，行高不跳）
-            Box(
+        if (projects.isEmpty() && active == null) {
+            Row(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(Radius.chip)
-                    .background(scheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clip(Radius.card)
+                    .background(scheme.surfaceContainerHigh)
+                    .border(1.dp, scheme.outlineVariant, Radius.card)
+                    .padding(Spacing.l),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (thumb != null) {
-                    Image(
-                        bitmap = thumb,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    PathIcon(def = AppIcons.Aperture, tint = scheme.primary, size = 20.dp)
-                }
-            }
-            Spacer(Modifier.width(Spacing.m))
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    if (session != null) "继续上次编辑" else "还没有最近作品",
+                    "还没有最近作品",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface
                 )
                 Text(
-                    if (session != null) {
-                        buildString {
-                            append(session.timeline.size)
-                            append(" 步调整")
-                            if (!timeLabel.isNullOrBlank()) {
-                                append(" · ")
-                                append(timeLabel)
-                            }
-                        }
-                    } else {
-                        "导入照片或连接相机后会出现在这里"
-                    },
+                    "导入照片或连接相机后会出现在这里",
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Spacing.xs)
+                    modifier = Modifier.padding(start = Spacing.m)
                 )
             }
-            if (session != null) {
-                Spacer(Modifier.width(Spacing.m))
-                ResumeButton(enabled = enabled, onClick = onResume)
+            return@Column
+        }
+        // 活动会话不在项目列表里时补在首位（旧存档升格前的过渡态）
+        val ordered = if (active != null && projects.none { it.srcUri == active.srcUri }) {
+            listOf(active) + projects
+        } else {
+            projects
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            for (record in ordered.take(ProjectArchive.MAX_PROJECTS)) {
+                val isActive = active?.srcUri == record.srcUri
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Radius.card)
+                        .containerSurface(Radius.card)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            enabled = enabled,
+                            onClick = { if (isActive) onResume() else onOpenProject(record) }
+                        )
+                        .padding(Spacing.l),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(Radius.chip)
+                            .background(scheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val thumb = thumbs[record.srcUri]
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            PathIcon(def = AppIcons.Aperture, tint = scheme.primary, size = 20.dp)
+                        }
+                    }
+                    Spacer(Modifier.width(Spacing.m))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (isActive) "继续上次编辑" else projectLabel(record.srcUri),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Text(
+                            buildString {
+                                append(record.timeline.size)
+                                append(" 步调整")
+                                val label = recordTimeLabel(record.updatedAtMs)
+                                if (!label.isNullOrBlank()) {
+                                    append(" · ")
+                                    append(label)
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = Spacing.xs)
+                        )
+                    }
+                    if (isActive) {
+                        Spacer(Modifier.width(Spacing.s))
+                        ResumeButton(enabled = enabled, onClick = onResume)
+                    } else {
+                        TextButton(
+                            onClick = { onDeleteProject(record.srcUri) },
+                            enabled = enabled,
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("删除", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** 项目行显示文件名（不含uri 查询串与目录），空名回退「未命名项目」。 */
+private fun projectLabel(srcUri: String): String {
+    val last = srcUri.substringAfterLast('/').substringBefore('?')
+    return last.ifBlank { "未命名项目" }
 }
 
 /** 琥珀实心「继续」按钮（胶囊 / `onPrimary` 字）。 */
@@ -811,15 +892,9 @@ private fun thumbSampleSize(width: Int, height: Int, maxEdge: Int): Int {
  *
  * 取不到就返回 null —— 副标题只显示步数，不编造一个时间。
  */
-private fun sessionSavedLabel(context: Context): String? {
-    val ms = runCatching {
-        // 与 SessionStore 的 PREFS 同名（它是 private 常量，这里只读文件 mtime，
-        // 名字对不上也只是没有时间文案，不会崩）。
-        val f = File(context.applicationContext.dataDir, "shared_prefs/session_store.xml")
-        if (f.exists()) f.lastModified() else 0L
-    }.getOrDefault(0L)
+/** 单个项目的保存时间文案；0 = 旧存档无时间戳，不编造时间。 */
+private fun recordTimeLabel(ms: Long): String? {
     if (ms <= 0L) return null
-
     val startOfToday = startOfDay(Calendar.getInstance())
     val startOfThen = startOfDay(Calendar.getInstance().apply { timeInMillis = ms })
     val days = ((startOfToday - startOfThen) / 86_400_000L).toInt()
