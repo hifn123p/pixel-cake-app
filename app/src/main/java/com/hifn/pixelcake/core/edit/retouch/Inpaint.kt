@@ -80,10 +80,10 @@ object Inpaint {
         // 外环亮度标准差：平坦 / 单调渐变区 < 阈值 ⇒ 不合成纹理，退化为纯均值回填，
         // 保证旧版「纯灰场红点 → 纯灰」与流式/整幅逐位等价。
         val meanLum = if (texSamples > 0) lumSum / texSamples else 0.0
-        val lumStd = if (texSamples > 0)
-            sqrt(max(0.0, lumSq / texSamples - meanLum * meanLum)) else 0.0
-        val texAmp = if (lumStd < TEXTURE_VARIANCE_MIN) 0.0
-        else min(12.0, lumStd * TEXTURE_GAIN)
+        val lumVar = if (texSamples > 0)
+            max(0.0, lumSq / texSamples - meanLum * meanLum) else 0.0
+        val texAmp = if (lumVar < TEXTURE_VARIANCE_MIN) 0.0
+        else min(12.0, sqrt(lumVar) * TEXTURE_GAIN)
         val seed = s.seed
         val featherStart = (r * FEATHER_START)
 
