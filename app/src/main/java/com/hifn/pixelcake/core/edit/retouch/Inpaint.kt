@@ -32,8 +32,8 @@ object Inpaint {
     private const val FEATHER_START = 0.72f
     private const val TEXTURE_GAIN = 0.55f
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
-    private const val MIX_X = 11400714819323198485L
-    private const val MIX_Y = 13787848793156543929L
+    private const val MIX_X = -7036874417766351131L
+    private const val MIX_Y = -4658898400553017687L
 
     fun apply(pixels: IntArray, w: Int, h: Int, strokes: List<InpaintStroke>) {
         if (strokes.isEmpty()) return
