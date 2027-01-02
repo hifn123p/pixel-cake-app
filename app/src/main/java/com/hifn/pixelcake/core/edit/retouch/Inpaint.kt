@@ -96,21 +96,20 @@ object Inpaint {
             if (d > r) continue
             val x = cx + dx; val y = cy + dy
             if (x !in 0 until w || y !in 0 until h) continue
-            // 外沿 smoothstep 羽化：核中心权重 1，边缘过渡到 0
-            // 平坦 / 单调渐变区不羽化（与旧版硬圆回填逐位一致，保护 RetouchLayer 流式 equivalence）；
-            // 仅高方差纹理区启用边缘 smoothstep 羽化，消除圆斑硬边。
-            val alpha = if (texAmp <= 0.0) 1.0 else {
-                val t = ((r.toDouble() - d) / (r.toDouble() - featherStart.toDouble()).coerceAtLeast(1.0))
-                    .coerceIn(0.0, 1.0)
-                t * t * (3.0 - 2.0 * t)
+            if (texAmp <= 0.0) {
+                // 平坦 / 单调渐变区：与旧版外环均值硬圆回填逐位一致，
+                // 保证 RetouchLayer 流式小块与整幅等价、平场灰值精确。
+                pixels[y * w + x] = 0xff000000.toInt() or (ar shl 16) or (ag shl 8) or ab
+                continue
             }
+            // 纹理区：外沿 smoothstep 羽化 + seed 可复现零均值微纹理
+            val t = ((r.toDouble() - d) / (r.toDouble() - featherStart.toDouble()).coerceAtLeast(1.0))
+                .coerceIn(0.0, 1.0)
+            val alpha = t * t * (3.0 - 2.0 * t)
             if (alpha <= 0.0) continue
             val orig = pixels[y * w + x]
-            // 平坦区 texAmp == 0 ⇒ 零纹理，退化为纯均值回填（与旧版逐位一致）
-            val noise = if (texAmp <= 0.0) 0.0 else {
-                val hash = mix32(seed, x + originX, y + originY)
-                (((hash and 0xffff).toDouble() / 32767.5) - 1.0) * texAmp * alpha
-            }
+            val hash = mix32(seed, x + originX, y + originY)
+            val noise = (((hash and 0xffff).toDouble() / 32767.5) - 1.0) * texAmp * alpha
             val rr = lerpChannel((orig shr 16) and 0xff, ar, alpha, noise)
             val gg = lerpChannel((orig shr 8) and 0xff, ag, alpha, noise)
             val bb = lerpChannel(orig and 0xff, ab, alpha, noise)
