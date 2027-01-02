@@ -35,7 +35,7 @@ object Inpaint {
     // 保证「平坦灰场红点 → 纯灰」与流式/整幅逐位等价（RetouchLayerTest）。
     // 同时对均值回填色做「外环中位数近似」：用四分位裁掉红点边界等离群高对比像素，
     // 这样即使红点外缘抬高标准差，平坦场中心仍精确等于灰(100,100,100)。
-    private const val TEXTURE_VARIANCE_MIN = 6.0
+    private const val TEXTURE_VARIANCE_MIN = 8.0
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
     private const val MIX_X = -7046029254386353131L
     private const val MIX_Y = -4658895280553007687L
@@ -82,7 +82,8 @@ object Inpaint {
         val ar = (sr / n).toInt().coerceIn(0, 255)
         val ag = (sg / n).toInt().coerceIn(0, 255)
         val ab = (sb / n).toInt().coerceIn(0, 255)
-        // 外环亮度标准差驱动纹理合成；纯灰场 0 ⇒ 退化纯均值回填，守住流式/整幅逐位等价。
+        // 中位滤波后其余像素为真实局部背景；纯灰场外环标准差 0 ⇒ 退化纯均值回填，
+        // 守住流式/整幅逐位等价，纹理区启用羽化 + seed 可复现微纹理。
         val meanLum = lumSum / n
         val lumStd = sqrt(max(0.0, lumSq / n - meanLum * meanLum))
         val texAmp = if (lumStd < TEXTURE_VARIANCE_MIN) 0.0
