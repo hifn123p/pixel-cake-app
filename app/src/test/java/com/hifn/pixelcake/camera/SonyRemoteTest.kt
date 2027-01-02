@@ -166,7 +166,7 @@ class SonyRemoteTest {
     fun recordHelperReproducesTheCapturedShutterAndBatteryBytes() {
         // 把拼装器钉在抓包上 —— 下面多记录的合成块才算真的在测「抓包里的布局」，
         // 而不是测一份和实现同源的错误假设。
-        val battery = record(0xD218, 0x0001, 1, 0xFF, 0x0E, 0x01, 0x64, 0x01)
+        val battery = record(0xD218, 0x0001, 1, 0xFF, 0x0E, 0x01, 0xFF, 0x64, 0x01)
         assertArrayEquals(
             bytes(0x18, 0xD2, 0x01, 0x00, 0x00, 0x02, 0xFF, 0x0E, 0x01),
             battery.copyOf(9)
