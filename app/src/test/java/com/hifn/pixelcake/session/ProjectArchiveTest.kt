@@ -26,6 +26,10 @@ class ProjectArchiveTest {
         val merged = ProjectArchive.merge(listOf(a, b), a.copy(updatedAtMs = 400L), 999L)
         assertEquals(listOf("content://a", "content://b"), merged.map { it.srcUri })
         assertEquals(400L, merged[0].updatedAtMs)
+        // 用一条较早的快照做归并时不得把旧项目顶到最近
+        val older = ProjectArchive.merge(merged, b.copy(updatedAtMs = 50L), 999L)
+        assertEquals(listOf("content://a", "content://b"), older.map { it.srcUri })
+        assertEquals(400L, older[0].updatedAtMs)
 
         val capped = ProjectArchive.merge(listOf(a, b), c, 500L, max = 2)
         assertEquals(listOf("content://c", "content://b"), capped.map { it.srcUri })

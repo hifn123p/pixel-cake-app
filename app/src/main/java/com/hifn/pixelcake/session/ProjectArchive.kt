@@ -97,14 +97,19 @@ object ProjectArchive {
         }
     }
 
-    /** 项目列表纯函数归并（JVM 可测）：按 srcUri 去重、按时间倒序、有界截断。 */
+    /**
+     * 项目列表纯函数归并（JVM 可测）：按 srcUri 去重、按各自 [SessionRecord.updatedAtMs] 倒序、
+     * 有界截断。`nowMs` 只在记录本身没有时间戳（旧存档）时兜底，绝不覆盖已有时间戳 ——
+     * 否则用更早的快照归并时会把旧项目错误地顶到最近。
+     */
     fun merge(
         existing: List<SessionRecord>,
         incoming: SessionRecord,
         nowMs: Long = System.currentTimeMillis(),
         max: Int = MAX_PROJECTS
     ): List<SessionRecord> {
-        val stamped = incoming.copy(updatedAtMs = nowMs.coerceAtLeast(0L))
+        val stamped = if (incoming.updatedAtMs > 0L) incoming
+        else incoming.copy(updatedAtMs = nowMs.coerceAtLeast(0L))
         val map = LinkedHashMap<String, SessionRecord>()
         for (r in existing) {
             if (r.srcUri.isBlank()) continue
