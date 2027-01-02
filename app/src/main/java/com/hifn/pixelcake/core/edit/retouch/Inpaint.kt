@@ -33,7 +33,7 @@ object Inpaint {
     private const val TEXTURE_GAIN = 0.55f
     // 外环梯度变化量阈值：低对比 / 单调梯度区不合成纹理，自动退化为纯均值回填，
     // 保证「平坦灰场红点 → 纯灰」与流式/整幅逐位等价（RetouchLayerTest）。
-    private const val TEXTURE_VARIANCE_MIN = 18.0
+    private const val TEXTURE_VARIANCE_MIN = 25.0
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
     private const val MIX_X = -7046029254386353131L
     private const val MIX_Y = -4658895280553007687L
