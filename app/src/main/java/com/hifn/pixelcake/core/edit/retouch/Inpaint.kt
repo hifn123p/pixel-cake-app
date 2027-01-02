@@ -55,6 +55,7 @@ object Inpaint {
         val outer = 2 * r
         val outer2 = outer * outer
 
+        var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
         var lumSum = 0.0; var lumSq = 0.0
         for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
