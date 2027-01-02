@@ -116,7 +116,11 @@ object ProjectArchive {
             val prev = map[r.srcUri]
             if (prev == null || prev.updatedAtMs <= r.updatedAtMs) map[r.srcUri] = r
         }
-        map[stamped.srcUri] = stamped
+        // 只有不早于已有快照才覆盖：旧快照归档不能把项目进度与时间倒退
+        val prev = map[stamped.srcUri]
+        if (prev == null || prev.updatedAtMs <= stamped.updatedAtMs) {
+            map[stamped.srcUri] = stamped
+        }
         return map.values.sortedByDescending { it.updatedAtMs }.take(max.coerceAtLeast(1))
     }
 }
