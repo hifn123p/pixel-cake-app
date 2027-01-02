@@ -28,7 +28,7 @@ description: 像素蛋糕（AI 人像精修）安卓应用的唯一开发计划�
 
 ## 0. 当前进度
 
-> **已发布**：`v0.10.0`（`versionCode 37`，tag @ `8fe1522`，CI 全绿、Release 页已挂签名 APK）；**下一发版 `v0.11.0`（`versionCode 38`）已随本轮审计整改准备（状态见 `Github_CI.md` §1）**。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
+> **已发布**：`v0.11.0`（`versionCode 38`，tag @ `b329ff0`，main CI `53251080830` / tag CI `53251533753` 全绿、Release 页已挂 `pixelcake-v0.11.0-release.apk`；上一已发布 `v0.10.0` / 37）。发版四者对齐规则见 `ENGINEERING_NOTES.md` §5.2。
 > 版本号一律现查：`grep versionName app/build.gradle.kts`、`git describe --tags`。
 >
 > **v0.11.0 内容（本轮整改）**：按 2027-01-01 最终审计结论全量修复确定性 UI/状态/走查护栏/许可/CI 问题，并落地联机修后代理图预览与参数记录：
@@ -409,7 +409,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 
 ## 10. 当前版本与待验收
 
-- **已发布版本**：见 `README.md` 与 `Github_CI.md` §1（随本轮发布推进为 `v0.11.0` / `versionCode = 38`）。**发版四者必须同时改**：`build.gradle.kts` 的
+- **已发布版本**：`v0.11.0`（`versionCode = 38`，tag @ `b329ff0`，Release 页已挂 `pixelcake-v0.11.0-release.apk` 36,211,022 字节；main CI `53251080830` / tag CI `53251533753` 全绿）。**发版四者必须同时改**：`build.gradle.kts` 的
   `versionCode`/`versionName` → git tag → `AboutSheet` 显示 → CI 报告记录。真机相机链路仍待验证。
   ⚠️ 任何「记忆里的版本号 / 尺寸」用前先 `git grep` 复核（`ENGINEERING_NOTES.md` §5.5）。
 - **待真机验收（至今未闭环）**：A2 涂抹落点 / A1 导出内存日志 / 自动蒙版（P1p-1c）/ 人脸锚点（P1p-2c）/

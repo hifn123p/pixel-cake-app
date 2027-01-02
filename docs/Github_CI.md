@@ -10,8 +10,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本进度 | 上一已发布 **`v0.10.0`**（`versionCode 37`，tag @ `8fe1522`）；本轮审计整改准备发 **`v0.11.0`**（`versionCode 38`），具体 tag / run / Release 资产以本节发版后回填为准 |
-| 最新 main 验证 | **v0.11.0 审计整改 R1~R4 已分批次推送且 Android CI 全部通过**（详见 §1.1）；后续 R5 文档与发版轮结论见 §1.1 末行 |
+| 已发布版本 | **`v0.11.0`**（`versionCode 38`，tag @ `b329ff0`，Release 页已挂 `pixelcake-v0.11.0-release.apk`，36,211,022 字节）；上一已发布 `v0.10.0`（`versionCode 37`，`8fe1522`） |
+| 最新 main 验证 | **v0.11.0 发版提交 `b329ff0`：main CI `53251080830` 全绿；tag `v0.11.0` CI `53251533753` 五个 job 全绿（含 Publish GitHub Release）**；R1~R4 分批次 CI 见 §1.1 |
 | 模拟器走查（最新一轮） | **第 5 轮 `53244559666`（@ `5852f5e`）全绿（0 条关键断言失败）**；前 4 轮失败均为走查脚本定位/时序问题（非产品崩溃），收敛过程见 §1.1 |
 | 单测 | v0.10.0 为 **576** 个 `@Test`；v0.11.0 净增 8 个（`ToolStrokeUndoTest` 6 例 + `CameraPreviewSummaryTest` 2 例）→ **584**（以 CI 运行通过为准） |
 | 主工程形态 | 编辑器 5 类 Rail + AI 精修 5 二级页；联机支持修后代理图预览（按住看原图对比）、参数快照记录、会话页快捷出片参数；**USB 真机链路仍待验证**，导出为 8-bit sRGB（JPEG/PNG） |
@@ -34,7 +34,8 @@
 | 模拟器走查 第 3 轮 | `a9ce438`（main） | `53168259100` | **1 项失败**（`CAMERA RETOUCHED PREVIEW`）：修后代理图与 `LastShotCard` 在新片拍摄后已正常展示（`K2_camera_after_shot.xml` 有「修后预览（按住看原图）」「正在看：修后代理图」），失败因后续翻页后断言段用交替上下滚原地踏步没回到顶部 |
 | 模拟器走查 第 4 轮 | `7b84dfe`（main） | `53171958527` | **1 项失败**（`CAMERA PICK CHIPS`）：单向回顶查修后预览通过，但挑片芯片位于胶片条上方、随后只向下滚一屏未到芯片区 |
 | **模拟器走查 第 5 轮（全绿）** | `5852f5e`（main） | `53244559666` | **成功**（`Fail if walkthrough critical assertions failed` 通过，0 条关键断言失败）；同 commit Android CI `53244545053` 全绿 |
-| R5 发版准备 / v0.11.0 main / v0.11.0 tag | 发版时回填 | 待回填 | 发版时回填 |
+| **R5 发版提交**（升 versionCode 38 / 0.11.0 + 文档全量回填 / 清理） | `b329ff0`（main） | `53251080830` | **全绿**：Build（静态闸门 + 584 单测）/ Lint / Check signing；Signed Release 与 Publish 按非 tag 规则跳过 |
+| **v0.11.0 tag 发版** | `v0.11.0`（tag，指向 `b329ff0`） | `53251533753` | **五 job 全绿**：Build Debug / Lint / Check signing / Signed Release / **Publish GitHub Release** —— Release 页已挂 `pixelcake-v0.11.0-release.apk`（36,211,022 字节） |
 
 ---
 
