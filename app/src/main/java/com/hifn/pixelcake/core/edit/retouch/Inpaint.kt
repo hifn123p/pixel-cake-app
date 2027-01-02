@@ -31,6 +31,9 @@ object Inpaint {
 
     private const val FEATHER_START = 0.72f
     private const val TEXTURE_GAIN = 0.55f
+    // 外环梯度变化量阈值：低对比 / 单调梯度区不合成纹理，自动退化为纯均值回填，
+    // 保证「平坦灰场红点 → 纯灰」与流式/整幅逐位等价（RetouchLayerTest）。
+    private const val TEXTURE_VARIANCE_MIN = 6.0
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
     private const val MIX_X = -7046029254386353131L
     private const val MIX_Y = -4658895280553007687L
@@ -41,7 +44,10 @@ object Inpaint {
     }
 
     /** 把**单个**描迹施加到 `[w×h]` 缓冲上（描迹坐标是该缓冲的**局部坐标**）。 */
-    fun applyOne(pixels: IntArray, w: Int, h: Int, s: InpaintStroke) {
+    fun applyOne(
+        pixels: IntArray, w: Int, h: Int, s: InpaintStroke,
+        originX: Int = 0, originY: Int = 0
+    ) {
         if (w <= 0 || h <= 0) return
         val cx = s.x.coerceIn(0, w - 1)
         val cy = s.y.coerceIn(0, h - 1)
@@ -51,6 +57,7 @@ object Inpaint {
 
         var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
         var gx = 0L; var gy = 0L; var gn = 0
+        var g2 = 0L
         for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
             if (d2 <= r * r || d2 > outer2) continue
@@ -65,9 +72,12 @@ object Inpaint {
                     gx += abs(((right shr 16) and 0xff) - ((p shr 16) and 0xff)) +
                         abs(((right shr 8) and 0xff) - ((p shr 8) and 0xff)) +
                         abs((right and 0xff) - (p and 0xff))
-                    gy += abs(((down shr 16) and 0xff) - ((p shr 16) and 0xff)) +
+                    val gyv = abs(((down shr 16) and 0xff) - ((p shr 16) and 0xff)) +
                         abs(((down shr 8) and 0xff) - ((p shr 8) and 0xff)) +
                         abs((down and 0xff) - (p and 0xff))
+                    gy += gyv
+                    val g = gx / 3L + gyv / 3L
+                    g2 += g * g
                     gn++
                 }
             }
@@ -78,7 +88,9 @@ object Inpaint {
         val ab = (sb / n).toInt().coerceIn(0, 255)
         // 纹理幅度：三通道平均梯度 × 保守增益，硬封顶 12，避免高对比边缘造噪
         val gradMean = if (gn > 0) (gx + gy).toDouble() / (gn * 6.0) else 0.0
-        val texAmp = min(12.0, gradMean * TEXTURE_GAIN)
+        val gradStd = if (gn > 0) sqrt(max(0.0, g2.toDouble() / gn - gradMean * gradMean * 4.0)) else 0.0
+        val texAmp = if (gradStd < TEXTURE_VARIANCE_MIN) 0.0
+        else min(12.0, gradMean * TEXTURE_GAIN)
         val seed = s.seed
         val featherStart = (r * FEATHER_START)
 
@@ -94,7 +106,7 @@ object Inpaint {
             val orig = pixels[y * w + x]
             // 平坦区 texAmp == 0 ⇒ 零纹理，退化为纯均值回填（与旧版逐位一致）
             val noise = if (texAmp <= 0.0) 0.0 else {
-                val hash = mix32(seed, x, y)
+                val hash = mix32(seed, x + originX, y + originY)
                 (((hash and 0xffff).toDouble() / 32767.5) - 1.0) * texAmp * alpha
             }
             val rr = lerpChannel((orig shr 16) and 0xff, ar, alpha, noise)

@@ -556,7 +556,7 @@ object RetouchLayer {
             if (pw <= 0 || ph <= 0) continue
             val patch = IntArray(pw * ph)
             store.getPixels(patch, 0, pw, x0, y0, pw, ph)
-            Inpaint.applyOne(patch, pw, ph, InpaintStroke(s.x - x0, s.y - y0, r, s.seed))
+            Inpaint.applyOne(patch, pw, ph, InpaintStroke(s.x - x0, s.y - y0, r, s.seed), x0, y0)
             store.setPixels(patch, 0, pw, x0, y0, pw, ph)
         }
     }
