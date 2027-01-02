@@ -1238,54 +1238,49 @@ try:
             results.append(f"CAMERA BATCH: notice={'批量完成' in (t or '')}")
             check("CAMERA BATCH", "批量完成" in (t or ""))
 
-        # 下半页：用 camera_scroll_ctrl（手势严格限制在控制区可视带内，避开上方取景框与底部吸底栏）。
-        # 当前位置可能在胶片条附近：先连续向上回滚到控制区顶部（文本不再变化或出现「出片预设」）。
+        # 出片参数/诊断已收纳进「出片设置」弹层（第一批 UI）：打开弹层收集设置文案，
+        # 再关掉弹层回到会话页检查胶片条挑片芯片与最近一张。
         t_lower = ""
-        for _up in range(5):
-            _ur, _ut = dump(f"K2_camera_up_check{_up}")
-            if "出片预设" in (_ut or "") and "现场出片参数" in (_ut or ""):
-                break
-            camera_scroll_ctrl(down=False)
-        # 再小步向下逐屏收集整段控制区文本
-        prev_l = None
-        for _down in range(8):
-            _lr, _lt = dump(f"K2_camera_lower_scan{_down}")
-            t_lower += _lt or ""
-            if ("出片预设" in t_lower) and ("现场出片参数" in t_lower) and ("会话诊断" in t_lower) and ("拍完自动出片" in t_lower):
-                break
-            key_l = re.sub(r"\d+", "", _lt or "")
-            if key_l and key_l == prev_l and "会话诊断" in t_lower:
-                break
-            prev_l = key_l
-            camera_scroll_ctrl(down=True)
-        shot("46_camera_lower")
+        if tap("content-desc", "出片设置", "K2_open_output_settings", wait=1.0,
+               allow_missing=True, attempts=3):
+            _sr, _st = dump("K2_output_settings")
+            t_lower += _st or ""
+            shot("46_camera_output_settings")
+            back()
+            time.sleep(0.8)
+        else:
+            # 弹层没打开也继续扫主界面，避免把整段 K2 短路掉
+            for _down in range(3):
+                _lr, _lt = dump(f"K2_camera_lower_scan{_down}")
+                t_lower += _lt or ""
+                camera_scroll_ctrl(down=True)
         results.append(f"CAMERA LOWER: presets={'出片预设' in t_lower} quick={'现场出片参数' in t_lower} auto-export={'拍完自动出片' in t_lower} "
-                       f"diag={'会话诊断' in t_lower} action-bar={'批量出片' in t_lower}")
+                       f"diag={'会话诊断' in t_lower} settings-btn={'出片设置' in (t or '')}")
         check("CAMERA LOWER PRESETS", "出片预设" in t_lower)
         check("CAMERA AUTO EXPORT ROW", "拍完自动出片" in t_lower)
         check("CAMERA BASELINE ROW", ("组级一致性" in t_lower) or ("选中设为基准张" in t_lower),
               detail="PR #3 批次 G：相机页组级一致性行")
         check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
-              detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
-        # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方（预设/参数/自动出片行之下）。
-        # 当前正处于向下扫描后的控制区中下段，继续向下循环扫描直到芯片可见（最多 8 屏）。
+              detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在出片设置弹层可直接改")
+        check("CAMERA DIAGNOSTICS", "会话诊断" in t_lower)
+        # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方；
+        # 现在弹层已关，在控制区上下循环扫描直到芯片可见（最多 8 屏）。
         t_chips = ""
         for _pc_try in range(8):
             _pc_root, _pc_t = dump(f"K2_camera_pick_scan{_pc_try}")
             t_chips += (_pc_t or "") + " "
             if ("选星标" in t_chips) and ("选未出片" in t_chips):
                 break
-            camera_scroll_ctrl(down=True)
+            camera_scroll_ctrl(down=False if _pc_try < 2 else True)
         shot("46c_camera_pick_chips")
         check("CAMERA PICK CHIPS", ("选星标" in t_chips) and ("选未出片" in t_chips),
               detail=f"v0.9.8 一键挑片（star={'选星标' in t_chips}, unexp={'选未出片' in t_chips}）")
         if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
             results.append("CAMERA BASELINE CLEARED: ok")
 
-        # 批次 J 修后代理图：向控制区上部连续回滚到顶（只往一个方向，不交替抵消），
-        # 让位于顶部的 LastShotCard（修后代理图 + 「正在看：修后代理图」标签）进入可见视口。
+        # 批次 J 修后代理图：最近一张固定在控制区顶部，回滚到顶即可看到（不再需要长距离滚动）。
         has_retouched_node = False
-        for _pr_try in range(7):
+        for _pr_try in range(4):
             _rp_root, _rp_txt = dump(f"K2_retouched_scan{_pr_try}")
             if (find_contains(_rp_root, "content-desc", "修后预览") or
                     ("精修预览" in (_rp_txt or "")) or ("修后代理图" in (_rp_txt or "")) or

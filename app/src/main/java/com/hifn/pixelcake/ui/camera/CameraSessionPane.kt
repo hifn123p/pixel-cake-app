@@ -11,6 +11,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,16 +30,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,16 +98,17 @@ import kotlin.math.sin
  * ```text
  * 取景画面（weight 撑满上部，三分线叠加；角上只留连接状态 / 当前预设 / 曝光，
  *           右下角是悬浮遥控快门）
- *   最近一张（出片状态条）· 本次已出片数
- *   出片预设 chip · 拍完自动出片开关
- *   机身照片（缩略图横排，点按选择）
- *   会话诊断（默认折叠）
+ *   最近一张（出片状态条）· 本次已出片数 / 监看提示
+ *   [出片设置：当前预设 · 自动出片 · AI 精修]  ← 点开 ModalBottomSheet
+ *   机身照片（缩略图横排，点按选择；选片芯片随胶片条一起可滚）
  * ──────────────────────
  * [导入精修]      [批量出片 N 张]     ← 吸底，控制区滚动也不漂
+ *
+ * 出片设置弹层：出片预设 · 现场出片参数 · 拍完自动出片 · 组级一致性 · 会话诊断
  * ```
  *
- * 取景区与控制区按 weight 分高（取景略占多）：任何屏高下取景都先保证「看得清构图」，
- * 控制区装不下就自己滚，不反过来挤压画面。
+ * 取景区占满上部剩余高度；下半控制区封顶 52% 屏高（最低 220dp），内部滚动兜底，
+ * 任何屏高下都先保证「看得清构图、看得到最近一张与胶片条」，参数细节按需展开。
  */
 @Composable
 internal fun CameraSessionPane(
@@ -116,55 +124,144 @@ internal fun CameraSessionPane(
         is LiveStatus.Failed -> "连接已断开"
         LiveStatus.Paused -> "已连接 · 取景已暂停"
     }
+    var showOutputSettings by remember { mutableStateOf(false) }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        CameraTopBar(
-            title = gateway.label,
-            subtitle = subtitle,
-            onBack = { controller.onBack(onDismiss) },
-            trailing = {
-                TextButton(
-                    onClick = { controller.disconnect() },
-                    enabled = !controller.batchRunning
-                ) {
-                    Text("断开")
+        // 正常高度下照片条与出片设置入口固定可见；短屏 / 横屏时退化为可滚动控制区，
+        // 不让固定内容把取景画面挤到不可用。
+        val lowerMaxHeight = (maxHeight * 0.52f).coerceAtLeast(220.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            CameraTopBar(
+                title = gateway.label,
+                subtitle = subtitle,
+                onBack = { controller.onBack(onDismiss) },
+                trailing = {
+                    TextButton(
+                        onClick = { controller.disconnect() },
+                        enabled = !controller.batchRunning
+                    ) {
+                        Text("断开")
+                    }
                 }
+            )
+            Viewfinder(
+                controller,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 160.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = lowerMaxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.page)
+            ) {
+                Spacer(Modifier.height(Spacing.s))
+                val shot = controller.lastShot
+                if (shot != null) {
+                    LastShotCard(shot, exportedCount = controller.exportedHandles.size)
+                } else {
+                    MonitorHintRow(exportedCount = controller.exportedHandles.size)
+                }
+                OutputSettingsBar(controller, onOpen = { showOutputSettings = true })
+                FilmStrip(controller, gateway, onOpenLocalFile)
+                Spacer(Modifier.height(Spacing.s))
             }
+            ActionBar(controller, onOpenLocalFile)
+        }
+
+        if (showOutputSettings) {
+            OutputSettingsSheet(
+                controller = controller,
+                onDismiss = { showOutputSettings = false }
+            )
+        }
+    }
+}
+
+/** 出片设置总入口：现场只露当前预设 / 自动出片 / AI 精修三态，详细参数收纳进 Sheet。 */
+@Composable
+private fun OutputSettingsBar(controller: CameraController, onOpen: () -> Unit) {
+    val preset = controller.currentPreset()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.s)
+            .clip(Radius.card)
+            .containerSurface(Radius.card)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                onClick = onOpen
+            )
+            .semantics { contentDescription = "出片设置" }
+            .padding(horizontal = Spacing.l, vertical = Spacing.m),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "出片设置",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "预设 ${preset.name} · 自动出片 ${if (controller.tetherOn) "开" else "关"} · " +
+                    "AI 精修 ${if (controller.autoRetouchEnabled) "开" else "关"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = Spacing.xs)
+            )
+        }
+        Text(
+            "调整",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = Spacing.m)
         )
-        Viewfinder(
-            controller,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1.15f)
-        )
+    }
+}
+
+/** 出片设置：预设、现场参数、自动出片、组级一致性与会话诊断统一收纳。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OutputSettingsSheet(controller: CameraController, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = WorkspaceBg,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
         Column(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.page)
+                .padding(bottom = Spacing.xxl)
         ) {
-            Spacer(Modifier.height(Spacing.m))
-            val shot = controller.lastShot
-            if (shot != null) {
-                LastShotCard(shot, exportedCount = controller.exportedHandles.size)
-            } else {
-                MonitorHintRow(exportedCount = controller.exportedHandles.size)
-            }
+            Text(
+                "出片设置",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = Spacing.s)
+            )
             PresetRow(controller)
             QuickOutputParamsRow(controller)
             AutoExportRow(controller)
             BaselineRow(controller)
             Spacer(Modifier.height(Spacing.s))
-            FilmStrip(controller, gateway, onOpenLocalFile)
-            Spacer(Modifier.height(Spacing.s))
             DiagnosticsCard(title = "会话诊断", lines = controller.diagLines)
             Spacer(Modifier.height(Spacing.m))
         }
-        ActionBar(controller, onOpenLocalFile)
     }
 }
 

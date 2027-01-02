@@ -66,7 +66,6 @@ import com.hifn.pixelcake.ui.components.GlassChipRow
 import com.hifn.pixelcake.ui.components.ParamSwitchRow
 import com.hifn.pixelcake.ui.components.ParamSlider
 import com.hifn.pixelcake.ui.components.PresetThumbRow
-import com.hifn.pixelcake.ui.components.StrengthDial
 import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.Radius
 import com.hifn.pixelcake.ui.theme.Spacing
@@ -388,8 +387,6 @@ fun ParamPanel(
     histogram: Triple<FloatArray, FloatArray, FloatArray>? = null,
     // 预设 id → 缩略图（由上层按**原图**渲染一次，见 `MainActivity.buildPresetThumbs`）。缺失即占位。
     presetThumbs: Map<String, Bitmap> = emptyMap(),
-    presetAmount: Float = 1f,
-    onPresetAmount: (Float) -> Unit = {},
     // v0.6.6 用户预设库：保存/应用/删除（presets 列表本身已含自定义，这里只带管理面需要的数据）
     customPresets: List<CustomPreset> = emptyList(),
     canSaveCurrent: Boolean = false,
@@ -511,7 +508,6 @@ fun ParamPanel(
                 EditorCategory.Filter -> PresetParams(
                     presets, activePresetId, presetThumbs, onPreset,
                     selection.presetTab, params, onParamChange, onParamCommit, onDraggingChange,
-                    presetAmount, onPresetAmount,
                     customPresets = customPresets,
                     canSaveCurrent = canSaveCurrent,
                     onSaveCurrent = onSaveCurrentPreset,
@@ -1943,8 +1939,6 @@ private fun PresetParams(
     onParamChange: (EditParams) -> Unit,
     onCommit: () -> Unit,
     onDraggingChange: (Boolean) -> Unit,
-    presetAmount: Float = 1f,
-    onPresetAmount: (Float) -> Unit = {},
     // v0.6.6 用户预设库：自定义预设的保存/应用/删除
     customPresets: List<CustomPreset> = emptyList(),
     canSaveCurrent: Boolean = false,
@@ -2005,22 +1999,8 @@ private fun PresetParams(
                 )
                 Hint("按场景（亮度/色温/人像占比）启发式推荐，只是排序建议；手动选的预设永远优先。")
             }
-            // 强度环 + 自适应开关：只在已套预设时出现，位置在推荐位下方、分组网格上方
-            // —— 套上预设后调强度的入口不用再滚过整个网格去找。
-            // 强度环（UI 3.0 §F）：只在套了预设时显示。改量 = 参数栈从基座等比回退。
-            // v0.7.2 把此前的普通滑块换成规范的 96dp 圆环（审计 A-P3-7：lerp 引擎
-            // 早已落地，UI 侧一直没跟上；步长 5% / 松手提交 / HUD 上报口径不变）。
-            if (activePresetId != "none") {
-                StrengthDial(
-                    value = presetAmount,
-                    onValueChange = onPresetAmount,
-                    onValueChangeFinished = onCommit,
-                    onDraggingChange = onDraggingChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Spacing.m),
-                )
-            }
+            // 强度环已上移到 EditorScreen 的 deck-top 钉住行（仅「风格预设」页已套预设时出现），
+            // 往下滚选预设时依然常驻可达；这里不再重复渲染一份，避免双环与双份拖动提交。
             // R4：全局设置常驻显示（未选预设时也可预先开关），整行可点
             ParamSwitchRow(
                 title = "预设强度自适应",

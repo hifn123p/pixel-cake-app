@@ -134,6 +134,7 @@ import com.hifn.pixelcake.core.ml.MaskContour
 import com.hifn.pixelcake.core.ml.ObjectMasks
 import com.hifn.pixelcake.ui.components.CapsuleNote
 import com.hifn.pixelcake.ui.components.LocalHudReporter
+import com.hifn.pixelcake.ui.components.StrengthDial
 import com.hifn.pixelcake.ui.theme.AmberSoftAlpha
 import com.hifn.pixelcake.ui.theme.HistogramB
 import com.hifn.pixelcake.ui.theme.HistogramG
@@ -919,6 +920,9 @@ fun EditorScreen(
     // v0.7.4（用户审计 P1-2）：Deck **三档收起** —— 收起态 44dp 单行（展开钮 + 分组 chips），
     // 预览面积 49% → 65%。捏合放大（>1.5×）自动收起让位（Snapseed 惯例）。
     var deckCollapsed by remember { mutableStateOf(false) }
+    // 横屏侧栏可收起：收起后只留 56dp 竖条（展开钮 + 五项 Rail），照片区跟着放大；
+    // 展开仍为 400dp 满高。与竖屏 `deckCollapsed` 分开记账，转屏不会互相污染。
+    var sidebarCollapsed by remember { mutableStateOf(false) }
     // —— v0.8.0 裁剪模式（覆盖层 + 底部控制条；应用经 onCropApply 上抛）——
     var cropMode by remember { mutableStateOf(false) }
     // 工作矩形在**当前预览空间**（可能是上次裁剪的结果）；比例 chip = 像素口径 w/h，null = 自由
@@ -1039,10 +1043,12 @@ fun EditorScreen(
                 }
         ) {
 
-            // T3 横屏最小可用（UI3.0 §L′）：宽 ≥600dp 且宽 > 高 ⇒ Deck 变**右侧栏**（400dp 满高），
-            // 直方图条与 Rail 收进左侧列；竖屏布局保持原样。判据：横握看 3:2 横构图时，
-            // 直方图 + 3 条滑块同屏全可见。Deck 调高手柄是竖屏专用（侧栏恒满高）。
+            // T3 横屏最小可用（UI3.0 §L′）：宽 ≥600dp 且宽 > 高 ⇒ Deck 变**右侧栏**
+            // （展开 400dp / 收起 56dp，满高且可一键切换）；直方图条与 Rail 收进左侧列；
+            // 竖屏布局保持原样。判据：横握看 3:2 横构图时，直方图 + 3 条滑块同屏全可见。
+            // Deck 调高手柄是竖屏专用（侧栏恒满高）。
             val landscape = maxWidth >= 600.dp && maxWidth > maxHeight
+            val sidebarWidth = if (sidebarCollapsed) 56.dp else 400.dp
             // ———— 1. 照片层（全屏画布）————
             //
             // 手势挂在这一整层：deck / rail / 顶栏在其上（后声明的兄弟在 z 轴之上），
@@ -1119,7 +1125,7 @@ fun EditorScreen(
             // 初始值用旧估算兜底（首帧后即被实测值替换）。
             val photoTopPad = with(density) { photoTopPx.toDp() }
             val photoBottomPad = with(density) { photoBottomPx.toDp() } + 8.dp
-            val photoEndPad = if (landscape) 400.dp else 0.dp
+            val photoEndPad = if (landscape) sidebarWidth else 0.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1580,6 +1586,23 @@ fun EditorScreen(
                                 )
                             )
                         }
+                        // UI 优化第一批：风格预设页的强度环钉在 Deck 顶部（滚动之外），
+                        // 往下翻 54 张预设后仍可随时调强度，不再滚回推荐位下方找环。
+                        // 仅在「调色 / 风格预设 / 已套预设」时出现，与旧版触发条件一致。
+                        if (category == EditorCategory.Filter &&
+                            selection.presetTab == PresetTab.Style &&
+                            activePresetId != "none"
+                        ) {
+                            StrengthDial(
+                                value = presetAmount,
+                                onValueChange = onPresetAmount,
+                                onValueChangeFinished = onParamCommit,
+                                onDraggingChange = { dragging = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.cardInner, vertical = Spacing.xs)
+                            )
+                        }
                         // —— 内容区：内容自适应 + 底部 28dp 渐隐遮罩（UI3.1 §03 / §06-4）——
                         //
                         // `weight(1f, fill = false)`：父 Column 的最大高度来自外层 Deck 的
@@ -1633,8 +1656,6 @@ fun EditorScreen(
                                     activeScope = scope,
                                     activeLayer = activeLayer,
                                     presetThumbs = presetThumbs,
-                                    presetAmount = presetAmount,
-                                    onPresetAmount = onPresetAmount,
                                     // 与直方图条**同一份**数据：曲线页要把它垫在曲线底下（UI 3.0 §E），
                                     // 两处各算一次会得到两个形状不同的分布，而它们会同屏可见。
                                     histogram = histogram,
@@ -1749,7 +1770,8 @@ fun EditorScreen(
                         onExport = { showExport = true }
                     )
                 }
-                // 读数带：直方图小卡靠左 + 状态胶囊靠右，**都在照片上方**。
+                // 读数带：直方图小卡靠左 + 状态胶囊靠右 + 横拖目标常驻提示，**都在照片上方**。
+                val dragTargetLabel = if (retouchTool == "none") activeRegistry.activeSpec()?.label else null
                 ReadoutBand(
                     histMini = histMini,
                     onToggleHist = { histMini = !histMini },
@@ -1758,6 +1780,7 @@ fun EditorScreen(
                     noteText = bandNoteText,
                     notesShown = notesShown,
                     pickActive = pickActive,
+                    dragTargetLabel = dragTargetLabel,
                     dragging = dragging,
                     chromeAlpha = chromeAlpha,
                     lightChrome = lightChrome
@@ -1802,14 +1825,72 @@ fun EditorScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
-                                    .width(400.dp)
+                                    .width(sidebarWidth)
                                     .background(
                                         MaterialTheme.colorScheme.surface,
                                         RoundedCornerShape(topStart = 20.dp)
                                     )
                             ) {
-                                // 横屏侧栏恒满高 ⇒ 内容区跟着铺满
-                                deckInner(true)
+                                if (sidebarCollapsed) {
+                                    // 收起态 56dp：44dp 展开钮 + 竖向提示，照片右侧不再被 400dp 挡住
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(56.dp)
+                                                .clickable(
+                                                    interactionSource = null,
+                                                    indication = null
+                                                ) { sidebarCollapsed = false }
+                                                .semantics {
+                                                    contentDescription = "展开参数侧栏"
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            PathIcon(
+                                                def = IconDef(listOf(IconPath("M14,6l-6,6 6,6"))),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                size = 18.dp
+                                            )
+                                        }
+                                        Text(
+                                            "参数",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                } else {
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(44.dp)
+                                                .clickable(
+                                                    interactionSource = null,
+                                                    indication = null
+                                                ) { sidebarCollapsed = true }
+                                                .semantics {
+                                                    contentDescription = "收起参数侧栏"
+                                                },
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            PathIcon(
+                                                def = IconDef(listOf(IconPath("M10,6l6,6-6,6"))),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                size = 18.dp,
+                                                modifier = Modifier.padding(end = 12.dp)
+                                            )
+                                        }
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            // 横屏侧栏恒满高 ⇒ 内容区跟着铺满
+                                            deckInner(true)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2999,6 +3080,7 @@ internal fun panAnchorAtPoint(
  * @param noteText    三条提示里按优先级挑出的那一条（空串 = 无）
  * @param notesShown  提示是否还在停留期（数秒后自动淡出）
  * @param pickActive  拾取模式中：没有别的可说时提示「点一下要调整的对象」
+ * @param dragTargetLabel 当前照片横拖会调的参数名（常驻显示；null = 当前无可横拖项）
  */
 @Composable
 private fun ReadoutBand(
@@ -3009,19 +3091,23 @@ private fun ReadoutBand(
     noteText: String,
     notesShown: Boolean,
     pickActive: Boolean,
-    dragging: Boolean,
-    chromeAlpha: Float,
-    lightChrome: Boolean
+    dragTargetLabel: String? = null,
+    dragging: Boolean = false,
+    chromeAlpha: Float = 1f,
+    lightChrome: Boolean = false
 ) {
-    // 右侧只放一个胶囊。优先级：**拾取引导 > 一次性提示 > status**。
+    // 右侧只放一个胶囊。优先级：**拾取引导 > 横拖目标 > 一次性提示 > status**。
     //
     // ⚠️ status 不能排在最前：`StatusKind.Info` 是**常驻**的（「RAW 已按 16-bit 线性管线载入」
     // 整个会话都在、「已恢复上次的编辑会话」「已自动增强」也都不自动清除），而提示只有
     // 3.2s 停留期 —— status 在前会把自动蒙版 / 液化 / 拾取三类提示永久遮死。
-    // Success / Error 仍优先于提示：它们是需要用户看见的结果。
+    // Success / Error 仍优先于提示与横拖目标：它们是需要用户看见的结果。
+    // 横拖目标优先于一次性提示：用户碰过滑杆后必须一直知道横拖会改哪一项，
+    // 而不是 3.2s 后又被常驻 Info（或另一条提示）顶掉。
     val rightText: String? = when {
         status.visible && status.kind != StatusKind.Info -> status.text
         pickActive -> "点一下要调整的对象"
+        dragTargetLabel != null -> "横拖:$dragTargetLabel"
         notesShown && noteText.isNotEmpty() -> noteText
         status.visible -> status.text
         else -> null

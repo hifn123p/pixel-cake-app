@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hifn.pixelcake.arw.ArwPreviewDecoder
@@ -78,24 +80,16 @@ import java.util.Locale
 /**
  * 调色台（首页）。
  *
- * ## 布局：暖石墨小卡 + 三入口 + 最近 + 自动出片流程
+ * ## 布局：主任务优先（继续编辑 / 导入照片）+ 联机入口 + 最近 + 流程说明
  *
- * 旧版紫金渐变巨卡占掉大半屏、入口沉在卡底，下半屏没有信息量。现改为：
- * - 顶部约 1/3 屏的暖石墨小卡（`inverseSurface → surfaceContainerHighest` 渐变，
- *   全部走 [MaterialTheme.colorScheme]，深色模式自动反转成立；有会话时卡面铺会话原图缩略）；
- * - 三个入口（相册 / 文件 ARW / 相机直连）是独立浅色卡片，相机直连以琥珀描边 +
- *   `primary` 14% 软底高亮（与全 App 选中软底同一口径）；
- * - 「最近」区排版已有的会话恢复入口（缩略 + 步数/时间 + 继续），无会话时如实空态，
- *   不编造历史数据；
- * - 「自动出片」三步说明卡（连接 → 拍摄 → 自动精修导出）利用下半屏，纯文案。
+ * - 顶部暖石墨卡：有会话时直接给「继续编辑」主按钮；无会话时聚焦「开始一次修图」；
+ * - 三个入口（相册 / 文件 ARW / 相机直连）：只有「当前主路径」高亮 —— 无会话且无相机时
+ *   相册高亮，检测到 USB 相机时相机高亮，已有会话时不再用相机入口抢主视线；
+ * - 「最近」区保留会话缩略、步数/时间与继续入口；无会话如实空态；
+ * - 「自动出片」三步说明根据 USB 在线状态改标题，有相机时提示已就绪。
  *
  * 整页可滚动：小屏 / 放大文本时内容长高而不是被裁。
- *
- * ## 三个入口直达，不再经过导入 Sheet
- *
- * 相机直连是**全屏路由** `AppScreen.Camera`，由根组合渲染、不套在外壳里。
- * 首页只负责两件事：入口卡片 [onOpenCamera]，以及设置里「接入后自动打开」的 USB 探测。
- * 设置入口唯一化到底部 TabBar，首页不渲染任何设置按钮。
+ * 相机直连仍是全屏路由 `AppScreen.Camera`，设置入口唯一化到底部 TabBar。
  *
  * @param loading 正在解码（33MP ARW 的代理线性解码耗时可见，必须给反馈）
  * @param message 状态消息（解码失败提示），为空则不显示
@@ -116,9 +110,16 @@ fun HomeScreen(
     // 会话存档在位 ⇒ 「最近」区显示恢复行、石墨卡铺会话原图。存档读取是磁盘 I/O，不在主线程跑。
     var sessionRecord by remember { mutableStateOf<SessionRecord?>(null) }
     var sessionTimeLabel by remember { mutableStateOf<String?>(null) }
+    // 相机在线状态：首页入口按真实 USB 情况呈现，未连接时不抢单张精修主路径。
+    var usbCameraCount by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         sessionRecord = withContext(Dispatchers.IO) { SessionStore.load(context) }
         sessionTimeLabel = withContext(Dispatchers.IO) { sessionSavedLabel(context) }
+    }
+    LaunchedEffect(Unit) {
+        usbCameraCount = withContext(Dispatchers.IO) {
+            runCatching { UsbCameraScanner.scan(context).size }.getOrDefault(0)
+        }
     }
     // 缩略图与存档分开加载：解一张 33MP RAW 的内嵌预览要几十~几百毫秒，必须在 IO 线程
     // （见 [loadSessionThumb]）；拿不到就退回石墨渐变，不阻断首页。
@@ -185,18 +186,24 @@ fun HomeScreen(
                     }
                 }
 
-                HeroCard(thumb = sessionThumb, hasSession = sessionRecord != null)
+                HeroCard(
+                    thumb = sessionThumb,
+                    hasSession = sessionRecord != null,
+                    steps = sessionRecord?.timeline?.size ?: 0,
+                    onResume = onResumeSession,
+                    resumeEnabled = !loading
+                )
 
-                // 三个入口：浅色卡片，相机直连琥珀高亮（主推的自动出片路径）
+                // 三入口：有会话时「继续上次编辑」是主路径；相机在线时才把相机入口推到主位。
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.m)
                 ) {
                     EntryCard(
                         label = "相册",
-                        caption = "选一张照片",
+                        caption = if (sessionRecord == null) "选一张照片" else "换一张照片",
                         def = AppIcons.Image,
-                        highlighted = false,
+                        highlighted = sessionRecord == null && usbCameraCount == 0,
                         enabled = !loading,
                         onClick = onImportPhoto,
                         modifier = Modifier.weight(1f)
@@ -212,9 +219,9 @@ fun HomeScreen(
                     )
                     EntryCard(
                         label = "相机直连",
-                        caption = "USB 拍摄",
+                        caption = if (usbCameraCount > 0) "检测到相机" else "USB 拍摄",
                         def = AppIcons.Camera,
-                        highlighted = true,
+                        highlighted = usbCameraCount > 0 && !loading,
                         enabled = !loading,
                         onClick = {
                             DebugLog.i(DebugLog.TAG_CAMERA, "camera screen open requested")
@@ -232,7 +239,7 @@ fun HomeScreen(
                     onResume = onResumeSession
                 )
 
-                AutoFlowSection()
+                AutoFlowSection(cameraConnected = usbCameraCount > 0)
             }
         }
 
@@ -310,6 +317,9 @@ private fun HomeTopBar() {
 private fun HeroCard(
     thumb: ImageBitmap?,
     hasSession: Boolean,
+    steps: Int,
+    onResume: () -> Unit,
+    resumeEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -387,18 +397,53 @@ private fun HeroCard(
             }
 
             Text(
-                "开始一次修图",
+                if (hasSession) "继续上次修图" else "开始一次修图",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.inverseOnSurface
             )
             Text(
-                "从相册或 ARW 导入，或连接相机自动出片",
+                if (hasSession) (if (steps > 0) "$steps 步调整已保存，接着完成" else "上次的调整与历史都已保留，接着完成") else "选择一张照片，开始专业人像精修",
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.inverseOnSurface.copy(alpha = 0.85f),
                 modifier = Modifier.padding(top = Spacing.xs)
             )
+            if (hasSession) {
+                Spacer(Modifier.height(Spacing.m))
+                ResumeHeroButton(enabled = resumeEnabled, onClick = onResume)
+            }
         }
+    }
+}
+
+/** Hero 卡上的主操作：有未完成会话时，一键回到编辑器。 */
+@Composable
+private fun ResumeHeroButton(enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .pressScale(interaction)
+            .height(Spacing.controlHeight)
+            .clip(Radius.pill)
+            .background(scheme.primary)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = Spacing.xl)
+            .semantics { contentDescription = "继续上次编辑" },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "继续编辑",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onPrimary
+        )
     }
 }
 
@@ -626,11 +671,19 @@ private fun ResumeButton(enabled: Boolean, onClick: () -> Unit) {
  * 文案与设置页口径一致（自动精修是可关的，故写「开启后」）。
  */
 @Composable
-private fun AutoFlowSection() {
+private fun AutoFlowSection(cameraConnected: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Column {
-        SectionTitle("自动出片")
+        SectionTitle(if (cameraConnected) "相机已就绪" else "自动出片")
         Spacer(Modifier.height(Spacing.m))
+        if (cameraConnected) {
+            Text(
+                "检测到 Sony 相机，可以直接进入相机直连开始拍摄。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = Spacing.s)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -642,8 +695,8 @@ private fun AutoFlowSection() {
         ) {
             FlowStep(
                 number = "1",
-                title = "连接相机",
-                caption = "USB 接入相机，进入相机直连"
+                title = if (cameraConnected) "连接已检测到" else "连接相机",
+                caption = if (cameraConnected) "进入相机直连即可开始" else "USB 接入相机，进入相机直连"
             )
             FlowStep(
                 number = "2",
