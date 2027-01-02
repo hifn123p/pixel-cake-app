@@ -31,6 +31,9 @@ object Inpaint {
 
     private const val FEATHER_START = 0.72f
     private const val TEXTURE_GAIN = 0.55f
+    // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
+    private const val MIX_X = 11400714819323198485L
+    private const val MIX_Y = 13787848793156543929L
 
     fun apply(pixels: IntArray, w: Int, h: Int, strokes: List<InpaintStroke>) {
         if (strokes.isEmpty()) return
@@ -108,8 +111,7 @@ object Inpaint {
 
     /** 32-bit 整数混合（xorshift 末段），同 (seed,x,y) 逐位可复现，零分配。 */
     private fun mix32(seed: Long, x: Int, y: Int): Int {
-        var z = (seed xor (x.toLong() * 0x9E3779B97F4A7C15L) xor
-            (y.toLong() * 0xBF58476D1CE4E5B9L)).toInt()
+        var z = (seed xor (x.toLong() * MIX_X) xor (y.toLong() * MIX_Y)).toInt()
         z = z xor (z ushr 16)
         z *= 0x7feb352d
         z = z xor (z ushr 15)
