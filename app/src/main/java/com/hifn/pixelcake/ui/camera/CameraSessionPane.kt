@@ -259,8 +259,54 @@ private fun OutputSettingsSheet(controller: CameraController, onDismiss: () -> U
             AutoExportRow(controller)
             BaselineRow(controller)
             Spacer(Modifier.height(Spacing.s))
+            BatchLedgerCard(controller, onDismiss = onDismiss)
             DiagnosticsCard(title = "会话诊断", lines = controller.diagLines)
             Spacer(Modifier.height(Spacing.m))
+        }
+    }
+}
+
+/** 上次批量出片的落盘账本：进程死亡/重连后仍能看到未完项并一键重试。 */
+@Composable
+private fun BatchLedgerCard(controller: CameraController, onDismiss: () -> Unit) {
+    val batch = controller.ledgerBatch ?: return
+    val pending = batch.pendingHandles().size
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = Spacing.s)
+            .clip(Radius.card)
+            .containerSurface(Radius.card)
+            .padding(horizontal = Spacing.l, vertical = Spacing.m)
+    ) {
+        Text(
+            "上次批量出片",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "${batch.resultLine()} · 预设 ${batch.presetName}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Spacing.xs)
+        )
+        if (pending > 0 && controller.canRetryPendingBatch) {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    controller.retryPendingBatch()
+                },
+                modifier = Modifier.heightIn(min = 36.dp)
+            ) {
+                Text("重试未完成 $pending 张")
+            }
+        } else if (pending > 0) {
+            Text(
+                "连接该机身并可操作后，可重试未完成 $pending 张。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs)
+            )
         }
     }
 }

@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hifn.pixelcake.camera.CameraBatch
+import com.hifn.pixelcake.camera.CameraBatchLedger
+import com.hifn.pixelcake.camera.CameraBatchLedgerStore
+import com.hifn.pixelcake.camera.resultText
 import com.hifn.pixelcake.camera.CameraPreviewStore
 import android.graphics.BitmapFactory
 import com.hifn.pixelcake.camera.CameraPhoto
@@ -293,6 +296,18 @@ class CameraController(
     /** 结果行是否要警示色（有失败/未处理/取消/异常）。与 [batchResultText] 同步设置。 */
     var batchResultWarn by mutableStateOf(false)
         private set
+
+    /** 上一次批量出片落盘的账本（跨重连/进程死亡可恢复；null = 尚无批量记录）。 */
+    var ledgerBatch by mutableStateOf<CameraBatchLedger.Batch?>(null)
+        private set
+
+    /** 「重试未完成」入口是否可用：当前已连机、空闲、且该机身有未成功项。 */
+    val canRetryPendingBatch: Boolean
+        get() {
+            val b = ledgerBatch ?: return false
+            return gateway != null && !busy && !batchRunning && b.sessionTag == gateway?.storeTag &&
+                b.pendingHandles().isNotEmpty()
+        }
 
     private fun setBatchResult(text: String, warn: Boolean) {
         batchResultText = text
@@ -1605,7 +1620,12 @@ class CameraController(
     private suspend fun restorePersistedPreviews(g: CameraGateway) {
         val tag = g.storeTag
         val records = withContext(Dispatchers.IO) { CameraPreviewStore.loadIndex(context, tag) }
+        val ledger = withContext(Dispatchers.IO) { CameraBatchLedgerStore.recoverable(context, tag) }
         if (gateway !== g) return
+        ledgerBatch = ledger
+        if (ledger != null) {
+            appendDiag("上次出片未完：${ledger.pendingHandles().size} 张可重试（出片设置 → 重试未完成）")
+        }
         val exported = records.values.filter { it.exported }.map { it.handle }.toSet()
         if (exported.isNotEmpty()) exportedHandles = exportedHandles + exported
         for ((handle, rec) in records.entries.sortedBy { it.value.updatedAtMs }.takeLast(60)) {
@@ -1762,6 +1782,26 @@ class CameraController(
                         "cancelled" to summary.cancelled, "ms" to summary.elapsedMs
                     )
                 )
+                val presetName = currentPreset().name
+                val batchId = "b_${System.currentTimeMillis()}_${System.nanoTime()}"
+                val record = CameraBatchLedger.buildBatch(
+                    batchId = batchId,
+                    sessionTag = g.storeTag,
+                    presetName = presetName,
+                    photos = chosen,
+                    results = summary.items,
+                    state = if (summary.cancelled) CameraBatchLedger.STATE_CANCELLED
+                    else CameraBatchLedger.STATE_COMPLETED
+                )
+                withContext(Dispatchers.IO) { CameraBatchLedgerStore.append(context, record) }
+                ledgerBatch = record
+                DebugLog.i(
+                    DebugLog.TAG_CAMERA, "batch ledger saved",
+                    mapOf(
+                        "sid" to g.diagId, "batchId" to batchId,
+                        "state" to record.state, "pending" to record.pendingHandles().size
+                    )
+                )
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -1770,6 +1810,16 @@ class CameraController(
                     "批量异常中断：${t.message ?: t.javaClass.simpleName}（已保留选中，可重试）",
                     warn = true
                 )
+                val record = CameraBatchLedger.buildBatch(
+                    batchId = "b_${System.currentTimeMillis()}_${System.nanoTime()}",
+                    sessionTag = g.storeTag,
+                    presetName = currentPreset().name,
+                    photos = chosen,
+                    results = emptyList(),
+                    state = CameraBatchLedger.STATE_INTERRUPTED
+                )
+                withContext(Dispatchers.IO) { CameraBatchLedgerStore.append(context, record) }
+                ledgerBatch = record
                 DebugLog.e(
                     DebugLog.TAG_CAMERA, "batch crashed",
                     mapOf("sid" to g.diagId, "err" to (t.message ?: t.javaClass.simpleName))
@@ -1787,6 +1837,29 @@ class CameraController(
     fun cancelBatch() {
         batchCancel.set(true)
         progressText = "正在取消（当前照片处理完即停）…"
+    }
+
+    /**
+     * 恢复上次未完成的批量：按账本里的句柄从当前机身照片列表还原队列，再走同一条 [exportSelected]。
+     * 机身不在列表里的句柄（已删除 / 换卡）不会凭空下载，记一行诊断说明。
+     */
+    fun retryPendingBatch() {
+        val g = gateway ?: return
+        val ledger = ledgerBatch ?: return
+        if (busy || batchRunning || ledger.sessionTag != g.storeTag) return
+        val pending = ledger.pendingHandles().toSet()
+        val queue = photos.filter { it.handle in pending }
+        val missing = pending - queue.map { it.handle }.toSet()
+        if (queue.isEmpty()) {
+            appendDiag("无未完成的机身照片可重试（${missing.size} 个句柄已不在机身上）")
+            return
+        }
+        selectedHandles = queue.map { it.handle }.toSet()
+        if (missing.isNotEmpty()) {
+            appendDiag("重试未完成：${queue.size} 张在机上，${missing.size} 个句柄已不在机身")
+        }
+        clearBatchResult()
+        exportSelected()
     }
 
     private companion object {
@@ -1830,19 +1903,7 @@ internal fun batchResultLine(
     failed: Int,
     unprocessed: Int,
     cancelled: Boolean
-): String {
-    val head = if (cancelled) "批量已取消" else "批量完成"
-    val parts = mutableListOf("成功 $ok")
-    if (failed > 0) parts += "失败 $failed"
-    if (unprocessed > 0) parts += "未处理 $unprocessed"
-    val suffix = when {
-        failed > 0 && unprocessed > 0 -> "（失败与未处理已保留选中，可重试）"
-        failed > 0 -> "（失败已保留选中，可重试）"
-        unprocessed > 0 -> "（未处理已保留选中，可重试）"
-        else -> ""
-    }
-    return head + "：" + parts.joinToString(" · ") + suffix
-}
+): String = resultText(ok, failed, unprocessed, cancelled)
 
 /**
  * 「拍完自动出片」行副标题：动态真实口径，不写死「导出到相册」。

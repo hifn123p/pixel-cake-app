@@ -465,7 +465,7 @@ NDK pin `30.0.16248370`；LibRaw 子模块静态链接。
 ### 11.4 工程风险挂账（未实施，需真机或测量支撑）
 
 1. **USB 下载期取景阻塞**：`CameraSession` 单 `io` Mutex 包住整段 RAW 下载（`CameraSession.kt:527`）。不可盲目在单事务传输中释放锁交错取景（会导致 PTP Bulk 流失步）；可行方向是「下载期明确进度提示 + 下载/渲染流水解耦」，需真机验证。
-2. **后台批量保活**：批量导出/联机出片均在页面协程中执行，无前台服务/WorkManager。长批量退后台或进程被杀会中断；「已出片」handle 集合仍是会话内存态（重连即清），修后代理图索引已持久化但「已导出相册」标记尚未跨会话持久化。
+2. **后台批量保活（部分收口）**：批量导出/联机出片仍在页面协程中执行、无前台服务/WorkManager，进程被杀会中断当前正在拉取的一张；但自本批起每次批量收场（完成 / 取消 / 异常）均按 `storeTag` 落盘 `CameraBatchLedgerStore`，重连后可在「出片设置 → 上次批量出片 → 重试未完成」按句柄恢复未成功项，`CameraPreviewStore.Record.exported` 亦已跨会话持久化。真机长批量退后台的 OS 级保活仍待前台服务/WorkManager 验证。
 3. **手动 pull 缓存 1 小时清理**：只下载模式拉取的 RAW 在 `cacheDir/camera` 受 `pruneOldFiles` 1 小时清理约束，状态文案需提示或改持久目录（未改）。
 4. **JVM 护栏盲区**：`EditEngine` 三个入口直接绑定 `android.graphics.Bitmap` 尚无直接 JVM 单测（建议未来抽 `PixelStore` 接口）；`RetouchLayerTest` 整幅参照只覆盖 4 个老算子；`EditHistory.seekTo` 无直接测试。
 5. **一键分档信号范围**：编辑器一键的启发式判档只在 `faceCount == 1` 且信号达强阈值时判出儿童/长辈；多人或未检出人脸时回中性成人档，文案已如实标注。

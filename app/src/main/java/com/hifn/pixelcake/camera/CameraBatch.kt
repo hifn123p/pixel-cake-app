@@ -589,9 +589,23 @@ object CameraBatch {
         val exportStarted = System.currentTimeMillis()
         // 回写拍摄 EXIF（机身 / 拍摄参数 / 拍摄时间）：成片进相册后还认得出是哪台相机、
         // 什么时候、用什么参数拍的。EXIF 读写失败只打 WARN、绝不让导出失败（见 Exporter）。
-        val uri: Uri? = Exporter.export(
-            context, bitmap, ExportFormat.JPEG, jpegQuality, exifFrom = Uri.fromFile(source)
-        )
+        val uri: Uri? = try {
+            Exporter.export(
+                context, bitmap, ExportFormat.JPEG, jpegQuality, exifFrom = Uri.fromFile(source)
+            )
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            DebugLog.e(
+                DebugLog.TAG_CAMERA, "batch item failed",
+                mapOf(
+                    "file" to name, "stage" to "导出",
+                    "err" to (t.javaClass.simpleName + (t.message?.let { ": $it" } ?: "")),
+                    "hint" to "导出抛异常按可重试失败落账，不毁整批"
+                )
+            )
+            null
+        }
         // 批次 J：修后代理图与参数记录落盘到 filesDir/camera_previews/<机身键>（不受 cache 1 小时清理影响）；
         // 先导出再落盘，记录里带上是否导出成功，跨重连可恢复「已出片」账本。
         // 注：RAW 分支此处只有成片，无原图代理（现场对比用最近一张机身 JPEG 做参照）。
