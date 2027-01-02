@@ -9,7 +9,7 @@
 [![targetSdk](https://img.shields.io/badge/targetSdk-36-blue)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3%204285F4?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-v0.10.0-success)](https://github.com/hifn123p/pixel-cake-app/releases)
+[![Version](https://img.shields.io/badge/version-v0.11.0-success)](https://github.com/hifn123p/pixel-cake-app/releases)
 [![Build](https://img.shields.io/badge/Build-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
 [![License](https://img.shields.io/badge/License-TBD-lightgrey)](#许可)
 
@@ -23,16 +23,16 @@
 
 > **产品定位（Q1）**：**专业向手工精修 + 真 RAW + 全本地** —— 影调/色彩/曲线逐项手调、16-bit RAW 管线、零上传零账号；编辑器不做「一键美颜流水线」定位（相机连拍出片另有一条**可关闭的保守自动精修**，液化恒关，见下文「联机自动修图 MVP」）。
 
-连接 Sony A7C II **边拍边看成片**已合入（P2，真机待验）；后续把修图任务交给家里 NAS **批量后台处理**。
+连接 Sony A7C II 联机拍摄：**自动出片到相册 + 现场查看修后代理图（按住看机身原图对比）+ 出片参数快照记录 + 会话内直接改出片参数**已合入（P2 / v0.11.0，**USB 真机链路仍待验证**）。
 
 - **参考对象**：像素蛋糕（商业人像精修软件）、Snapseed（交互形态）
 - **算力策略**：日常编辑**全在手机端**（CPU 分带管线 + LiteRT 端侧推理），只有「重 AI 增强 / 批量 / 老设备」才唤醒 NAS 上的 Rust 引擎
 - **开发方式**：本机**不装任何开发环境**，代码全部推送 GitHub，由 **GitHub Actions** 完成编译/检查/测试/打包
 
 > ⚠️ **接手者请先读这一条**：本仓库**没有**本地构建环境 —— **CI 是唯一的编译器**。
-> 本地静态闸门由会话目录内的 `kotlin_gates.py` 提供（模板感知括号配平、跨文件 import /
+> 本地静态闸门已入库为 `scripts/kotlin_gates.py`（CI 也会运行；模板感知括号配平、跨文件 import /
 > 调用点核对、`catch(Throwable)` 的 `CancellationException` 处理闸门、反向引用检查）；
-> **该脚本未入库，CI 也不调用它**，且它只能证明语法树闭合与符号大致对得上，
+> 该脚本只能证明语法树闭合与符号大致对得上，
 > **证明不了名字解析**（详见 `docs/ENGINEERING_NOTES.md` §1.3 / §1.6）。
 > 相关纪律与历史踩坑全部整理在 [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md)，**改代码前请先读它**。
 
@@ -44,7 +44,7 @@
 ## 📱 截图
 
 > 真机截图待补充。设计稿参见 [`docs/UI3.1.html`](docs/UI3.1.html)（布局与层级修订稿，设计参考；**v0.9.7 UI 优化之后界面以代码为准**，已知差异见其文首「v0.9.7 UI 优化修订」）；
-> UI 3.0「Aperture」原稿已归档（本地 `docs/archive/UI3.0.html`，`git show v0.9.7:docs/UI3.0.html` 可取回）；设计语言以 `UI3.1.html` 为准。
+> UI 3.0 原稿已归档（用 `git show v0.9.7:docs/UI3.0.html` 取回）；设计语言以 `UI3.1.html` 为准。
 
 | 调色台 | 编辑器 | 系留仪表盘 |
 |---|---|---|
@@ -83,10 +83,10 @@ git clone --recurse-submodules https://github.com/hifn123p/pixel-cake-app.git
 | 🧴 人像精修 | 皮肤画笔与 AI 肤色蒙版、磨皮、美白提亮、自动祛痘、478 点关键点（黑眼圈/眼袋/眼神光/牙齿）、逐脸五官与美型液化、瘦身/拉腿/轻妆（手动）、人物属性分档、追色肤色保护 |
 | 🪄 对象作用域调色 | **批次 5**：同一套调色参数可作用在「整图」或识别到的对象（8 个作用域 = 模型原生 6 类 + 2 个派生），图层栈可叠加 |
 | 🤖 端侧 ML | LiteRT `CompiledModel`（GPU→CPU 级联、永不崩的降级链）：6 类人体分割染色蒙版 + 人脸框 + **478 点人脸关键点**（`face_landmarks_detector.tflite`，2.55MB），三个模型随包内置 |
-| 📸 **系留出片 v2** | 连接 Sony A7C II → 全屏取景页（取景角上读曝光；电量 / 卡内张数在机身上看）→ **拍摄到达流**（轮询新对象→自动下载→套预设 + 自动 AI 精修（默认开，可关）→导出相册，事件唤醒 + 2.5s 兜底）→ 会话批量 |
+| 📸 **系留出片 v2 + 修后预览** | 连接 Sony A7C II → 全屏取景页 → 拍摄到达流（事件唤醒 + 2.5s 兜底轮询 → 自动下载 → 套预设 + 自动 AI 精修 → 导出相册）→ **现场修后代理图卡片（按住看原图对比）+ 参数快照读数 + 胶片条修后图**；会话页直接可调 AI 精修/白平衡氛围档/预设自适应；批量带数值进度条与取消。⚠️ USB 真机链路未验证 |
 | 📷 相机直连 | **全屏取景页**：Sony 远程扩展（PC Remote 模式）下的沉浸式取景画面（角上只留 LIVE / 当前预设 / 曝光）+ 右下角**悬浮遥控快门**（仅机身声明遥控能力时出现）+ 拍完自动出片；机身照片缩略图栏（RAW / 精修 / 已出片标记，「全选 / 选星标 / 选未出片」一键挑选）→ 单张导入精修或批量套预设导出。⚠ 真机 USB 链路尚未验证，详见 `ENGINEERING_NOTES.md` §31 |
-| 🤖 **联机自动修图 MVP** | 系留 / 批量出片前先做代理分析（人脸 + 皮肤分割）→ 保守磨皮（封顶 0.35、多人降档）+ 预设追色 + 皮肤统计的曝光 / 白平衡修正（线性光口径，只救明显错的曝光）；**液化恒关**；前置条件不满足时明确标注「仅调色 + 原因」，不静默降级。设置页「自动出片 AI 精修」可关；真机待验，详见 `ENGINEERING_NOTES.md` §31.13 / §31.14 |
-| 💾 导出 | JPEG / PNG（可选画质）；**可取消**（逐带检查点，取消不留幽灵文件）；**最小 EXIF 回写**（机身/拍摄参数 + 方向恒正）；RAW 全分辨率分带渲染，非 RAW 按设备档位选分辨率；导出成功后按钮切换形态 |
+| 🤖 **联机自动修图（自动流水线）** | 系留 / 批量出片前先做代理分析（人脸 + 皮肤分割 + 关键点）→ 保守磨皮（封顶 0.35、多人降档）+ 预设追色 + 皮肤统计的曝光 / 白平衡修正（线性光口径，只救明显错的曝光）；**自动流水线液化/修形/身体修形/轻妆恒关**（编辑器手动「一键精修」含保守修形并按年龄分档，儿童不修形，两者口径不同）；前置条件不满足时标注「仅调色 + 原因」。相机页「现场出片参数」或设置页可关；真机待验 |
+| 💾 导出 | JPEG / PNG（可选画质与长边档位，**导出面板与设置页均可调**）；**可取消**（逐带检查点，取消不留幽灵文件）；**最小 EXIF 回写**（机身/拍摄参数 + 方向恒正）；RAW 全分辨率分带渲染（输出为 8-bit sRGB ARGB_8888，非 16-bit TIFF），非 RAW 按设备档位选分辨率；导出成功后按钮切换形态 |
 | 📊 工具 | 曲线编辑器（黑场/中间调/白场锚点）+ **RGB 三通道直方图**（明暗页，叠加显示） |
 | 🐞 调试日志 | 结构化端侧日志（`files/debug/log_<session>.txt`），可通过系统分享导出 |
 | ♻️ 会话恢复 | 进程死亡后重新打开 App：上次编辑的照片、参数、历史（含撤销/重做位置）与旋转完整续上（v0.7.2） |
@@ -177,6 +177,7 @@ com.hifn.pixelcake
 
 | 版本 | 内容 |
 |---|---|
+| `v0.11.0` | **审计整改 + 联机修后预览**：编辑器确定性缺陷修复（单测量源/工具切页退出/横拖可见与覆盖人像参数/祛瑕独立半径与连续涂抹/工具内笔迹撤销/一键真实分档/拉腿降级透传/无皮肤蒙版不磨皮/滑杆长按归零）；联机修后代理图预览（按住看原图对比）+ 参数快照记录 + 现场快捷参数 + 进度条与取消（USB 真机待验）；走查断言加固与完成标记防假绿；原生异常保护、位图回收、OOM 复位；`NOTICE`/CDDL 全文进包与许可口径统一；CI 普通 main push 不跑签名 Release、停止回推日志、tag 版本一致性闸 |
 | `v0.10.0` | **差距全量修复 + 菜单重梳 + 一键含修形**：差距全量修复 D–H（PR #3，v0.9.8 未含：编辑器 5 类菜单 / 美白提亮 + 自动祛痘 + 人物属性分档 / 478 点关键点 / 场景适配与预设强度自适应 / 组级肤色统一与基准张同步 / 瘦身拉腿与轻妆，自动恒关）+ 批次 I 菜单重梳（AI 精修拆二级页 / 滤镜去三重名 / 预设按类分组）+ PR #4 独有项移植（PR #5：一键精修含六项保守修形、降级标注、相机出片修复、主题 token、强度环手感、风格页强度环/推荐去重/基准同步）；模拟器走查 62 PASS / 0 FAIL，576 单测，CI 全绿（main `52886030571` / tag `52891567272`）。**未真机验证**（含真机 USB 相机链路） |
 | `v0.9.8` | **真机测试版：自动修图口径订正 + 相机自动化补强 + 详细调试日志**：曝光修正改线性光口径、只救明显错的曝光；置信门槛取最高分；TetherProcessor v2（记账活过循环重启 / 瞬时失败重试 / RAW+JPEG 配对）；全存储卡轮询；方向核对两道闸（渲染前允许 90°、渲染后严格核对）；联机导出回写 EXIF；取景事务日志节流；胶片条「选星标 / 选未出片」；设置页「详细调试日志」开关（默认开，逐轮状态 / 皮肤统计 / 人脸框 / 渲染参数）；悬浮遥控快门恢复。真机 USB 链路仍待验证 |
 | `v0.9.7` | **联机自动修图 + 全量 UI 优化**：相机全屏取景页；阶段0五项P0止血（0x9205默认不写/基线失败不误报/能力门控/SessionAlreadyOpen恢复/签名闸门）；联机自动AI修图流水线MVP（保守强度、液化关闭、降级标注）；诊断日志预留；滑杆重做（零点起填充）、首页暖石墨、相机沉浸式取景（去快门键/电量HUD）、全局样式统一。真机USB链路仍待验证 |
@@ -188,7 +189,7 @@ com.hifn.pixelcake
 
 > 更早版本（`v0.1.0` ~ `v0.9.1`）的逐版内容用 `git show <tag>:` 查，或看该版本的 Release 说明。
 > 逐版工程台账（v0.6.4 ~ v0.9.5）已归档，见 `ENGINEERING_NOTES.md` §7 顶部说明。
-> **已发布版本**：`v0.10.0`（`versionCode = 37`，tag @ `8fe1522`，CI 全绿，Release 页已挂签名 APK `pixelcake-v0.10.0-release.apk`，见 `docs/Github_CI.md`）。上一已发布 `v0.9.8`（36）。真机 USB 相机链路仍待验证，本版未真机验证。
+> **已发布版本**：以 `docs/Github_CI.md` §1 实时状态为准（本轮发布目标 `v0.11.0` / `versionCode = 38`；上一已发布 `v0.10.0` / 37）。**真机 USB 相机链路仍待验证**；8-bit sRGB 工作流导出，不代表 16-bit TIFF 输出。
 > **v0.9.8 起**：设置页新增「详细调试日志」（默认开）；调试日志导出会连同轮转后的上一份（`.old.txt`）一起分享。
 > **main 现状（v0.10.0 已发布）**：PR #3 差距全量修复 D–H（merge `5157da2`）+ 批次 I 菜单重梳（`58a1b36`）+ PR #5 移植 PR #4 独有项（merge `0bc3185`，一键含六项保守修形 / 降级标注 / 相机出片 / 主题 token / 强度环 / 风格页）；576 单测。模拟器走查 2026-12-27 第 24 轮 62 PASS / 0 FAIL / 0 NOTE（PR #3 界面时点）；真机验收仍待完成。
 
@@ -277,10 +278,10 @@ App 内置调试日志（`diag/DebugLog.kt`）：
 ## 🙏 致谢
 
 - 现成的 Rust 修图引擎 `pixel-cake`（算法与模型复用）
-- 端侧模型：[MediaPipe](https://developers.google.cn/edge/mediapipe/solutions/vision/image_segmenter) `selfie_multiclass_256x256` 与 `face_detection_full_range_sparse`（Apache-2.0）
-- LUT 来源（仅使用 MIT / CC 可再分发部分，许可见各资源 LICENSE）：`shravankumar147/photo-edit-app`、`mv-lab/NILUT`
+- 端侧模型：[MediaPipe](https://developers.google.cn/edge/mediapipe/solutions/vision/image_segmenter) `selfie_multiclass_256x256`、`face_detection_full_range_sparse` 与 `FaceMesh V2`（`face_landmarks_detector`，均 Apache-2.0，完整来源与 SHA-256 见 `NOTICE`）
+- 3D LUT 与参数预设：**本项目自研公式生成**（10 个 PCB3 二进制表于提交 `1834b49` 首次入库，非第三方 LUT 库）
 - RAW 解码：[LibRaw](https://www.libraw.org/)
 
 ## 许可
 
-App 主体许可待定（TBD）；内置静态链接的 LibRaw（LGPL-2.1/CDDL-1.0）许可与「可重新链接」义务见仓库根 `NOTICE`。内置第三方 LUT / 模型单独标注许可并保留 NOTICE。
+App 主体许可：待定（TBD，闭源/自用分发）。第三方组件：LibRaw 按上游双许可中的 **CDDL-1.0** 分支使用（源文件未修改，按 §3.1 提供上游 commit 与源码获取地址），LiteRT 与内置 3 个 MediaPipe 模型均为 **Apache-2.0**；完整声明与许可证全文已随 APK 打包在 `assets/NOTICE`、`assets/LICENSE.CDDL` 中，App「设置 → 关于 → 查看完整第三方声明与许可证全文」可直接离线阅读（与仓库根 `NOTICE` 同源）。

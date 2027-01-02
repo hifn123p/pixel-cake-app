@@ -7,6 +7,7 @@
 > 关联：`docs/DEV_PLAN.md` §3.3（非破坏编辑栈）、`docs/UI_DESIGN.md` §4.3（三级工具条）、
 > `core/edit/{EditModel,PixelProgram,ColorMath,EditEngine}.kt`。
 > 本文回答一个问题：**「调色范围」要扩到什么程度、按什么顺序算、怎么分批发。**
+> 进度注记（2027-01-01）：曲线当前仍为固定 3 锚点折线（黑/中/白，y 范围受限），LUT 为三线性插值；局部控制点/任意角度透视/16-bit 导出属后续路线 F2/F6（`DEV_PLAN.md` §11.5），尚未实施。
 
 ---
 

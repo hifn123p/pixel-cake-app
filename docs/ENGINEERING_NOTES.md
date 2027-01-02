@@ -20,8 +20,8 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 > [`TONING_DESIGN.md`](TONING_DESIGN.md)、[`OBJECT_TONE_DESIGN.md`](OBJECT_TONE_DESIGN.md)、
 > [`Github_CI.md`](Github_CI.md)（**CI 现状与判据**）。
 > ⚠️ 阶段设计存档 `PHASE_DESIGN_HISTORY.md` **不在 `docs/`**：已按文档政策移入本地
-> `docs/archive/`（不入库，见其 `README.md`）；代码 KDoc 里的 `F01~F24` / `R01~R10` / `D01~D10`
-> 编号仍按原文引用，溯源一律去 `docs/archive/`。此处不再放相对链接（它会指向已删文件）。
+> 本地归档（不入库）。代码 KDoc 里的 `F01~F24` / `R01~R10` / `D01~D10` 编号仍按原文引用，
+> 溯源用 git 历史取回：`git show v0.6.4:docs/PHASE_DESIGN_HISTORY.md`（克隆仓库同样可用，不依赖本地归档目录）。
 
 ## 目录
 
@@ -41,10 +41,15 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 | §31.15 | 批次D / v0.9.8：详细调试日志 + 仓库清理与归档（2026-12-26；未真机验证） |
 | §31.16 | 批次 E–H 合并：差距全量修复 D–H（PR #3，2026-12-26 合并 main；未真机验证） |
 | §31.17 | 下一步工作建议（真机验收 → 发版；走查脚本适配已完成） |
-| [§31.18](#3118-联机预览改造的纪律与未验证边界2026-12-29-方案未实施) | 联机预览改造的纪律与未验证边界（2026-12-29 方案，**未实施**） |
+| [§31.18](#3118-联机预览改造的纪律与未验证边界2026-12-29-方案未实施) | 联机预览纪律与未验证边界（**批次 J 修后预览已落地 v0.11.0，真机待验**；USB 锁与后台保活仍挂账） |
 | [§32](#32-修图算子重建的纪律2026-12-29-新增) | **修图算子重建的纪律**（中性灰 / 身材 / 背景 / 局部调整，2026-12-29 新增） |
 
 > §N 用 `## §N` 全文搜索定位（目录不生成中文锚点，避免死链）。
+
+> **历史编号死链说明（2027-01-01 补）**：代码 KDoc / 注释与 `AndroidManifest.xml` 中约 39 处引用的
+> `docs/PHASE_DESIGN_HISTORY.md`（`F01~F24` / `R01~R10` / `D01~D10` 编号来源）已于 v0.6.4 之后归档。
+> 它在 tag `v0.6.4` 的 git 历史里永久存在，取回命令：`git show v0.6.4:docs/PHASE_DESIGN_HISTORY.md`。
+> 本地 `docs/archive/`（被 `.gitignore` 屏蔽）中的同名副本只供本机查阅；阶段性审计稿不入库，结论一律沉淀到本文与 `DEV_PLAN.md`。
 
 ## §1 仓库与工具链（决定了一切前提）
 
@@ -75,8 +80,9 @@ description: 从本地工作记忆（.workbuddy/memory）提炼的、跨会话�
 > **订正（2026-11-14）**：①② 是脚本**最初**的两道检查；后来又加了
 > `catch(Throwable)` 的 `CancellationException` 处理闸门，脚本另有反向引用检查
 > （`check_used_classes`，当前只报告、不计入退出码）。标题保留「两道」是为不破坏锚点，
-> 实际以 `.workbuddy/tools/kotlin_gates.py --selftest` 的输出与脚本 `main()` 为准。
-> ⚠️ 该脚本在 `.workbuddy/tools/` 下，**未入库、CI 也不调用它**；
+> 实际以 `scripts/kotlin_gates.py --selftest` 的输出与脚本 `main()` 为准。
+> ✅ **已入库（2027-01-01 R2 起）**：脚本入库在 `scripts/kotlin_gates.py`，CI `build` job 在编译前跑
+> `python3 scripts/kotlin_gates.py --selftest` 与 `--root app/src`（本地工作区 `.workbuddy/tools/` 副本保留作离线备用）；
 > 它只能证明语法树闭合与符号大致对得上，**证明不了名字解析**（`README.md` 已同步）。
 
 - **① 模板感知的栈式括号配平**：逐类型计数对 `([)]` 这种交叉错配会**假绿**；
@@ -370,8 +376,17 @@ RAW 路径下那是**线性代理尺寸**（`src.linear.*`），会把同一张�
 tag 触发时额外 `Publish GitHub Release`。
 ktlint / detekt **未引入**（无本地构建环境时盲开容易让 CI 误红，待本地验证后再说）。
 
-- **五个 job**：`build`（`assembleDebug` + `testDebugUnitTest`）/ `lint` / `check-signing`
-  / `release`（需 4 个 Secrets，未配则跳过）/ `publish`（仅 tag，`contents: write`）。
+- **五个 job**：`build`（静态闸门 + `assembleDebug` + `testDebugUnitTest`）/ `lint`（与 build 并行，均 `contents: read`）
+  / `check-signing` / `release`（需 Secrets，且**自 v0.11.0 R2 起只在 tag 或 `workflow_dispatch` 时运行**；普通 main push 跳过以省墙钟）
+  / `publish`（仅 tag，`contents: write`）。普通 main push 墙钟由此从约 7.5 分钟降至约 3 分钟（Build/Lint 并行）。
+- **push 触发细节**：`push.branches` 配了 `paths-ignore: ['docs/**', 'README.md']`（纯文档 push 不触发编译），
+  `tags: ['v*']` 不受 `paths-ignore` 影响；concurrency 对 tag 设 `cancel-in-progress: false`（发版中途不被重推顶掉）。
+- **失败日志不再回推 main**：原 `ci-log-bot` 在失败时 `git add -f *.log; git push origin main` 的机制已于 R2 **废除**
+  （它会污染历史、多 job 并发推互相 non-fast-forward，还会把旧日志留在 git 树里误导排障）。现改为：
+  失败时把 `grep -E "^e: |FAILURE|AssertionError..."` 关键行写进 `$GITHUB_STEP_SUMMARY`，并上传完整 `.log` artifact。
+  `lint-debug.log` / `unit-tests.log` 已从 git 索引移除（仍在 `.gitignore` 中）。
+- **缓存与安装**：缓存清理只删 Gradle IC 状态（`caches/8.13*`、`journal-1`、`app/build/kotlin`），保留 `transforms-4` 与构建缓存，
+  不再传 `--no-build-cache`；`setup-android-toolchain` 改幂等安装（目录已存在则跳过 `sdkmanager`），去掉每次全量 `sdkmanager --update`。
 - **签名**：`signingConfigs.debug` 绑定**入库**的 `app/debug.keystore`（PKCS12，公开口令
   `android` / `androiddebugkey`，`.gitignore` 用 `!debug.keystore` 反忽略）——
   这是为了让每台 runner 用**同一个** debug 密钥，避免覆盖安装时
@@ -499,7 +514,10 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 
 1. 抬 `versionName` / `versionCode` → `commit` → `git push origin main` → **等 main run 全绿**；
 2. 在**已验证的那个 commit** 上 `git tag -a vX.Y.Z -m "..."` → `git push origin vX.Y.Z`
-   （触发 `Publish GitHub Release`）。
+   （触发 `Publish GitHub Release`）。自 R2 起 `publish` job 会先比对 tag 去 `v` 与 `versionName`，
+   不一致直接失败，防手滑打错提交/打错号。
+   打 tag 前先执行 `git fetch origin --tags && git rev-parse HEAD origin/main` 核对一致 ——
+   2026-12-31 曾发生本地落后远端 3 个提交导致 `v0.10.0` 误打在旧提交上的事故（`docs/Github_CI.md` 已记例外）。
 
 - ⚠️ **已推送的 tag 不可删 / 不可移**（`push --force --tags` 属历史改写）；
   发错版本就发**下一个**版本号。
@@ -511,7 +529,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 
 ### 5.5 已发布的 tag
 
-`v0.1.0` → `v0.9.7` **全部齐全**（37 个 tag，最新 `v0.9.7` @ `ba9e2b4`）。
+tag 数量随发版增长，**不要背固定个数**（截至 2027-01-01 最新 tag 为 `v0.10.0` @ `8fe1522`）。
 **判据一律现查**：`git tag --sort=-v:refname | head` 与 `git describe --tags`。
 
 - ⚠️ **任何用作判据的记忆值，用前先 `git grep` / `git tag` 复核一次**。
@@ -524,9 +542,15 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 
 ### 5.7 CI 红了怎么读（判据 + 常见误判）
 
+- **拿日志首选 GitHub REST API（`curl --resolve`）**：查 run 列表 / `actions/runs/<id>/jobs` 看 job 结论，
+  失败时下载 `actions/artifacts` 中 `assemble-debug-log-*` / `unit-tests-log-*` 的 zip（或直接看网页 Step Summary 的失败摘录）。
+  注意 Git Bash 的 `/tmp` 与 Windows 原生 Python 的路径不互通，curl 的 `-o` 输出文件用 Windows 绝对路径传给 Python。
 - **判「真编译错」vs「infra 抖动」**：`Build` 与 `Lint` **同时**报同一个 `e: ...kt:行:列`
-  ⇒ 真编译错（改代码）；只有 Lint 挂、日志里**没有** `e:`（只有 `hs_err_pid*.log`）
-  ⇒ infra 抖动，重跑即绿（`ci_rerun.py <run_id>` → rerun-failed-jobs）。
+  ⇒ 真编译错（改代码）；只有 Lint 挂、日志里**没有** `e:`（只有 `hs_err_pid*.log` 或 Maven 429）
+  ⇒ infra 抖动，可重跑失败 job。
+- **「本地静态闸门 total=0」≠ 能编译**：闸门查不出未 import 的 `rememberUpdatedState`、成员变量名拼写、
+  尾随 lambda 绑错参数位置（加新参数在尾随 lambda 形参之前导致 `{ ... }` 被当成新参数传入）。
+  改带尾随 lambda 的函数签名时：**新参数一律放在尾随 lambda 形参之前（或全部用 `isCancelled =` / `notesOut =` 具名传递）**，并把 `override` 函数实现里的默认参数值去掉（Kotlin 禁止 override 重声明默认值）。
 - ⚠️ **`Unresolved reference 'X'` 与 `Argument type mismatch` 报在同一个「行:列」
   ⇒ 先怀疑 X 缺符号，别去追类型。** 实测：`imageEpoch` 因**局部变量前向引用**不可见，
   编译器把该标识符解析成同名候选（`MatchGroup?`），**连带**报出完全误导的类型不匹配。
@@ -556,7 +580,7 @@ GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -p 443 -o 
 > 2026-10-07 ~ 2026-11-29 的逐批审查战报（§7~§30：全量审查、UI 3.0 审计、v0.6.x~v0.9.x 各批次）
 > 已从本文件移出，**不再作为现行依据**。仍生效的纪律已提炼到 §2 / §3 / §5 与各 `*_DESIGN.md`。
 > 需要追溯某一批的判据或证据链时，在本机归档里查（不入库）：
-> `docs/archive/ENGINEERING_NOTES_full_pre-2026-12-12.md`（全文），或按版本查该版本的 `git show <tag>:docs/ENGINEERING_NOTES.md`。
+> 历史全文按版本用 `git show <tag>:docs/ENGINEERING_NOTES.md`（如 `git show v0.9.7:docs/ENGINEERING_NOTES.md`）取回。
 
 ---
 
@@ -859,8 +883,8 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 **清理与归档**
 
 - `audit-art/`（2026-11-21 的走查证据，138 个文件 / 17MB，自 2026-12-13 起已被 `.gitignore` 屏蔽但仍在索引里）
-  `git rm --cached` 移出仓库，本地副本放 `docs/archive/audit-art-2026-11-21/`；历史提交里仍可 `git show 9623bb6:audit-art/<path>` 取回。
-- `docs/UI3.0.html`（被 UI3.1 取代的上一版设计稿）移入 `docs/archive/`，`git show v0.9.7:docs/UI3.0.html` 可取回；
+  `git rm --cached` 移出仓库；历史提交里仍可 `git show 9623bb6:audit-art/<path>` 取回。
+- `docs/UI3.0.html`（被 UI3.1 取代的上一版设计稿）已移出仓库索引，`git show v0.9.7:docs/UI3.0.html` 可取回；
   README / DEV_PLAN / UI_DESIGN / ENGINEERING_NOTES §2.6 / UI3.1.html 页脚的引用同步改为「已归档 + 取回方式」。
 - `scripts/nuke_gradle_caches.ps1` 无任何引用（工作流里是内联命令）→ 删除。
 - 本地 `.workbuddy/_d.txt` / `_g.txt` / `tmp/` / `tools/__pycache__` 清理（不入库）。
@@ -873,9 +897,8 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 ### 31.16 批次 E–H 合并：差距全量修复 D–H（PR #3，2026-12-26 合并 main；未真机验证）
 
 来源：PR #3（`dev/gap-fix` → main，merge commit `5157da2`，CI run `51962509237` 验证合并后 main）。
-施工依据为 PR #3 携带的临时审计文档（已归档至 `docs/archive/AUDIT_GAP_PIXCAKE.md`，对照 PixCake 公开功能，
-按用户 2026-12-26 定的取向「菜单做减法、AI 修图优先」排序）；**长期口径已迁入本节与
-`UI_DESIGN.md` / `ONDEVICE_MODEL_PLAN.md`，临时文档按约定归档到 `docs/archive/`，不留在 `docs/`**。
+施工依据为 PR #3 当时的临时审计文档（不入库，阶段性审计稿按约定完成后移除）；**长期口径已迁入本节与
+`UI_DESIGN.md` / `ONDEVICE_MODEL_PLAN.md`**。
 
 | 批次 | 内容 | 关键文件 / 口径 |
 |---|---|---|
@@ -883,7 +906,7 @@ Signed Release。以下为代码层口径；行为结论以真机验收日志为
 | E 美颜先行 | 美白提亮（`SkinEnhance`）+ 自动祛痘（`SkinEnhance` 高频残差异常）+ 人物属性分档（`PersonProfile`：自动/女/男/儿童/长辈） | 皮肤蒙版内生效，`mask=null` 不执行；旧 JSON 新字段带默认值；自动流水线保守档 |
 | F 478 点关键点 | `face_landmarks_detector.tflite`（2,553,590 B，Apache-2.0，从官方 `face_landmarker.task` 原样提取，见 root `NOTICE` 第 5 条） | `FaceLandmarks` 纯几何 + `MlLandmarkProvider` / `LiteRtFaceLandmarkModel` + `FaceDetail`（眼下/虹膜/牙齿）+ `LandmarkLiquify`（瘦鼻/颧骨/下颌线）+ `Beauty` 逐脸锚点；模型缺失/未检出 ⇒ 三项归零 + `landmarkNote` 标注；五官修形自动恒关（同液化口径） |
 | G 适配与一致性 | 场景五类启发式（`SceneClassifier`）、预设强度自适应（`PresetAdapt`）、追色肤色保护（`ColorTransfer.applyWithStats`）、组级肤色统一（`GroupConsistency` + `GroupBaseline`）、白平衡标准/氛围双模式 | 锚 = 首张成功精修或用户选定基准张（不回溯），断开/换机身/换预设重置自动锚；相机页「组级一致性」行与编辑器 AI 页共用同一锚；CAMERA 日志 kv 增 `scene/sceneConf/presetUsed/adaptFactor/wbMode/anchor/driftEv/driftTemp` |
-| H 评估与轻量项 | 瘦腰/瘦臂/拉腿（`BodyShaping`）、唇色/腮红轻妆（`LightMakeup`）、姿态模型评估（**结论：本批不引入**） | 瘦身/拉腿/轻妆在自动流水线**恒关**（日志 `bodyShaping=off/makeup=off`）；拉腿背景保护超门槛降级；姿态模型引入条件见 `docs/archive/AUDIT_GAP_PIXCAKE.md` §7 批次 H |
+| H 评估与轻量项 | 瘦腰/瘦臂/拉腿（`BodyShaping`）、唇色/腮红轻妆（`LightMakeup`）、姿态模型评估（**结论：本批不引入**） | 瘦身/拉腿/轻妆在自动流水线**恒关**（日志 `bodyShaping=off/makeup=off`）；拉腿背景保护超门槛降级；姿态模型后续引入计划已改口径并迁移至 `ONDEVICE_MODEL_PLAN.md` M8 |
 
 自动流水线保守接入与降级标注：新增 `brighten/blemish/landmarks/underEye/eyeSparkle/teeth/
 landmarkNote/shaping/bodyShaping/makeup/personAttr/liquifyMult` 等日志 kv；任何模型不可用/未检出
@@ -893,91 +916,47 @@ BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
 ⚠️ 未验证边界：模型落点、美颜观感、组级漂移均待真机验收；菜单改版与走查脚本断言已由
 2026-12-27 模拟器走查第 24 轮全绿覆盖（脚本已按 5 类菜单 / 新设置页适配，见 `Github_CI.md` §1.1）。
 
-### 31.17 下一步工作建议（2026-12-26，PR #3 合并后）
+### 31.17 下一步工作建议（2027-01-01 更新：发 v0.11.0 与真机验收优先）
 
-按「先让真机测试闭环、再扩功能」排序：
+本轮 2027-01-01 审计整改（R1~R5）已把确定性 UI/状态问题、走查护栏、许可与 CI 问题收口，并落地联机修后代理图预览。
+接下来的推荐顺序：
 
-1. **真机验收 v0.9.8 + PR #3**（最高优先）：
-   - 相机 USB 链路与自动出片：按 §31.14 的 grep 清单，回传日志（`设置 → 高级 → 导出调试日志`）；
-   - PR #3 新增能力的观感与降级：478 点关键点落点、美白/祛痘强度、眼部牙齿/五官修形、组级肤色漂移（`anchor/driftEv/driftTemp`）、瘦身拉腿背景保护、5 类菜单手感；
-   - 详细调试日志默认开，新增 `brighten/blemish/landmarks/underEye/eyeSparkle/teeth/landmarkNote/bodyShaping/makeup/personAttr/scene/adaptFactor/wbMode/anchor` 等 kv 可直接核对。
-2. **发版 v0.9.9（或 v1.0.0）**：PR #3 已在 main 但未发版；等真机验收通过、`Github_CI.md` 回填绿轮后再抬 `versionCode`/`versionName`、打 tag 发布。
-3. **模拟器走查脚本适配**：✅ 已完成（2026-12-27）。`scripts/emulator_audit_drive.py` 已按 5 类菜单（`AI精修/滤镜/调色/细节/工具`）与新增设置项重写，第 17–24 轮收敛后第 24 轮全绿（62 PASS / 0 FAIL / 0 NOTE）：含「恢复默认弹窗逐项 15 项」与强度环实测拖动断言。
-4. **按真机反馈收口**：相机自动化里的「RAW+JPEG 默认取 RAW」「90° 方向假设」「双格式事件顺序」；自动修图的保守强度数值；
-   若真机样本显示轮廓法瘦身失败（腰带错位/背景弯曲），再按归档审计 §7 批次 H 的引入条件评估 BlazePose lite。
-   > ⚠️ **2026-12-29 改口径**：这条「等真机样本证明失败再评估 BlazePose lite」已被用户推翻 ——
-   > 姿态模型改为**直接引入**（`ONDEVICE_MODEL_PLAN.md` M8、`DEV_PLAN.md` §11.4 批次 L）。
-   > 下面第 5 点里「换背景不做」的口径也已改为「端侧非生成式可做、生成式不做」（`ONDEVICE_MODEL_PLAN.md` §6）。
-5. **明确不做**：生成式修复/换背景/闭眼修复/完整妆容/排版交付、FTP 兜底通道、NAS 后台引擎（P3）与端侧模型 P6/P7 的其余项（M1/M4~M7）—— 先守住全端侧、离线、免费、16-bit RAW 的差异化。
-   > ⚠️ **2026-12-29 改口径**：其中「换背景」应读作「**生成式**换背景 / 换天空不做」，
-   > 端侧非生成式的背景虚化 / 换纯色底 / 背景清理**要做**。见 `DEV_PLAN.md` §2.2 与 §11.5。
+1. **发布 v0.11.0 并做真机验收**（按 `DEV_PLAN.md` §10 清单：编辑器新交互 + Sony A7C II USB 握手/取景/快门/自动修图/修后预览对比/长批量内存）。
+2. **按路线门槛推进后续能力**：优先评估 F2（几何矫正/局部控制点与画笔，纯算法无需新模型）与 F1（频率分离磨皮），再按实拍痛点决定 F4（BlazePose 身材）/ F5（背景非生成式）/ F3（修复画笔）。F6（高位深导出）留作架构中期项。
+3. **联机工程底座补账**：真机确认 USB 下载耗时后再优化取景互卡；长批量场景加 WorkManager/前台服务保活与跨会话「已出片」持久化。
 
-### 31.18 联机预览改造的纪律与未验证边界（2026-12-29 方案，**未实施**）
+### 31.18 联机预览的纪律与未验证边界（2027-01-01 更新：修后预览已落地，USB 与后台仍挂账）
 
-来源：用户 2026-12-29 要求「联机主要是预览参数和效果」。方案见 `UI_DESIGN.md` §4.6、
-`DEV_PLAN.md` §11.2 批次 J。本节只记**纪律与边界**，不重复方案。
+> 目录锚点兼容说明：标题正文已更新，目录链接文字保留原锚点描述不影响阅读（本目录不依赖自动中文锚点）。
 
-#### 31.18.1 现状的四个硬事实（改造前必须先认清）
+来源：用户要求「联机主要是预览参数和效果」并拍板保留「代理图 + 参数记录」。代码已随 v0.11.0 R3 落地（`CameraPreviewStore`、`CameraBatch`、`CameraController`、`CameraSessionPane`）。
 
-| 事实 | 位置 |
-|---|---|
-| 修后图导出即弃：`ItemResult.outUri` **全仓零读取** | `camera/CameraBatch.kt:75` |
-| 源文件导完即删（`finally { target.delete() }`） | `camera/CameraBatch.kt:258` |
-| `lastShot.preview` 是**机身原图 JPEG**，不是修后图 | `ui/camera/CameraController.kt:1029-1041` |
-| 系留路径的进度回调是空实现：`onProgress = {}`、`isCancelled = { false }` | `ui/camera/CameraController.kt:1304-1305` |
+#### 31.18.1 落地后的实现口径
 
-⇒ 今天摄影师在联机时看到的全部信息 = 机身原图 + 一行文字状态。
+1. **修后代理图存 `filesDir/camera_previews`，不放 `cacheDir/camera`**：后者有 1 小时自动清理（`pruneOldFiles`），代理图是给用户回看的结果记录，不能被定时清理误删。每条上限 300 条，超出按时间淘汰最旧并删文件。
+2. **缓存 key 与文件句柄**：索引以 `handle: Int` 为主键，落盘 `index.json` 记录 `proxyFileName`/`originalFileName`/`presetName`/`status`/`paramSummary`/`updatedAtMs`；位图只从文件解码加载，**绝不按 Bitmap 实例身份做缓存键**（沿用 §3.5）。重连 `adopt()` 时清空内存 `retouchedThumbs` 并从 `index.json` 恢复（不同机身 handle 可能重用，所以重连加载的是本机历史预览索引——后续如需严格按机身 SN 隔离目录，在 `CameraPreviewStore.dir` 加 sessionTag 即可）。
+3. **演示网关跑真管线但不写相册**：`SimCameraGateway.batch` 用 `SimScene.draw` 生成原图 → `EditEngine.renderIntoSrgb` 跑预设调色与精修 → `CameraPreviewStore.save` 落盘，`ItemResult.outUri = null`、`message = "演示模式：已生成修后预览（未写入相册）"`，状态如实标注「（演示管线）」。演示网关没有走 RAW LibRaw 路径，所以 RAW 特定问题（方向重渲、LibRaw 解码异常）模拟器走查覆盖不到。
+4. **参数快照记录口径**：`paramSummary` 从渲染实际使用的 `outcome.params`（自动修正/预设自适应之后的参数）与 `outcome.retouch` 生成，记录的是「真正喂给渲染器的量」，不是用户预设表里的原始数值。
 
-#### 31.18.2 缓存纪律
+#### 31.18.2 USB 锁与后台生命周期的硬约束（仍未改）
 
-- **缓存键不得用 `Bitmap` 实例身份**（沿用 §3.5 的既有纪律，ML 缓存也是这条）——
-  用 `handle + 文件名 + 大小 + mtime`。
-- 代理图与 `AutoRetouchAnalyzer` 的 `PROXY_LONG_EDGE`（≤1024）**同口径**，避免二次分析。
-- 会话级环形缓冲（建议 12 张 LRU），断开 / 离开页面时清空；内存（12 × 1024² ≈ 48MB）须进预算。
-- 每张参数记录（`ShotRecord`）随会话持久化，与 `GroupBaseline` 同生命周期；
-  断开 / 换机身 / 换预设时重置自动锚。
-- **正在被显示的位图只读**（§3.1）、**位图回收三原则**（§3.7）在缓存场景同样适用 ——
-  淘汰一张正在显示的代理图会画到已回收位图。
+- **单 `io` Mutex 下载阻塞**：`CameraSession.download()` 用 `io.withLock` 包住整段 RAW 下载（`CameraSession.kt:527`），期间取景、缩略图、状态查询全部在会话层排队；`CameraController.outputMutex` 又让手动批量与自动出片互相排队。**不要在单条 PTP Bulk 传输中途解锁让取景事务插队**（会导致数据包交错、`desynced` 失步）；正确方向是下载期明确进度提示 + 下载与渲染流水线解耦，并靠真机实测单次 ARW 下载耗时。
+- **批量不可后台存活**：编辑器导出与联机批量都在页面级协程运行，无前台服务 / WorkManager；`CameraController.onBack` 在 `batchRunning` 时拦截返回键，但锁屏切后台或进程被杀仍会中断长批量。`starredHandles`/`exportedHandles` 仍是内存态（`adopt` 清空），重连后「选未出片」会重新包含已导出过的片（修后代理图缩略图因落盘索引而保留，注意区分「有修后图」与「已写相册」）。
 
-#### 31.18.3 单条 USB 会话的阻塞账
+#### 31.18.3 CI 能验证什么、不能验证什么
 
-`CameraSession` 用**一把 Mutex**（`CameraSession.kt:64`）串行化所有 PTP 事务，
-`download` 全程持锁（`:527` → `:690` → `PtpTransport.downloadLocked`）。
-⇒ 下载 61MB ARW（几 MB/s）期间，**取景 / 状态轮询（曝光 HUD）/ 缩略图全部阻塞**。
-再叠加 `maxPerRound = 3`（`TetherProcessor.kt:49`）的连拍积压，这直接损害「边拍边看」。
-
-批次 J 必须正面处理其中之一：把下载拆成分片让出锁 / 把取景降级为「下载期暂停」并明示 /
-或如实标注「下载期间取景会卡」。**不许假装不存在。**
-
-#### 31.18.4 CI 能验证什么、不能验证什么
-
-`SimCameraGateway.batch` **不跑真管线**（`SimCameraGateway.kt:147-176`：只有 `delay(220)` + 假 `ItemResult`，
-无 `AutoRetouchAnalyzer` / `EditEngine` / `Exporter` / `Decoder` / `CameraBatch.run`）。
-`SimCameraGateway.pull` 也恒写 `.JPG`，所以演示模式连 RAW 路径都碰不到。
-
-⇒ **任何联机预览改造在扩展演示网关之前都无法在 CI 验证。** 扩展后：
-
-| 能验证 | 仍不能验证 |
-|---|---|
-| 会话页布局与全部控件可达 | 真 USB 握手 / 取景帧率 / 遥控快门 |
-| 三个循环的节拍与取消 | 真实相机时序与 USB 争用 |
-| 代理图产出与「修后图 ≠ 原图」 | 33MP 内存峰值 |
-| 参数记录含降级原因 | LibRaw 全量解码（演示模式只走 JPEG） |
-| 进度条四阶段 | EXIF 回写 |
-
-#### 31.18.5 顺带发现的会话层死代码
-
-- `CameraController.refreshPhotos()`（`:606`）**无调用点** —— 会话页没有「刷新照片列表」入口。
-- `CameraSession.tetherSnapshot()`（`:177`）、`storagesSummary()`（`:131`）未接 UI。
-- `starredHandles` / `selectedHandles` / `exportedHandles` / `diagLines` / `lastShot` / `thumbs`
-  全是内存态，`adopt()` / `disconnect()` 即清空 ⇒ 重连后「选未出片」无意义。
+| 层面 | 能验证（CI / 模拟器） | 不能验证（必须真机） |
+|---|---|---|
+| 出片链路 | 演示网关真 sRGB 渲染 → 代理图落盘 → `LastShotCard` 修后图与「精修预览」角标存在、参数快照文本生成、快捷开关写入设置 | Sony USB 枚举/权限、PC Remote 0x9202 握手、60MB ARW 拉取速度、丢包/超时/拔线恢复 |
+| 效果一致性 | 预览/批量与编辑器共用 `EditEngine`（`renderIntoSrgb`）与 `RetouchLayer`；批处理蒙版方向检查有源码逻辑 | RAW AHD 全幅导出与代理预览在真片上的纹理/噪点差异；33MP 导出峰值内存（是否有 OOM 只能靠真机 `DebugLog`） |
+| 会话状态 | 进程冷启动恢复编辑器会话（走查 `SESSION RESTORED`） | 长时间联机（1 小时以上）的内存累积与 ML OOM 触发情况 |
 
 ---
 
 ## §32 修图算子重建的纪律（2026-12-29 新增）
 
 来源：用户 2026-12-29 要求「修图模型再分析再加强，特别是中性灰磨皮、身材、背景」。
-批次见 `DEV_PLAN.md` §11（K 中性灰 / L 身材 / M 背景 / N 局部调整）。
+后续路线见 `DEV_PLAN.md` §11.5（F1 中性灰磨皮 / F4 身材姿态 / F5 背景 / F2 局部调整）。
 本节是**动这些算子前必读的纪律**，与 §3（渲染与并发纪律）并列。
 
 ### 32.1 现状盘点：四个必须先认清的事实
@@ -1009,6 +988,8 @@ BodyShaping / FaceDetail / LightMakeup / SkinEnhance / FaceLandmarks 等）。
    相机批量链路正是靠这条避免误磨背景。
 2. **强度 0 = 逐像素不变**。
 3. **无蒙版 / 无关键点 / 无姿态 = 不执行并标注原因**，不静默降级、不拿全幅蒙版冒充。
+
+   ✅ **口径已统一（2027-01-01 R2，用户拍板）**：编辑器 `RetouchScale.skinMask` / `editorSkinMask` 在无自动蒙版且无画笔描迹时返回 `null`（不再回退 `FullMask` 误磨全图），面板文案明示「未涂抹时不执行磨皮/美白/祛痘」；只有显式指定全幅的场景（预设缩略图生成）才显式传 `FullMask`。
 4. **预览与导出同一算子同一参数口径**；跨分辨率坐标一律走归一化（`u = (x+0.5)/L`，`L = max(w,h)`）。
 5. **自动流水线只做保守档**，且**降级必须标注**（日志 kv + 状态文案）。
    液化 / 五官修形 / 瘦身拉腿 / 轻妆 / 背景类算子**在自动流水线恒关**

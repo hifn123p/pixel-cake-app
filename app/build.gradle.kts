@@ -21,34 +21,11 @@ android {
         applicationId = "com.hifn.pixelcake"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // 与 GitHub Release tag 一一对应：打 v0.4.3 时同步抬这里，
-        // 否则「关于」页(AboutSheet 显示 v${versionName} (${versionCode}))会与 Release 页对不上。
-        // v0.6.5：审计剩余项全量清账 —— E1 属性码撞码/datatype 校验、B4 openLinear 内存预算、
-        // B1 导出双全幅档位缓解、B2 笔刷蒙版网格化、M-3 Bayer 抖动、M-4 热观测、
-        // D1-D5 无响应五项、A4/A5/A6 并发三项、U2/U3/U6 诚实界面、T2 BackHandler+生命周期可测化、
-        // T3 横屏最小可用、T4 无障碍语义、TetherProcessor 可测化 + CE 静态闸门上线。
-        // v0.6.6：用户预设库 —— 另存当前调法为自定义预设（T1 序列化解锁），
-        // 编辑器应用/强度环 + 相机批量 + 系留默认参数三处复用；持久化 JSON 原子写 + 坏文件留证。
-        // v0.7.0：T2 导航层完整化（sealed AppScreen + NavStack，编辑器内再导图 replaceTop 防栈叠层）
-        // + 模型中心页（UI 3.0 §N，只读诊断）+ 预设导入/导出（SAF 导入 + FileProvider 分享 + id 冲突重生成）
-        // + .gitmodules 去浮动 branch（P3 发布合规）。
-        // v0.7.1：Q5 手动旋转 —— 会话级旋转（pristine 重推导，零累积损失）+ 导出烘焙
-        // （sRGB 解码预旋转；RAW renderLinearFile 输出后旋转 + RotatedMask 装饰器映射蒙版
-        // + 液化锚点逆映射）+ 顶栏旋转按钮（Material rotate-right）。
-        // v0.9.5：连机会话图库化（对标正版图库页标记体系）—— 星标挑选 +
-        // 筛选 chips + RAW/已拉取/已导出状态徽章。
-        // v0.9.6：UI 3.1 全量落地 —— 首页/编辑器/相机/设置逐屏对齐新 token，
-        // 参数滑块与玻璃卡片重做；同步修剪直方图与人脸后处理的冗余逻辑。
-        // v0.9.7：联机自动精修（AutoRetouchAnalyzer/Policy + TetherProcessor）+ 全量 UI 优化 ——
-        // 滑杆从零点填充并加零点/四分刻度、首页暖石墨小卡、相机页沉浸式监看（取景撑满上部 + 三分线）。
-        // v0.9.8：自动修图口径订正（曝光线性光 / 置信取最高分 / 方向核对两道闸）+ 相机自动化补强
-        // （TetherProcessor v2 / 全卡轮询 / RAW+JPEG 配对 / EXIF 回写 / 挑片芯片）+ 详细调试日志开关。
-        // v0.10.0：差距全量修复 D–H（PR #3，v0.9.8 未含）+ 批次 I 菜单重梳
-        // （AI 精修二级页 / 滤镜去三重名 / 预设分组）+ PR #4 独有项移植（PR #5：
-        // 一键含六项保守修形 / 降级标注 / 相机出片 / 主题 token / 强度环 / 风格页）；
-        // 模拟器走查 62 PASS，576 单测，未真机验证。
-        versionCode = 37
-        versionName = "0.10.0"
+        // 与 GitHub Release tag 一一对应：打 tag 时同步抬这里（publish job 有 versionName==tag 一致性闸），
+        // 否则「关于」页(AboutSheet 显示 versionName (versionCode))会与 Release 页对不上。
+        // 各版本改动记录看 README.md「版本历史」表，不再在注释里累积逐版流水账。
+        versionCode = 38
+        versionName = "0.11.0"
 
         // 刻意**不声明** testInstrumentationRunner（审计 M8）：本项目没有 androidTest 源集、
         // 也没有 androidx.test 依赖，裸声明是死配置 —— 一旦有人加仪器测试会因缺依赖直接红；
