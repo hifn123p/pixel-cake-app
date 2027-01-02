@@ -85,7 +85,7 @@ object Inpaint {
             val x = cx + dx; val y = cy + dy
             if (x !in 0 until w || y !in 0 until h) continue
             // 外沿 smoothstep 羽化：核中心权重 1，边缘过渡到 0
-            val t = ((r.toDouble() - d) / (r - featherStart).coerceAtLeast(1.0).toDouble()).coerceIn(0.0, 1.0)
+            val t = ((r.toDouble() - d) / (r.toDouble() - featherStart.toDouble()).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
             val alpha = if (d <= featherStart) 1.0 else t * t * (3.0 - 2.0 * t)
             if (alpha <= 0.0) continue
             val orig = pixels[y * w + x]
@@ -108,8 +108,8 @@ object Inpaint {
 
     /** 32-bit 整数混合（xorshift 末段），同 (seed,x,y) 逐位可复现，零分配。 */
     private fun mix32(seed: Long, x: Int, y: Int): Int {
-        var z = (seed xor (x.toLong() * 0x9E3779B97F4A7C15L) xor
-            (y.toLong() * 0xBF58476D1CE4E5B9L)).toInt()
+        var z = (seed xor (x.toLong() * 0x9E3779B97F4A7C15) xor
+            (y.toLong() * 0xBF58476D1CE4E5B9)).toInt()
         z = z xor (z ushr 16)
         z *= 0x7feb352d
         z = z xor (z ushr 15)
