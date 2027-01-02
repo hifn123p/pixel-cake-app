@@ -53,9 +53,14 @@ object Inpaint {
         if (w <= 0 || h <= 0) return
         val cx = s.x.coerceIn(0, w - 1)
         val cy = s.y.coerceIn(0, h - 1)
-        val r = s.r.coerceIn(1, MAX_RADIUS).coerceAtMost(max(w, h))
-        val outer = 2 * r
+        val r = s.r.coerceIn(1, MAX_RADIUS)
+        // 小缓冲上外环会越出边界：用实际可用半径夹取（保证 r..2r 至少有一圈像素），
+        // 否则恶意大半径在 30×30 小块上会整块跳过、红点留在原地。
+        val maxUsable = ((minOf(w, h) - 1) / 2).coerceAtLeast(1)
+        val rr = r.coerceAtMost(maxUsable)
+        val outer = 2 * rr
         val outer2 = outer * outer
+        val r = rr
 
         // 外环像素先按亮度排序：中位数 ± 40 视为背景，剔除瑕疵边缘的离群高对比像素。
         // 这样平坦灰场里即便有红点贴边，回填仍是纯灰；有条纹纹理时保留全部有效样本。
