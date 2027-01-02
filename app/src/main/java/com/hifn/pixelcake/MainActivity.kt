@@ -2456,7 +2456,7 @@ private fun buildRenderRetouch(
 ): RetouchState {
     val minDim = min(w, h)
     val inpaint = inpaintSpots.map { spot ->
-        val r = (spot.rNorm * minDim).toInt().coerceAtLeast(1)
+        val r = (spot.rNorm * minDim).toInt().coerceIn(1, com.hifn.pixelcake.core.edit.retouch.Inpaint.MAX_RADIUS)
         InpaintStroke((spot.nx * w).toInt(), (spot.ny * h).toInt(), r)
     }
     return rt.copy(

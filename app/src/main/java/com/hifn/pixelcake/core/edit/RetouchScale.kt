@@ -33,7 +33,7 @@ object RetouchScale {
             InpaintStroke(
                 (nx * w).toInt(),
                 (ny * h).toInt(),
-                (inpaintRadiusNorm * minDim).toInt().coerceAtLeast(1)
+                (inpaintRadiusNorm * minDim).toInt().coerceIn(1, com.hifn.pixelcake.core.edit.retouch.Inpaint.MAX_RADIUS)
             )
         }
         return rt.copy(

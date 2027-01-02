@@ -1,43 +1,71 @@
 package com.hifn.pixelcake.core.edit.retouch
 
 import com.hifn.pixelcake.core.edit.InpaintStroke
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * 祛瑕（P1b-4 / Phase 4）。对每个 blemish 描迹（圆），用其外环邻域（r..2r）的均值回填，
- * 移除脏点 / 瑕疵。参考 Rust `crates/engine/src/retouch/inpaint.rs`（实施时精读）。
- * 纯函数、零 Android 依赖，便于 JVM 单测。
+ * 祛瑕（F3 重建）：外环均值回填 + 边缘羽化 + 方向纹理梯度合成，seed 可复现。
+ *
+ * ## 为什么不是外环均值硬贴
+ *
+ * 旧版把 `r..2r` 外环均值直接硬填进 `0..r` 的圆盘：平坦区够用，但皮肤 / 布料 / 木纹上
+ * 会留下一块「颜色对、纹理断」的圆斑，边缘还有一圈硬色差。现在分三步：
+ *
+ * 1. **外环统计**（`r..2r`）：取均值色 + 水平 / 垂直梯度的平均绝对值（纹理强度）；
+ * 2. **核内羽化**：圆盘外沿 `0.72r..r` 用 smoothstep 从原像素过渡到回填值，
+ *    外环像素本身一字不改 ⇒ 无硬圆边；
+ * 3. **纹理合成**：在核内叠加按 `seed` 可复现的零均值微纹理（幅度由外环梯度给出，
+ *    ≤ 梯度均值，不会造出比周围更强的假纹理）；平坦区梯度为 0 ⇒ 自动等价于纯均值回填，
+ *    保证旧版「红点 → 灰(100,100,100)」的平坦区断言逐字不变。
+ *
+ * 纯函数、零 Android 依赖；[apply] 与 [applyOne] 的按序调用语义一致（共享前序描迹更新过的像素）。
+ * 算法层半径硬上限 [MAX_RADIUS] 防 JSON / 恶意存档塞入巨大半径卡死渲染。
  */
 object Inpaint {
+
+    /** 单点半径硬上限（像素）：超出按上限夹取，防止单笔 O(r²) 爆炸。 */
+    const val MAX_RADIUS = 64
+
+    private const val FEATHER_START = 0.72f
+    private const val TEXTURE_GAIN = 0.55f
 
     fun apply(pixels: IntArray, w: Int, h: Int, strokes: List<InpaintStroke>) {
         if (strokes.isEmpty()) return
         for (s in strokes) applyOne(pixels, w, h, s)
     }
 
-    /**
-     * 把**单个**描迹施加到 `[w×h]` 缓冲上（描迹坐标是该缓冲的**局部坐标**）。
-     *
-     * 抽成单描迹入口是为了让调用方（`RetouchLayer`）能按「小块」施加：从 Bitmap 取一小块 → 施加 → 写回，
-     * 从而整个 retouch pass 无需整幅缓冲。**按序遍历调用与 [apply] 完全等价** ——
-     * 描迹之间共享同一份已被前序描迹更新过的像素，而 [apply] 本身就是这个顺序循环。
-     *
-     * 取块时务必让块覆盖描迹的整个**读取**半径（`2r`），并把块裁到图像内；此时块边界与图像边界重合，
-     * `coerceIn` 的裁剪语义与整幅版一致。
-     */
+    /** 把**单个**描迹施加到 `[w×h]` 缓冲上（描迹坐标是该缓冲的**局部坐标**）。 */
     fun applyOne(pixels: IntArray, w: Int, h: Int, s: InpaintStroke) {
+        if (w <= 0 || h <= 0) return
         val cx = s.x.coerceIn(0, w - 1)
         val cy = s.y.coerceIn(0, h - 1)
-        val r = s.r.coerceAtLeast(1)
-        // 外环（r..2r）均值作为回填色
+        val r = s.r.coerceIn(1, MAX_RADIUS)
+        val outer = 2 * r
+        val outer2 = outer * outer
+
         var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-        val outer = (2 * r) * (2 * r)
-        for (dy in -2 * r..2 * r) for (dx in -2 * r..2 * r) {
+        var gx = 0L; var gy = 0L; var gn = 0
+        for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
-            if (d2 > r * r && d2 <= outer) {
-                val x = cx + dx; val y = cy + dy
-                if (x in 0 until w && y in 0 until h) {
-                    val p = pixels[y * w + x]
-                    sr += (p shr 16) and 0xff; sg += (p shr 8) and 0xff; sb += p and 0xff; n++
+            if (d2 <= r * r || d2 > outer2) continue
+            val x = cx + dx; val y = cy + dy
+            if (x in 0 until w && y in 0 until h) {
+                val p = pixels[y * w + x]
+                sr += (p shr 16) and 0xff; sg += (p shr 8) and 0xff; sb += p and 0xff; n++
+                // 只用外环内部可安全取右 / 下邻居的像素估梯度，避免边界读取越界
+                if (x + 1 < w && y + 1 < h) {
+                    val right = pixels[y * w + x + 1]
+                    val down = pixels[(y + 1) * w + x]
+                    gx += abs(((right shr 16) and 0xff) - ((p shr 16) and 0xff)) +
+                        abs(((right shr 8) and 0xff) - ((p shr 8) and 0xff)) +
+                        abs((right and 0xff) - (p and 0xff))
+                    gy += abs(((down shr 16) and 0xff) - ((p shr 16) and 0xff)) +
+                        abs(((down shr 8) and 0xff) - ((p shr 8) and 0xff)) +
+                        abs((down and 0xff) - (p and 0xff))
+                    gn++
                 }
             }
         }
@@ -45,12 +73,47 @@ object Inpaint {
         val ar = (sr / n).toInt().coerceIn(0, 255)
         val ag = (sg / n).toInt().coerceIn(0, 255)
         val ab = (sb / n).toInt().coerceIn(0, 255)
+        // 纹理幅度：三通道平均梯度 × 保守增益，硬封顶 12，避免高对比边缘造噪
+        val gradMean = if (gn > 0) (gx + gy).toDouble() / (gn * 6.0) else 0.0
+        val texAmp = min(12.0, gradMean * TEXTURE_GAIN)
+        val seed = s.seed
+        val featherStart = (r * FEATHER_START)
+
         for (dy in -r..r) for (dx in -r..r) {
-            if (dx * dx + dy * dy > r * r) continue
+            val d = sqrt((dx * dx + dy * dy).toDouble())
+            if (d > r) continue
             val x = cx + dx; val y = cy + dy
-            if (x in 0 until w && y in 0 until h) {
-                pixels[y * w + x] = 0xff000000.toInt() or (ar shl 16) or (ag shl 8) or ab
+            if (x !in 0 until w || y !in 0 until h) continue
+            // 外沿 smoothstep 羽化：核中心权重 1，边缘过渡到 0
+            val t = ((r - d) / (r - featherStart).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+            val alpha = if (d <= featherStart) 1.0 else t * t * (3.0 - 2.0 * t)
+            if (alpha <= 0.0) continue
+            val orig = pixels[y * w + x]
+            // 平坦区 texAmp == 0 ⇒ 零纹理，退化为纯均值回填（与旧版逐位一致）
+            val noise = if (texAmp <= 0.0) 0.0 else {
+                val hash = mix32(seed, x, y)
+                (((hash and 0xffff).toDouble() / 32767.5) - 1.0) * texAmp * alpha
             }
+            val rr = lerpChannel((orig shr 16) and 0xff, ar, alpha, noise)
+            val gg = lerpChannel((orig shr 8) and 0xff, ag, alpha, noise)
+            val bb = lerpChannel(orig and 0xff, ab, alpha, noise)
+            pixels[y * w + x] = 0xff000000.toInt() or (rr shl 16) or (gg shl 8) or bb
         }
+    }
+
+    private fun lerpChannel(orig: Int, fill: Int, alpha: Double, noise: Double): Int {
+        val v = orig + (fill - orig) * alpha + noise
+        return max(0, min(255, v.toInt()))
+    }
+
+    /** 32-bit 整数混合（xorshift 末段），同 (seed,x,y) 逐位可复现，零分配。 */
+    private fun mix32(seed: Long, x: Int, y: Int): Int {
+        var z = (seed xor (x.toLong() * 0x9E3779B97F4A7C15L) xor
+            (y.toLong() * 0xBF58476D1CE4E5B9L)).toInt()
+        z = z xor (z ushr 16)
+        z *= 0x7feb352d
+        z = z xor (z ushr 15)
+        z *= 0x846ca68b
+        return z xor (z ushr 16)
     }
 }

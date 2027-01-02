@@ -2,6 +2,7 @@ package com.hifn.pixelcake.core.edit.retouch
 
 import com.hifn.pixelcake.core.edit.InpaintStroke
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 祛瑕：外环均值回填，纯函数、零 Android 依赖测试。 */
@@ -51,5 +52,63 @@ class InpaintTest {
         Inpaint.apply(px, w, h, listOf(InpaintStroke(8, 8, 2), InpaintStroke(22, 22, 2)))
         assertEquals(0xff000000.toInt() or (100 shl 16) or (100 shl 8) or 100, px[8 * w + 8])
         assertEquals(0xff000000.toInt() or (100 shl 16) or (100 shl 8) or 100, px[22 * w + 22])
+    }
+
+    @Test
+    fun featherKeepsOuterRingUntouchedAndSeedIsReproducible() {
+        val w = 40; val h = 40
+        val base = textured(w, h)
+        val a = base.copyOf()
+        val b = base.copyOf()
+        Inpaint.apply(a, w, h, listOf(InpaintStroke(20, 20, 6, seed = 4242L)))
+        Inpaint.apply(b, w, h, listOf(InpaintStroke(20, 20, 6, seed = 4242L)))
+        assertEquals("同 seed 逐位可复现", a.contentHashCode(), b.contentHashCode())
+        // 外环 r..2r 之外的像素必须一字未改
+        for (y in 0 until h) for (x in 0 until w) {
+            val d2 = (x - 20) * (x - 20) + (y - 20) * (y - 20)
+            if (d2 > 12 * 12) {
+                assertEquals("外环之外不得改动 ($x,$y)", base[y * w + x], a[y * w + x])
+            }
+        }
+        // 核内应接近外环均值，不再残留高亮瑕疵
+        val c = a[20 * w + 20]
+        assertTrue("红点被移除", ((c shr 16) and 0xff) < 160)
+    }
+
+    @Test
+    fun differentSeedsProduceDifferentTexture() {
+        val w = 40; val h = 40
+        val base = textured(w, h)
+        val a = base.copyOf(); val b = base.copyOf()
+        Inpaint.apply(a, w, h, listOf(InpaintStroke(20, 20, 6, seed = 1L)))
+        Inpaint.apply(b, w, h, listOf(InpaintStroke(20, 20, 6, seed = 2L)))
+        assertTrue("不同 seed 应产生不同纹理", a.contentHashCode() != b.contentHashCode())
+    }
+
+    @Test
+    fun radiusIsHardCapped() {
+        val w = 30; val h = 30
+        val px = buildGray(w, h, dot = 15 to 15, dotR = 2)
+        // 恶意大半径不得越界或卡死，行为与 MAX_RADIUS 等价
+        val a = px.copyOf(); val b = px.copyOf()
+        Inpaint.applyOne(a, w, h, InpaintStroke(15, 15, 10_000))
+        Inpaint.applyOne(b, w, h, InpaintStroke(15, 15, Inpaint.MAX_RADIUS))
+        assertEquals(a.contentHashCode(), b.contentHashCode())
+        assertEquals(0xff000000.toInt() or (100 shl 16) or (100 shl 8) or 100, a[15 * w + 15])
+    }
+
+    /** 有方向纹理的底图：水平条纹 + 轻微梯度，用于验证纹理合成不破坏条纹连续性。 */
+    private fun textured(w: Int, h: Int): IntArray {
+        val px = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val v = 90 + (y % 4) * 10 + (x / 8)
+            px[y * w + x] = 0xff000000.toInt() or (v shl 16) or (v shl 8) or v
+        }
+        for (dy in -2..2) for (dx in -2..2) {
+            if (dx * dx + dy * dy <= 4) {
+                px[(20 + dy) * w + (20 + dx)] = 0xff000000.toInt() or (240 shl 16)
+            }
+        }
+        return px
     }
 }
