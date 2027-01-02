@@ -1356,7 +1356,7 @@ private fun AppRoot(settings: AppSettings) {
                     SessionStore.clear(context)
                     ProjectArchive.upsert(
                         context,
-                        sessionRecordOf(uri, timeline, record.position),
+                        sessionRecordOf(uri, record.timeline, record.position),
                         System.currentTimeMillis()
                     )
                 }
