@@ -1267,6 +1267,21 @@ try:
               detail="PR #3 批次 G：相机页组级一致性行")
         check("CAMERA QUICK PARAMS", "现场出片参数" in t_lower or "自动出片 AI 精修" in t_lower,
               detail="R3 现场快捷参数：AI 精修 / 白平衡氛围档 / 预设自适应在会话页可直接改")
+        # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方（预设/参数/自动出片行之下）。
+        # 当前正处于向下扫描后的控制区中下段，继续向下循环扫描直到芯片可见（最多 8 屏）。
+        t_chips = ""
+        for _pc_try in range(8):
+            _pc_root, _pc_t = dump(f"K2_camera_pick_scan{_pc_try}")
+            t_chips += (_pc_t or "") + " "
+            if ("选星标" in t_chips) and ("选未出片" in t_chips):
+                break
+            camera_scroll_ctrl(down=True)
+        shot("46c_camera_pick_chips")
+        check("CAMERA PICK CHIPS", ("选星标" in t_chips) and ("选未出片" in t_chips),
+              detail=f"v0.9.8 一键挑片（star={'选星标' in t_chips}, unexp={'选未出片' in t_chips}）")
+        if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
+            results.append("CAMERA BASELINE CLEARED: ok")
+
         # 批次 J 修后代理图：向控制区上部连续回滚到顶（只往一个方向，不交替抵消），
         # 让位于顶部的 LastShotCard（修后代理图 + 「正在看：修后代理图」标签）进入可见视口。
         has_retouched_node = False
@@ -1280,14 +1295,6 @@ try:
             camera_scroll_ctrl(down=False)
         check("CAMERA RETOUCHED PREVIEW", has_retouched_node,
               detail="批次 J：演示真管线产出修后代理图并展示（LastShotCard / 胶片条角标）")
-        if tap("text", "清除基准", "K2_clear_baseline", wait=1.0, allow_missing=True):
-            results.append("CAMERA BASELINE CLEARED: ok")
-        # 挑片芯片（v0.9.8）：选星标 / 选未出片在胶片条上方，需再往下滚一点
-        camera_scroll_ctrl(down=True)
-        root, t = dump("K2_camera_pick_chips")
-        shot("46c_camera_pick_chips")
-        check("CAMERA PICK CHIPS", ("选星标" in (t or "")) and ("选未出片" in (t or "")),
-              detail="v0.9.8 一键挑片")
 
         # 断开：会话释放，回到连接页（诊断里留下本次会话的记录）
         tap("text", "断开", "K2_disconnect", wait=2.5, allow_missing=True, attempts=3)
