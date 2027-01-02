@@ -66,7 +66,7 @@ object Inpaint {
                 val pr = (p shr 16) and 0xff; val pg = (p shr 8) and 0xff; val pb = p and 0xff
                 sr += pr; sg += pg; sb += pb; n++
                 // 跳过紧邻描迹边界的高对比疑似瑕疵像素，避免纯灰场的红点外缘把方差抬高
-                if (d2 >= (r + 2) * (r + 2)) {
+                if (d2 >= (outer - 1) * (outer - 1)) {
                     val lum = (0.299 * pr + 0.587 * pg + 0.114 * pb)
                     lumSum += lum; lumSq += lum * lum
                     texSamples++
