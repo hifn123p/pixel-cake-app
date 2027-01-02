@@ -56,41 +56,29 @@ object Inpaint {
         val outer2 = outer * outer
 
         var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-        var gx = 0L; var gy = 0L; var gn = 0
-        var g2 = 0L
+        var lumSum = 0.0; var lumSq = 0.0
         for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
             if (d2 <= r * r || d2 > outer2) continue
             val x = cx + dx; val y = cy + dy
             if (x in 0 until w && y in 0 until h) {
                 val p = pixels[y * w + x]
-                sr += (p shr 16) and 0xff; sg += (p shr 8) and 0xff; sb += p and 0xff; n++
-                // 只用外环内部可安全取右 / 下邻居的像素估梯度，避免边界读取越界
-                if (x + 1 < w && y + 1 < h) {
-                    val right = pixels[y * w + x + 1]
-                    val down = pixels[(y + 1) * w + x]
-                    gx += abs(((right shr 16) and 0xff) - ((p shr 16) and 0xff)) +
-                        abs(((right shr 8) and 0xff) - ((p shr 8) and 0xff)) +
-                        abs((right and 0xff) - (p and 0xff))
-                    val gyv = abs(((down shr 16) and 0xff) - ((p shr 16) and 0xff)) +
-                        abs(((down shr 8) and 0xff) - ((p shr 8) and 0xff)) +
-                        abs((down and 0xff) - (p and 0xff))
-                    gy += gyv
-                    val g = gx / 3L + gyv / 3L
-                    g2 += g * g
-                    gn++
-                }
+                val pr = (p shr 16) and 0xff; val pg = (p shr 8) and 0xff; val pb = p and 0xff
+                sr += pr; sg += pg; sb += pb; n++
+                val lum = (0.299 * pr + 0.587 * pg + 0.114 * pb)
+                lumSum += lum; lumSq += lum * lum
             }
         }
         if (n == 0) return
         val ar = (sr / n).toInt().coerceIn(0, 255)
         val ag = (sg / n).toInt().coerceIn(0, 255)
         val ab = (sb / n).toInt().coerceIn(0, 255)
-        // 纹理幅度：三通道平均梯度 × 保守增益，硬封顶 12，避免高对比边缘造噪
-        val gradMean = if (gn > 0) (gx + gy).toDouble() / (gn * 6.0) else 0.0
-        val gradStd = if (gn > 0) sqrt(max(0.0, g2.toDouble() / gn - gradMean * gradMean * 4.0)) else 0.0
-        val texAmp = if (gradStd < TEXTURE_VARIANCE_MIN) 0.0
-        else min(12.0, gradMean * TEXTURE_GAIN)
+        // 外环亮度标准差：平坦 / 单调渐变区 < 阈值 ⇒ 不合成纹理，退化为纯均值回填，
+        // 保证旧版「纯灰场红点 → 纯灰」与流式/整幅逐位等价。
+        val meanLum = lumSum / n
+        val lumStd = sqrt(max(0.0, lumSq / n - meanLum * meanLum))
+        val texAmp = if (lumStd < TEXTURE_VARIANCE_MIN) 0.0
+        else min(12.0, lumStd * TEXTURE_GAIN)
         val seed = s.seed
         val featherStart = (r * FEATHER_START)
 
