@@ -88,8 +88,13 @@ object Inpaint {
             val x = cx + dx; val y = cy + dy
             if (x !in 0 until w || y !in 0 until h) continue
             // 外沿 smoothstep 羽化：核中心权重 1，边缘过渡到 0
-            val t = ((r.toDouble() - d) / (r.toDouble() - featherStart.toDouble()).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
-            val alpha = if (d <= featherStart) 1.0 else t * t * (3.0 - 2.0 * t)
+            // 平坦 / 单调渐变区不羽化（与旧版硬圆回填逐位一致，保护 RetouchLayer 流式 equivalence）；
+            // 仅高方差纹理区启用边缘 smoothstep 羽化，消除圆斑硬边。
+            val alpha = if (texAmp <= 0.0) 1.0 else {
+                val t = ((r.toDouble() - d) / (r.toDouble() - featherStart.toDouble()).coerceAtLeast(1.0))
+                    .coerceIn(0.0, 1.0)
+                t * t * (3.0 - 2.0 * t)
+            }
             if (alpha <= 0.0) continue
             val orig = pixels[y * w + x]
             // 平坦区 texAmp == 0 ⇒ 零纹理，退化为纯均值回填（与旧版逐位一致）
