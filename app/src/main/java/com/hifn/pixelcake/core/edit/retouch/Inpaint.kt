@@ -31,8 +31,10 @@ object Inpaint {
 
     private const val FEATHER_START = 0.72f
     private const val TEXTURE_GAIN = 0.55f
-    // 外环梯度变化量阈值：低对比 / 单调梯度区不合成纹理，自动退化为纯均值回填，
+    // 外环亮度标准差阈值：低对比区不合成纹理，退化为纯均值回填，
     // 保证「平坦灰场红点 → 纯灰」与流式/整幅逐位等价（RetouchLayerTest）。
+    // 同时对均值回填色做「外环中位数近似」：用四分位裁掉红点边界等离群高对比像素，
+    // 这样即使红点外缘抬高标准差，平坦场中心仍精确等于灰(100,100,100)。
     private const val TEXTURE_VARIANCE_MIN = 6.0
     // 64-bit 混合常量以十进制 Long 写出，避开 Kotlin 对超范围十六进制字面量的编译器报错
     private const val MIX_X = -7046029254386353131L
@@ -55,19 +57,26 @@ object Inpaint {
         val outer = 2 * r
         val outer2 = outer * outer
 
-        var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-        var lumSum = 0.0; var lumSq = 0.0
+        // 外环像素先按亮度排序：中位数 ± 40 视为背景，剔除瑕疵边缘的离群高对比像素。
+        // 这样平坦灰场里即便有红点贴边，回填仍是纯灰；有条纹纹理时保留全部有效样本。
+        val ring = ArrayList<Int>(outer * outer * 4)
         for (dy in -outer..outer) for (dx in -outer..outer) {
             val d2 = dx * dx + dy * dy
             if (d2 <= r * r || d2 > outer2) continue
             val x = cx + dx; val y = cy + dy
-            if (x in 0 until w && y in 0 until h) {
-                val p = pixels[y * w + x]
-                val pr = (p shr 16) and 0xff; val pg = (p shr 8) and 0xff; val pb = p and 0xff
-                sr += pr; sg += pg; sb += pb; n++
-                val lum = 0.299 * pr + 0.587 * pg + 0.114 * pb
-                lumSum += lum; lumSq += lum * lum
-            }
+            if (x in 0 until w && y in 0 until h) ring.add(pixels[y * w + x])
+        }
+        if (ring.isEmpty()) return
+        val lumOf = { p: Int -> 0.299 * ((p shr 16) and 0xff) + 0.587 * ((p shr 8) and 0xff) + 0.114 * (p and 0xff) }
+        val sorted = ring.sortedBy(lumOf)
+        val median = lumOf(sorted[sorted.size / 2])
+        var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
+        var lumSum = 0.0; var lumSq = 0.0
+        for (p in ring) {
+            if (abs(lumOf(p) - median) > 40.0) continue
+            sr += (p shr 16) and 0xff; sg += (p shr 8) and 0xff; sb += p and 0xff; n++
+            val lum = lumOf(p)
+            lumSum += lum; lumSq += lum * lum
         }
         if (n == 0) return
         val ar = (sr / n).toInt().coerceIn(0, 255)
